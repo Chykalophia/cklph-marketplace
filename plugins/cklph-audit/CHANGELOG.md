@@ -25,8 +25,7 @@ Ideas adapted from Claude-BugHunter (MIT / CC BY 4.0); attribution is in `NOTICE
   without it, same model, both under `--setting-sources local --strict-mcp-config` so no installed
   plugin or MCP server loads in either. Cases are staged with their label header removed and a
   neutral file name. Records go to a gitignored JSONL; the table shows recall, FP rate, median
-  turns, median cost and the delta. `bench/BASELINE.md` says how to run it; no numbers are
-  committed. A one-case smoke run (haiku) worked end to end.
+  turns, median cost and the delta. `bench/BASELINE.md` says how to run it.
 - `tools/soft404.mjs` and a mandatory not-found baseline in DAST. `dast.sh` requests three paths
   that cannot exist before any probe, prints the baseline, and drops ffuf hits whose status and
   body hash (path echo removed) match it. `audit-dast-runner` must take the baseline per host and
@@ -46,11 +45,24 @@ Ideas adapted from Claude-BugHunter (MIT / CC BY 4.0); attribution is in `NOTICE
   internal-only endpoints, self-XSS, version disclosure with no known advisory, CORS `*` without
   credentials, flags on non-session cookies, logout CSRF, clickjacking with no sensitive action,
   public introspection), each naming the rule that owns its real version.
+- **First measured numbers** (2026-11-28, `claude-opus-5-5` in every condition, in
+  `bench/BASELINE.md`). Ablation over all 45 cases, one run each: plugin on and off both caught
+  19 of 21 vulnerable cases and flagged 0 of 8 lookalikes; on flagged 1 of 24 safe cases and off
+  none; median turns 5 against 4, median cost $0.168 against $0.109. Plugin on did not beat plugin
+  off on this set. The fixture gate through the full engine passed for security (recall 6/6,
+  precision 6/6, 0 of 7 lookalikes flagged) and web-auth (2/2, 2/2, 0 of 1). The one ablation
+  false positive (`data-isolation/should-not-flag/attachment-export-delete-scoped`) may be a real
+  defect in the fixture and needs an owner read.
 - Tests: `bench`, `soft404`, `ledger` and `trust-precedents` suites, a tested-clean scenario in
   `engine-flow`, and the logout `returnTo` allowlist probes in `fixture-safe-redirects`. Each has a
   teeth case, and each was checked by reintroducing the bug and watching it fail.
 
 ### Changed
+- Merged with 1.5.0's `coverage.partial`: a reviewer that reports no coverage, or a job with
+  partial coverage, records no file in the ledger. The reviewer is now told that a lens with no
+  deterministic tool by design (recall from its `rg` enumerations) is not partial: in the gate
+  run the web-auth reviewers reported exactly that as partial, which would have kept every
+  web-auth file out of the ledger.
 - `security/should-not-flag/safe.js` was not safe: its fetch allowlist used `startsWith`, so
   `https://api.github.com.evil.example` passed, the proxied body went out as `text/html`, and an
   upstream error crashed the process. It now compares `new URL(...).origin`, refuses redirects,

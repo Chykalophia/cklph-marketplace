@@ -76,7 +76,7 @@ Real ground truth from git history. Check out (or read at) `[ref]`, run the lens
 
 ## Mode 3: plugin on vs off (ablation)
 
-`bench/ablate.mjs` runs the same headless `claude -p` review over the benchmark cases twice with the same model, once with this plugin loaded and once without, and prints recall, FP rate on the lookalikes, median turns, median cost and the delta. It costs real tokens; `bench/BASELINE.md` says how to run it and what a delta does and does not prove. No numbers are committed yet.
+`bench/ablate.mjs` runs the same headless `claude -p` review over the benchmark cases twice with the same model, once with this plugin loaded and once without, and prints recall, FP rate on the lookalikes, median turns, median cost and the delta. It costs real tokens; `bench/BASELINE.md` says how to run it and what a delta does and does not prove, and it carries the latest numbers for this ablation and for the Mode 1 gate of the security and web-auth lenses (2026-11-28: plugin on did not beat plugin off; both lenses passed the gate).
 
 ## Output
 

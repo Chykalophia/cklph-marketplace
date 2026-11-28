@@ -1159,7 +1159,8 @@ const reviewed = await pipeline(
       `could not parse, or one line when no recall tool for this lens could run at all (its zero candidates mean NOT ` +
       `CHECKED, not clean); [] otherwise. partial: one line per tool that ran but skipped or truncated part of its ` +
       `input, and per optional scanner that is not installed while the lens's main recall still ran (e.g. CodeQL ` +
-      `missing but Semgrep ran); [] when none. ` +
+      `missing but Semgrep ran); [] when none. A lens with no deterministic tool by design (its recall is the lens's ` +
+      `rg enumerations) is not partial: return [] for it. ` +
       `filesReviewed: every repo-relative file you actually read and judged through this lens (not files you only ` +
       `listed or grepped past); it records what this run covered.`,
       { agentType: 'cklph-audit:audit-reviewer', label: `review:${job.unit.key}:${job.lens}`, phase: 'Review', schema: REVIEW_SCHEMA, ...tier('reviewer') },
