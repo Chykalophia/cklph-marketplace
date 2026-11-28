@@ -269,6 +269,74 @@ gate() {  # gate <command> [payload cwd, default $TMP/elsewhere]
   hasnt "can't tell which repo"
 }
 
+# A stand-in eslint: records "<dir it ran in>|<its args>" and fails when that dir holds .lint-fail.
+fake_eslint() {  # fake_eslint <dir that gets node_modules/.bin/eslint>
+  mkdir -p "$1/node_modules/.bin"
+  printf '#!/bin/bash\nprintf "%%s|%%s\\n" "$PWD" "$*" >> "%s/eslint.log"\n[ -f "$PWD/.lint-fail" ] && exit 1\nexit 0\n' \
+    "$TMP" > "$1/node_modules/.bin/eslint"
+  chmod +x "$1/node_modules/.bin/eslint"
+}
+make_ts_repo() {  # a repo with one staged file, frontend/src/a.ts
+  REPO="$TMP/repo"; mkdir -p "$REPO/frontend/src" "$TMP/elsewhere"
+  git -C "$REPO" init -q
+  printf 'export const a = 1\n' > "$REPO/frontend/src/a.ts"
+  git -C "$REPO" add frontend/src/a.ts
+}
+
+@test "pre-commit-gate: lints from the subfolder that holds the ESLint config, paths relative to it (exit 0)" {
+  make_ts_repo
+  printf 'export default []\n' > "$REPO/frontend/eslint.config.mjs"
+  fake_eslint "$REPO/frontend"
+  gate "git -C $REPO commit -m x"
+  [ "$status" -eq 0 ]
+  has "PASS: ESLint (frontend)"
+  run cat "$TMP/eslint.log"
+  has "/frontend|--max-warnings=0 src/a.ts"
+}
+
+@test "pre-commit-gate: a subfolder ESLint failure still blocks (exit 2)" {
+  make_ts_repo
+  printf 'export default []\n' > "$REPO/frontend/eslint.config.mjs"
+  fake_eslint "$REPO/frontend"
+  touch "$REPO/frontend/.lint-fail"
+  gate "git -C $REPO commit -m x"
+  [ "$status" -eq 2 ]
+  has "FAIL: ESLint errors found (frontend)"
+}
+
+@test "pre-commit-gate: a staged file no ESLint config covers is skipped, not failed (exit 0)" {
+  make_ts_repo
+  fake_eslint "$REPO"            # eslint is installed at the root, but no config exists anywhere
+  touch "$REPO/.lint-fail"
+  gate "git -C $REPO commit -m x"
+  [ "$status" -eq 0 ]
+  has "SKIP: 1 staged file(s) outside any ESLint config"
+  [ ! -f "$TMP/eslint.log" ]
+}
+
+@test "pre-commit-gate: each file lints under its own nearest config (repo root and frontend)" {
+  make_ts_repo
+  mkdir -p "$REPO/lib"; printf 'export const b = 2\n' > "$REPO/lib/b.ts"; git -C "$REPO" add lib/b.ts
+  printf 'export default []\n' > "$REPO/eslint.config.js"
+  printf 'export default []\n' > "$REPO/frontend/eslint.config.mjs"
+  fake_eslint "$REPO"            # hoisted: frontend finds the root's eslint by searching upward
+  gate "cd $REPO/frontend && git commit -m x"
+  [ "$status" -eq 0 ]
+  has "PASS: ESLint (repo root)"
+  has "PASS: ESLint (frontend)"
+  run cat "$TMP/eslint.log"
+  has "/repo|--max-warnings=0 lib/b.ts"
+  has "/repo/frontend|--max-warnings=0 src/a.ts"
+}
+
+@test "pre-commit-gate: a config with no local eslint skips that lint root (exit 0)" {
+  make_ts_repo
+  printf 'export default []\n' > "$REPO/frontend/eslint.config.mjs"
+  gate "git -C $REPO commit -m x"
+  [ "$status" -eq 0 ]
+  has "SKIP: eslint not installed locally (frontend)"
+}
+
 @test "pre-commit-gate: ignores git log --grep commit and git commit-tree (exit 0)" {
   make_bad_repo
   gate "git -C $REPO log --grep commit"
