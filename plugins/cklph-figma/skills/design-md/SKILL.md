@@ -106,10 +106,15 @@ of their kind are counted as rare and left out; `--min-share` changes the cut.
 
 Exit 0 means nothing off-token at that width, 2 findings, 1 bad input. Run it at 390 too. Each
 finding is a question for the client before it's a fix: either the token list is missing a real
-value, or the page drifted. On the first trial, against tokens copied from the MailPrism docs'
-DESIGN.md, the live docs painted Tailwind's indigo-600 (`#4f46e5`) where the file documents
-`#667eea`, and set most of its homepage text at 14.72px, a size the documented scale doesn't
-have.
+value, or the page drifted.
+
+Take the tokens from the default branch, never a local checkout: a checkout that is behind gives a
+false drift report. On the MailPrism docs (2026-11-28), tokens from a checkout 49 commits behind
+flagged the whole accent as drift; against the current `tokens.css` every brand color was on token.
+What was left is typical: a framework default (Docusaurus's `#1c1e21`, only on the hidden "Skip to
+main content" link) and nine font sizes, because the tokens file holds one size and the real scale
+lives in the stylesheet. That second kind is a token list missing real values, not a page that
+drifted.
 
 ## 7. Re-run on every token change
 
