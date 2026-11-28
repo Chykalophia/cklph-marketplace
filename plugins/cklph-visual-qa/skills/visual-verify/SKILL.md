@@ -47,11 +47,26 @@ npx --yes impeccable@4.10.0 comp-diff --comp /tmp/figma-1440.png --build /tmp/no
 - Freeze or skip moving parts. The chykalophia.com homepage captured twice in a row scored 94.6%
   (`match`), but one band read `drift` because a carousel had moved. A different page scored 41.9%
   (`contradicted`).
-- Threshold: impeccable's own hero gate is 0.72, calibrated on AI-made comps, not client Figma files.
-  Until we've scored a few real builds that a person signed off, report the score and the band
-  verdicts and don't gate on a number. The report's `overall` is a fraction (0.946 for the 94.6%
-  above), and `--threshold` takes the same form: `--threshold 0.75` makes it exit 3 below the bar,
-  checked on 4.10.0.
+- Thresholds, calibrated on a client's Figma-to-WordPress build (2026-11-28): five desktop pages
+  the client signed off, each scored against its Figma frame at 1440, plus controls.
+
+  | Pair | First screen (1440x900) | Full page |
+  |---|---|---|
+  | Signed-off build vs its design, 5 pages | 58 to 78% | 70.5 to 76.4% |
+  | The same live page captured twice | 81.6% | 98.4% |
+  | A design vs a different live page | 40 to 50% | 61 to 65% |
+
+  - Gate on the **full page at 0.68**: every approved page scored above it, every wrong page below.
+    For the first screen alone, 0.55. Both margins are a few points wide on five pages, so a score
+    under the bar means "open the worst bands and look", not "rebuild".
+  - impeccable's own hero gate (0.72) was calibrated on AI-made comps. It would fail two of these
+    five approved first screens, where the client had changed the headline and the hero video.
+  - An approved build with content changes sits around 0.70 to 0.78, not 0.95. Above about 0.80 a
+    page is as close as two captures of itself get; animation (a logo carousel, a video) holds the
+    first screen near 0.82 even then.
+  - The report's `overall` is a fraction (0.946 for 94.6%), and `--threshold` takes the same form:
+    `--threshold 0.68` exits 3 below the bar (checked on 4.10.0). Re-calibrate when the impeccable
+    pin moves, and add pages from other builds as they're signed off.
 
 ## Check four widths, not two
 

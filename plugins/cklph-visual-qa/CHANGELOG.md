@@ -3,6 +3,16 @@
 All notable changes to `cklph-visual-qa` are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com); versioning follows [SemVer](https://semver.org).
 
+## [0.6.1] - 2026-11-28
+
+### Changed
+- `visual-verify` gates `comp-diff` on measured numbers instead of "no threshold yet". Calibrated on
+  five client-approved desktop pages of a Figma-to-WordPress build against their Figma frames, with
+  controls: approved builds scored 70.5 to 76.4% full page (58 to 78% on the first screen), a
+  design against a different page 61 to 65% (40 to 50%), and a page against itself 98.4% (81.6%).
+  The gate is 0.68 full page, 0.55 for the first screen. impeccable's 0.72 hero gate would have
+  failed two approved first screens.
+
 ## [0.6.0] - 2026-11-26
 
 ### Added
