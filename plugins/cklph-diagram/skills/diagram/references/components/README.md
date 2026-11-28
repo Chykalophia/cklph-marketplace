@@ -13,6 +13,7 @@ already made; a component file is the menu.
 | [`grounds.md`](grounds.md) | background treatments | demo 38 |
 | [`icons.md`](icons.md) | icon system rules | demo 39 |
 | [`palette.md`](palette.md) | ramp and accent discipline | demo 40 |
+| [`line-styles.md`](line-styles.md) | the hand: 22 line styles, applied to strokes, fills and arrowheads | lab |
 
 **The composition rule.** One node style, at most two connector treatments, one
 elevation step, one radius scale, one ground per diagram — then hold all of them
