@@ -3,7 +3,7 @@
 All notable changes to `cklph-audit` are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## 1.5.0 - 2026-11-26
+## 1.6.0 - 2026-11-28
 
 Ideas adapted from Claude-BugHunter (MIT / CC BY 4.0); attribution is in `NOTICE.md`.
 
@@ -33,7 +33,8 @@ Ideas adapted from Claude-BugHunter (MIT / CC BY 4.0); attribution is in `NOTICE
   check hand-probed paths against it.
 - **Tested-clean ledger.** The reviewer reports `coverage.filesReviewed`; the engine returns
   `ledger: { tested, dirty, skippedCovered }`, where a file is clean for a lens only when every
-  candidate on it was majority-refuted and no tool failed. `tools/ledger.mjs record | status | plan`
+  candidate on it was majority-refuted, no tool failed, the reviewer reported coverage, and no tool
+  ran partial (the 1.5.0 `coverage.partial`). `tools/ledger.mjs record | status | plan`
   keeps `.audit-ledger.json` (blob hash, commit, date per lens and file), reports covered, changed
   and never-reviewed files, and feeds `:run --skip-covered`. Capped at `ledger.maxBytes` (1 MB),
   oldest entries rotate to `.audit-ledger.1.json` under the same cap.
@@ -58,7 +59,7 @@ Ideas adapted from Claude-BugHunter (MIT / CC BY 4.0); attribution is in `NOTICE
 - `audit-run` may also write `.audit-ledger.json` (on by default; `ledger.enabled: false` turns it
   off).
 
-## 1.4.0 - 2026-11-21
+## 1.5.0 - 2026-11-26
 
 Ideas and attack classes adapted from Cloudflare's security-audit skill (MIT). Attribution is in
 the new plugin-level `NOTICE.md`.
@@ -107,11 +108,25 @@ the new plugin-level `NOTICE.md`.
   treat these as a first pass, not a stable measure. The real misses: `availability:unbounded-input`
   folded into the fan-out finding, and `llm:confused-deputy` merged into the `action-binding`
   finding on the same line.
+
+  The round-2 rules added to existing lenses were backtested the same way, 8 neutral cases:
+
+  | Lens (new rules) | Recall | Precision |
+  |---|---|---|
+  | security (Supabase RLS, views, definer functions, `user_metadata`) | 5/5 | 5/5 |
+  | agent-config (AI agents in CI, skill content) | 12/12 | 12/12 |
+  | supply-chain (test weakening) | 1/1 | 1/1 |
+
+  The first agent-config pass missed `skill-exfil-shape` because the fixture's webhook URL ended in
+  the word FIXTURE, which the neutral-case builder strips, so the command never reached the
+  reviewer. The URL now uses a neutral token; the re-run caught it at critical.
 - `audit-init` suggests the new lenses from read-only probes and names the hit behind each one.
 - `tests/fixture-safe-redirects.test.mjs`: the should-not-flag next-path helpers keep every probe
   on-origin, including `/.//evil.example`, which resolves to a protocol-relative path.
 
 ### Changed
+- The lens-hint enum has 24 values: 1.4.0's 18 (with `fallback`) plus the six new lenses;
+  `engine-flow.test.mjs` pins the count.
 - `audit-reviewer`: every security-family finding names the lower-trust actor, the input, the
   control, the boundary, the affected party, and the result. Checklist deviations,
   defense-in-depth gaps behind a working control, and self-impact are not findings; a deployment
@@ -171,7 +186,33 @@ See `NOTICE.md` for each source, its license, and what was taken.
 - omission-lens: a `process.env` read is not untrusted input; only an unsafe fallback is judged.
 - availability-lens: unbounded or deeply nested payloads to remote MCP and tool endpoints.
 
+### Fixed
+- A run with no confirmed findings no longer reads as clean when part of it was not checked. If a
+  reviewer's recall tool failed, or a reviewer returned nothing, the record is `result: incomplete`
+  with a "Not checked: tool failures" section, and `audit-run` writes it as
+  `AUDIT-<date>-incomplete.md`. Before, a run where every reviewer reported "target not found,
+  nothing scanned" was written up as "result: clean ... reviewers raised nothing". The engine now
+  returns `toolFailures` on every run, and the synthesizer-failure fallback lists them too.
+  `audit-baseline` skips incomplete records when it picks the latest report.
+- A tool that ran but skipped or truncated part of its input (a doc that is not UTF-8, a capped
+  record list) goes in a new `coverage.partial` field and a "Partially checked" section. It does
+  not turn a clean run into an incomplete one.
+- A reviewer that threw, returned `{}`, or returned no `coverage` was counted as a clean pass.
+  Each now marks its unit NOT CHECKED with the reason, so the run is `result: incomplete`.
+  `coverage` and `coverage.toolFailures` are required in the review schema.
+- A dead DAST runner or compliance mapper now lands in `toolFailures` instead of vanishing.
+- An optional scanner that is not installed, while the lens's main recall still ran, goes in
+  `coverage.partial`, not `toolFailures`, so a missing extra tool does not make every run
+  incomplete.
+- `tools/secrets.sh` scans the unit's files only (`gitleaks detect --no-git`). Before, it walked
+  the history of the whole repo containing the unit, so every security unit reported every other
+  unit's secrets.
+- `tests/engine-flow.test.mjs`, `tests/reviewer-silence.test.mjs` and `tests/tools.test.mjs` pin each of these, and each test was
+  shown to fail on the old behaviour.
+
 ### Known gaps
+- Secret history is not scanned. `--no-git` covers the files in the tree only; a secret that was
+  committed and later deleted is missed. A repo-level history pass is planned.
 - `web-auth:private-response-cache` has no should-flag fixture. Whether Vercel's CDN caches a
   request that carries an `Authorization` header is not settled by its docs, so that case is left
   out rather than labelled wrong.
@@ -193,6 +234,32 @@ See `NOTICE.md` for each source, its license, and what was taken.
 - `security-lens`, `economic-lens`, `agent-config-lens`, `iac-lens`, `supply-chain-lens`: each
   overlapping class has one owning lens, named in both directions, so a defect is filed once. `llm`
   and `agent-config` share one precedence rule, word for word.
+
+## 1.4.0 - 2026-11-26
+
+### Added
+- `fallback` lens (opt-in), the partner to `omission`: guards that hide a failure. `omission` asks
+  which guard is missing and, run alone, pushes a codebase toward more `catch { return [] }`; this
+  asks which catch, promise `.catch` or `?? []` over an awaited call turns a broken path into a
+  plausible result, and ranks fail-opens on auth, money and data paths first. Rule ids
+  `fallback:<kind>`.
+- `tools/fallbacks.sh`, its recall tool: `catch-default`, `catch-log-continue`, `swallowed`,
+  `promise-default`, `default-over-failure`. Comments stripped; visible failures (rethrow,
+  `failure()`, an HTTP 4xx or 5xx, `setError`, a toast, `new ...Error`) and body parses skipped;
+  tests and scripts skipped unless a glob names them; truncation past `FALLBACKS_MAX` is loud.
+  On one real Next.js app it listed about 420 production sites, among them a password-reuse check
+  that returns "not reused" when its lookup fails, with no log.
+  A review before release fixed: CRLF files and control bytes breaking the JSON, a 200 response
+  with an empty list counted as visible, multi-line block comments, braces inside strings, `**/`
+  globs and non-source files in glob mode, a trailing slash on the root, quadratic time on long
+  minified lines, and missed forms (multi-line `.catch`, `.catch(console.error)`, Allman `catch`,
+  one-line Python `except`). Tested under BSD awk, mawk and gawk.
+- `fixtures/fallback/` should-flag and should-not-flag cases, and `tests/fallbacks.test.mjs`
+  (18 tests; six injected bugs each fail one). Registered in LENS_HINTS, the README table, the
+  example config, `audit-init`, `run` and the reviewer's tool map.
+
+### Changed
+- The engine's lens-hint enum has 18 values; `engine-flow.test.mjs` pins the new count.
 
 ## 1.3.4 - 2026-11-14
 

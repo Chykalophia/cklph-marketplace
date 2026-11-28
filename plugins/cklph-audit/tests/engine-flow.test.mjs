@@ -420,7 +420,7 @@ console.log('\n=== SCENARIO D: report truthfulness ===');
   synthInput = null;
   const failMsg = 'semgrep failed (exit 2, no output) — not scanned';
   const reviewPrompts = {};
-  await runFn({ agent: async (p, o = {}) => {
+  const tfRes = await runFn({ agent: async (p, o = {}) => {
     if (o.label === 'review:api-surface:security') {
       reviewPrompts.sec = p;
       const r = await agent(p, o); return { ...r, coverage: { ...r.coverage, toolFailures: [failMsg] } };
@@ -433,6 +433,9 @@ console.log('\n=== SCENARIO D: report truthfulness ===');
   let tf; try { tf = JSON.parse(ct).security.reviewed.toolFailures; } catch {}
   if (!Array.isArray(tf) || !tf.some(x => x.includes(failMsg)) || !/toolFailures/.test(reviewPrompts.sec || '')) { problems++; console.log(`  ✗ reviewer tool failure did not reach COVERAGE_TOTALS (got ${JSON.stringify(tf)})`); }
   else console.log('  ✓ reviewer-reported scanner failure reaches COVERAGE_TOTALS.security.reviewed.toolFailures');
+  // kills: a run WITH findings dropping its tool failures, so audit-run could not say what went unchecked
+  if (!tfRes?.report || !(tfRes.toolFailures ?? []).some(x => x.includes(failMsg))) { problems++; console.log(`  ✗ a run with findings does not return its tool failures (got ${JSON.stringify(tfRes?.toolFailures)})`); }
+  else console.log('  ✓ a run with findings still returns toolFailures');
   // D4: a dead synthesizer must not look like a clean run (report:null is the clean signal)
   const rD4 = await runFn({ agent: mkAgent({ 'synthesize:report': null }), parallel, pipeline, phase, log, args: JSON.parse(JSON.stringify(args)), budget });
   if (!rD4?.report || !/SYNTHESIS FAILED/.test(rD4.report.markdown || '')) { problems++; console.log('  ✗ dead synthesizer returned report:null — reads as a clean run'); }
@@ -491,8 +494,8 @@ console.log('\n=== SCENARIO E: ambiguity lens ===');
   // rule NOT CHECKED), so it must be the schema enum filtered in order, and carry ambiguity when it runs.
   const BASE_HINTS = ['security', 'correctness', 'architecture', 'docs-drift', 'agent-config', 'any'];
   const derived = (ls) => schemaHints.filter(h => BASE_HINTS.includes(h) || (h !== 'compliance' && ls.includes(h)));
-  if (schemaHints.length !== 23 || JSON.stringify(promptHints) !== JSON.stringify(derived(['ambiguity'])) || !promptHints.includes('ambiguity')) fail(`rulebook prompt lensHints ${JSON.stringify(promptHints)} are not the 23-value schema enum ${JSON.stringify(schemaHints)} filtered to base + running lenses (or no ambiguity)`);
-  else ok(`rulebook prompt lensHints = schema enum (23) filtered to base + running lenses, incl. ambiguity (${promptHints.join('|')})`);
+  if (schemaHints.length !== 24 || JSON.stringify(promptHints) !== JSON.stringify(derived(['ambiguity'])) || !promptHints.includes('ambiguity')) fail(`rulebook prompt lensHints ${JSON.stringify(promptHints)} are not the 24-value schema enum ${JSON.stringify(schemaHints)} filtered to base + running lenses (or no ambiguity)`);
+  else ok(`rulebook prompt lensHints = schema enum (24) filtered to base + running lenses, incl. ambiguity (${promptHints.join('|')})`);
   const reconMd = fs.readFileSync(new URL('../agents/audit-recon.md', import.meta.url), 'utf8');
   // kills: audit-recon.md keeping its own copied lensHint list
   if (reconMd.split('\n').some(l => /security`? *\| *`?correctness/.test(l))) fail('agents/audit-recon.md still carries a copied lensHint list');
@@ -653,7 +656,7 @@ console.log('\n=== SCENARIO E: ambiguity lens ===');
   if (c3.err || JSON.stringify(t3.ex) !== JSON.stringify(['**/CHANGELOG.md', 'dist/**']) || JSON.stringify(t3.globs) !== JSON.stringify(['docs/**'])) fail(`string exclude/ignore/group not read as one glob each: ${c3.err ?? JSON.stringify(t3)}`);
   else ok("string exclude, ignore and group value each read as one glob (--exclude '**/CHANGELOG.md' --exclude 'dist/**' 'docs/**')");
 
-  // kills: a rulebook prompt offering every hint (23) in a default run — rules hinted concurrency /
+  // kills: a rulebook prompt offering every hint (24) in a default run — rules hinted concurrency /
   // compliance / ambiguity reach no reviewer and close NOT CHECKED. The default run is HEAD's list.
   const hintsOf = (r) => ((r.prompt('discover:rulebook').match(/lensHint \(([^)]*)\)/) || [])[1] ?? '');
   const h1 = await runE({ lenses: ['security', 'correctness', 'architecture'] });
@@ -892,6 +895,31 @@ console.log('\n=== SCENARIO E: ambiguity lens ===');
   if (r13.res?.cleanReport !== undefined) fail('a non-clean run also returned cleanReport');
   else ok('paired: a run with a report returns no cleanReport');
 
+  // TOOL-FAILURE CLEAN — kills: a run whose every reviewer said its recall tool scanned nothing
+  // ("target not found") was written up as "result: clean ... reviewers raised nothing".
+  const dead = { findings: [], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, toolFailures: ['ambiguity.sh: target not found, nothing scanned'] } };
+  const rTF = await runE({ over: { [POL]: dead } });
+  const tfr = rTF.res?.cleanReport || '';
+  if (rTF.res?.report !== null) fail(`tool-failure probe produced a findings report (${JSON.stringify(rTF.res?.report)}), want the no-findings path`);
+  else if (!/result: incomplete/.test(tfr) || !/tool_failures: 1/.test(tfr) || !/## Not checked: tool failures \(1\)/.test(tfr) || !/target not found/.test(tfr) || /result: clean/.test(tfr) || (rTF.res?.toolFailures ?? []).length !== 1)
+    fail(`a run whose recall tool failed still reads as clean: ${JSON.stringify({ head: tfr.slice(0, 400), toolFailures: rTF.res?.toolFailures })}`);
+  else ok('a no-findings run with a failed recall tool is result: incomplete, lists the failure, and returns toolFailures');
+  // kills: a reviewer that died (null result) leaving no trace, so the run read as clean
+  const rDead = await runE({ over: { [POL]: null } });
+  const dr = rDead.res?.cleanReport || '';
+  if (!/result: incomplete/.test(dr) || !/reviewer returned nothing/.test(dr)) fail(`a dead reviewer still reads as clean: ${JSON.stringify(dr.slice(0, 300))}`);
+  else ok('a reviewer that returned nothing makes the run result: incomplete and names the unit');
+  // partial coverage is reported but does not flip a clean run to incomplete
+  const part = { findings: [], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, toolFailures: [], partial: ['skipped docs/legacy.md: not valid UTF-8'] } };
+  const rPart = await runE({ over: { [POL]: part } });
+  const prr = rPart.res?.cleanReport || '';
+  if (!/result: clean/.test(prr) || !/## Partially checked \(1\)/.test(prr) || !/not valid UTF-8/.test(prr) || (rPart.res?.partialCoverage ?? []).length !== 1)
+    fail(`partial coverage is lost or flips the run: ${JSON.stringify(prr.slice(0, 400))}`);
+  else ok('partial coverage stays result: clean, lists what was skipped, and returns partialCoverage');
+  if (!/result: clean/.test(r0.res?.cleanReport || '') || /Not checked: tool failures/.test(r0.res?.cleanReport || '') || (r0.res?.toolFailures ?? []).length)
+    fail('paired: a truly clean run lost result: clean or gained a tool-failure section');
+  else ok('paired: a truly clean run stays result: clean with no tool-failure section');
+
   // review round 1 on 1.3.1 — each case below passed the first draft of the change.
   // RULE-SCOPE by REQUESTED lens — kills: scoping by the jobs that existed, so a run whose requested lens
   // produced no job (no units, no prose groups) read as "out of scope, none NOT CHECKED".
@@ -1031,11 +1059,12 @@ console.log('\n=== SCENARIO G: tested-clean ledger ===');
   const ok = m => console.log(`  ✓ ${m}`);
   const SEC_FILES = ['app/api/users/[id]/route.ts', 'proxy.ts', 'lib/guarded.ts', './lib/clean.ts', 'app/api/orders/[id]/route.ts'];
   const prompts = {};
-  const mk = ({ toolFailures = [] } = {}) => async (prompt, opts = {}) => {
+  const mk = ({ toolFailures = [], partial = [], noCoverage = false } = {}) => async (prompt, opts = {}) => {
     const label = opts.label || '';
     prompts[label] = prompt;
     const out = await agent(prompt, opts);
-    if (label === 'review:api-surface:security') return { ...out, coverage: { ...out.coverage, toolFailures, filesReviewed: SEC_FILES } };
+    if (label === 'review:api-surface:security' && noCoverage) { const { coverage, ...rest } = out; return rest; }
+    if (label === 'review:api-surface:security') return { ...out, coverage: { ...out.coverage, toolFailures, partial, filesReviewed: SEC_FILES } };
     if (label.startsWith('review:') && label.endsWith(':docs-drift')) return { ...out, coverage: { ...out.coverage, filesReviewed: ['AGENTS.md', 'CLAUDE.md'] } };
     return out;
   };
@@ -1066,6 +1095,17 @@ console.log('\n=== SCENARIO G: tested-clean ledger ===');
   const secFail = rFail?.ledger?.tested?.find(t => t.lens === 'security');
   if (secFail && secFail.toolFailed === true && secFail.clean.length === 0) ok('a job whose tool failed marks nothing clean');
   else fail(`tool failure still produced clean files: ${JSON.stringify(secFail)}`);
+
+  const rPart = await runFn({ agent: mk({ partial: ['semgrep: skipped 3 files over the size limit'] }), parallel, pipeline, phase, log: () => {}, args: JSON.parse(JSON.stringify(args)), budget });
+  const secPart = rPart?.ledger?.tested?.find(t => t.lens === 'security');
+  if (secPart && secPart.partial === true && secPart.clean.length === 0) ok('a job with partial coverage marks nothing clean');
+  else fail(`partial coverage still produced clean files: ${JSON.stringify(secPart)}`);
+
+  // a reviewer that reports no coverage block died; its filesReviewed cannot be trusted either
+  const rDead = await runFn({ agent: mk({ noCoverage: true }), parallel, pipeline, phase, log: () => {}, args: JSON.parse(JSON.stringify(args)), budget });
+  const secDead = rDead?.ledger?.tested?.find(t => t.lens === 'security');
+  if (secDead && secDead.toolFailed === true && secDead.clean.length === 0) ok('a reviewer that reported no coverage marks nothing clean and counts as failed');
+  else fail(`a dead reviewer still produced clean files or was not flagged: ${JSON.stringify(secDead)}`);
 }
 
 console.log(problems === 0 ? '\n✓ ALL SCENARIOS PASSED' : `\n✗ ${problems} conflict(s) found across scenarios`);

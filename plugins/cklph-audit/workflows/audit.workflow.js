@@ -219,7 +219,7 @@ const PLAN_SCHEMA = {
 }
 
 // the ONE lens-hint list: RULEBOOK_SCHEMA's enum and the rulebook prompt both read it (never copy it)
-const LENS_HINTS = ['security','correctness','architecture','docs-drift','sca','iac','container','k8s','supply-chain','compliance','concurrency','state-machine','economic','llm','data-isolation','web-auth','client-side','messaging','availability','omission','agent-config','ambiguity','any']
+const LENS_HINTS = ['security','correctness','architecture','docs-drift','sca','iac','container','k8s','supply-chain','compliance','concurrency','state-machine','economic','llm','data-isolation','web-auth','client-side','messaging','availability','omission','fallback','agent-config','ambiguity','any']
 // The rulebook prompt OFFERS the pre-v4 base hints plus every running lens that has review jobs: a rule
 // hinted for a lens with no reviewer this run closes NOT CHECKED (compliance has none, so it is never
 // offered). Filtered from LENS_HINTS, so the prompt can never drift from the schema enum (§15).
@@ -295,7 +295,7 @@ const RECON_SCHEMA = {
 
 const REVIEW_SCHEMA = {
   type: 'object',
-  required: ['findings'],
+  required: ['findings', 'coverage'],
   properties: {
     findings: {
       type: 'array',
@@ -365,8 +365,10 @@ const REVIEW_SCHEMA = {
         seedsGiven: { type: 'number' },
         toolCandidatesJudged: { type: 'number' },
         toolFailures: { type: 'array', items: { type: 'string' } },   // a deterministic tool that failed / was missing / unparsed: recall NOT run
+        partial: { type: 'array', items: { type: 'string' } },        // the tool ran but skipped or truncated part of its input
         filesReviewed: { type: 'array', items: { type: 'string' } },  // repo-relative files actually read and judged, input to the tested-clean ledger
       },
+      required: ['toolFailures'],
     },
   },
 }
@@ -1153,12 +1155,15 @@ const reviewed = await pipeline(
           `these; read one only when a file you ARE reviewing calls into it, and then list it in filesReviewed:\n${JSON.stringify(coveredFor(job))}\n`
         : '') +
       `Report coverage HONESTLY: { seedsVerified, seedsGiven (${seeds.length} given), toolCandidatesJudged, ` +
-      `toolFailures, filesReviewed }. toolFailures: one line per deterministic tool whose stderr said it failed, was not ` +
-      `installed, or produced output it could not parse (its zero candidates mean NOT CHECKED, not clean); [] when every tool ran. ` +
+      `toolFailures, partial, filesReviewed }. toolFailures: one line per recall tool whose stderr said it failed or produced output it ` +
+      `could not parse, or one line when no recall tool for this lens could run at all (its zero candidates mean NOT ` +
+      `CHECKED, not clean); [] otherwise. partial: one line per tool that ran but skipped or truncated part of its ` +
+      `input, and per optional scanner that is not installed while the lens's main recall still ran (e.g. CodeQL ` +
+      `missing but Semgrep ran); [] when none. ` +
       `filesReviewed: every repo-relative file you actually read and judged through this lens (not files you only ` +
       `listed or grepped past); it records what this run covered.`,
       { agentType: 'cklph-audit:audit-reviewer', label: `review:${job.unit.key}:${job.lens}`, phase: 'Review', schema: REVIEW_SCHEMA, ...tier('reviewer') },
-    )
+    ).catch(() => null)
   },
   // stage 2: verify each finding through the shared gate. T1.4: voter count + effort scale
   // with the unit's riskScore (docs-drift's unit has no riskScore → 0.5 → base voters).
@@ -1186,13 +1191,21 @@ const reviewed = await pipeline(
         ruleChecks: review?.ruleChecks ?? [],
         safeControlChecks: review?.safeControlChecks ?? [],
         coverage: review?.coverage ?? null,
+        reviewerDied: !review ? 'returned nothing' : !review.coverage ? 'reported no coverage' : false,
       }))
   },
 )
+// A job whose pipeline item is missing (a stage threw) was never reviewed: record it as NOT CHECKED
+// rather than letting it vanish from the coverage totals.
+jobs.forEach((job, i) => {
+  if (!reviewed[i]) reviewed[i] = { unit: job.unit.key, lens: job.lens, findings: [], ruleChecks: [], safeControlChecks: [], coverage: null, reviewerDied: 'failed while running' }
+})
 
 // ════════════════════════════════════════════════════════════════════════════
 // 5b. DAST — opt-in dynamic testing + exploit verification (CodeMender core)
 // ════════════════════════════════════════════════════════════════════════════
+// Requested phases whose agent died: they count against a clean run like a failed recall tool.
+const phaseFailures = []
 const dastEnabled = (config.dast?.enabled ?? false) && mode !== 'quick'
 let dastRan = false
 let dastFindings = []
@@ -1224,6 +1237,7 @@ if (!dastEnabled) {
   )
   if (!dastOut) {
     log('audit-dast-runner died — no dynamic findings (flagged in appendix)')
+    phaseFailures.push('dast: the DAST runner returned nothing, so dynamic testing was NOT CHECKED')
   } else {
     dastRan = true
     dastFindings = dastOut.findings ?? []
@@ -1371,7 +1385,8 @@ const deferred = dedupeByFingerprint(allVerified.filter(f => f.deferredUnverifie
   .filter(f => !freshFps.has(fingerprint(f)) && !heldFps.has(fingerprint(f)))   // a fp resolved by any panel isn't "deferred"
 // TESTED-CLEAN LEDGER: per (lens, file), files a reviewer read and judged where every candidate was
 // majority-refuted. Confirmed, held, deferred, split, below-floor and baseline-accepted candidates all
-// keep a file off the clean list, and a job whose deterministic tool failed proves nothing clean.
+// keep a file off the clean list, and a job whose deterministic tool failed, whose reviewer died, or
+// whose coverage was partial proves nothing clean.
 const LEDGER_SKIP_LENS = new Set(['compliance', 'dast'])
 const ledgerFile = f => String(f ?? '').replace(/^\.\//, '')
 const ledgerLens = f => (f.lens === 'variant' ? f.seedLens : f.lens)
@@ -1382,8 +1397,11 @@ const ledgerTested = results
   .filter(r => r && !LEDGER_SKIP_LENS.has(r.lens) && r.unit !== 'dast')
   .map(r => {
     const files = [...new Set((r.coverage?.filesReviewed ?? []).map(ledgerFile).filter(Boolean))]
-    const toolFailed = (r.coverage?.toolFailures ?? []).length > 0
-    return { unit: r.unit, lens: r.lens, toolFailed, clean: toolFailed ? [] : files.filter(f => !notCleanKeys.has(`${r.lens}::${f}`)) }
+    // a dead reviewer counts as a tool failure; a partial run skipped input it does not name per
+    // file, so neither proves any file clean
+    const toolFailed = (r.coverage?.toolFailures ?? []).length > 0 || Boolean(r.reviewerDied)
+    const partial = (r.coverage?.partial ?? []).length > 0
+    return { unit: r.unit, lens: r.lens, toolFailed, partial, clean: toolFailed || partial ? [] : files.filter(f => !notCleanKeys.has(`${r.lens}::${f}`)) }
   })
 const ledgerDirty = [...notCleanKeys].map(k => { const i = k.indexOf('::'); return { lens: k.slice(0, i), file: k.slice(i + 2) } }).filter(d => d.lens && d.file)
 const ledgerSkipped = Object.values(coveredClean).reduce((n, xs) => n + (Array.isArray(xs) ? xs.length : 0), 0)
@@ -1492,13 +1510,15 @@ if (pcMax > 0) {
 // coverage totals (M3): recon denominators verbatim + summed reviewer coverage, per lens
 const coverageTotals = {}
 for (const lens of lenses) {
-  const sum = { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, toolFailures: [] }
+  const sum = { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, toolFailures: [], partial: [] }
   for (const r of results) {
     if (r.lens !== lens) continue
     sum.seedsVerified += r.coverage?.seedsVerified ?? 0
     sum.seedsGiven += r.coverage?.seedsGiven ?? 0
     sum.toolCandidatesJudged += r.coverage?.toolCandidatesJudged ?? 0
     for (const t of (Array.isArray(r.coverage?.toolFailures) ? r.coverage.toolFailures : [])) sum.toolFailures.push(`${r.unit}: ${t}`)
+    for (const t of (Array.isArray(r.coverage?.partial) ? r.coverage.partial : [])) sum.partial.push(`${r.unit}: ${t}`)
+    if (r.reviewerDied) sum.toolFailures.push(`${r.unit}: the reviewer ${r.reviewerDied}, so this unit was NOT CHECKED`)
   }
   coverageTotals[lens] = { denominators: reconByLens[lens]?.denominators ?? [], reviewed: sum }
 }
@@ -1526,6 +1546,7 @@ if (hasCompliance) {
     log(`compliance: ${complianceMatrix.length} control(s) mapped across ${frameworks.join(', ')}`)
   } else {
     log('compliance mapping died — no compliance matrix (flagged in appendix)')
+    phaseFailures.push('compliance: the mapping agent returned nothing, so the compliance matrix was NOT CHECKED')
   }
 }
 
@@ -1578,8 +1599,13 @@ phase('Synthesize')
 // E2/A5b: only a truly clean run short-circuits — a held-untraced OR a deferred-unverified finding
 // is NOT clean; it still needs an owner-review report so it is never silently gone. Neither is a
 // proof-contract drop: §4.10 lists dropped ids in the report's Coverage summary (§15 CLEAN-DROP).
+// A reviewer whose recall tool failed, or that returned nothing, did not scan: zero findings from it is
+// NOT CHECKED, never clean. Partial notes mean the tool ran but skipped or truncated some input.
+const toolFailures = [...Object.entries(coverageTotals).flatMap(([l, c]) => (c.reviewed?.toolFailures ?? []).map(t => `${l}: ${t}`)), ...phaseFailures]
+const partialCoverage = Object.entries(coverageTotals).flatMap(([l, c]) => (c.reviewed?.partial ?? []).map(t => `${l}: ${t}`))
 if (!fresh.length && !heldUntraced.length && !deferred.length && !proofContractDropped.length) {
-  log('No new confirmed findings. Clean run. 🎉')
+  if (toolFailures.length) log(`No new confirmed findings, but ${toolFailures.length} tool failure(s): not a clean run`)
+  else log('No new confirmed findings. Clean run. 🎉')
   // §15 CLEAN-RECORD: report stays null (the clean signal), but the run's record (what was checked,
   // what was refuted and why) is built here in plain code, no synthesizer agent. audit-run fills the
   // two placeholders and writes it, so refuted candidates are not lost when the chat ends.
@@ -1606,7 +1632,7 @@ if (!fresh.length && !heldUntraced.length && !deferred.length && !proofContractD
     'repo_sha: __REPO_SHA__',
     `lenses: ${yamlList(lenses)}`,
     `mode: ${mode}`,
-    'result: clean',
+    `result: ${toolFailures.length ? 'incomplete' : 'clean'}`,
     `phases: { map: ${mapRan}, variant: ${variantRan}, dast: ${dastRan}, patch: ${patchRan}, self_review: false }`,
     `counts: { critical: 0, high: 0, medium: 0, low: 0, info: ${positiveControls.length} }`,
     'coverage:',
@@ -1621,12 +1647,22 @@ if (!fresh.length && !heldUntraced.length && !deferred.length && !proofContractD
     `inconclusive_candidates: ${inconclusive.length}`,
     `below_severity_floor: ${belowFloor.length}`,
     `suppressed_by_baseline: ${suppressedByBaseline}`,
+    `tool_failures: ${toolFailures.length}`,
+    `partially_checked: ${partialCoverage.length}`,
     '---',
     '',
-    `# Audit (${lenses.join(', ')}): clean run`,
+    toolFailures.length ? `# Audit (${lenses.join(', ')}): no findings, but NOT a clean run` : `# Audit (${lenses.join(', ')}): clean run`,
     '',
-    'No new confirmed findings and nothing held for owner review. This file is the run\'s record: what was checked, and what reviewers raised that the verifier panel refuted, so the next run can be compared against it. Self-review does not run on a clean run.',
+    toolFailures.length
+      ? `No confirmed findings, but ${toolFailures.length} part(s) of the run did not run (a failed recall tool, a reviewer that returned nothing, or a dead phase), so what they cover was NOT CHECKED. Fix the items below and re-run before treating this as clean.`
+      : 'No new confirmed findings and nothing held for owner review. This file is the run\'s record: what was checked, and what reviewers raised that the verifier panel refuted, so the next run can be compared against it. Self-review does not run on a clean run.',
     '',
+    ...(toolFailures.length
+      ? [`## Not checked: tool failures (${toolFailures.length})`, '', ...toolFailures.map(t => `- ${oneLine(t)}`), '']
+      : []),
+    ...(partialCoverage.length
+      ? [`## Partially checked (${partialCoverage.length})`, '', 'The tool ran but skipped or truncated part of its input; the rest was checked.', '', ...partialCoverage.map(t => `- ${oneLine(t)}`), '']
+      : []),
     '## Rule closure',
     '',
     `- In scope: ${coverageSummary.rulebookSize - coverageSummary.outOfScope} of ${coverageSummary.rulebookSize} rulebook rule(s); ${coverageSummary.checked} checked` +
@@ -1668,6 +1704,8 @@ if (!fresh.length && !heldUntraced.length && !deferred.length && !proofContractD
   return {
     report: null, fresh: [],
     cleanReport,
+    toolFailures,
+    partialCoverage,
     proofContractDropped,
     units: { source: unitSource, lowConfidence },
     skipped: mode === 'quick',
@@ -1814,7 +1852,9 @@ if (!report?.markdown) {
       `Re-run the audit to get the full report. Nothing below has been re-judged.\n\n` +
       `## Confirmed findings (${fresh.length})\n\n${fresh.map(lineOf).join('\n') || '_none_'}\n\n` +
       `## Held-untraced — needs owner review (${heldUntraced.length})\n\n${heldUntraced.map(f => lineOf(f) + (f.heldReason ? ` — ${f.heldReason}` : '')).join('\n') || '_none_'}\n\n` +
-      `## Deferred — UNVERIFIED (${deferred.length})\n\n${deferred.map(lineOf).join('\n') || '_none_'}\n`,
+      `## Deferred — UNVERIFIED (${deferred.length})\n\n${deferred.map(lineOf).join('\n') || '_none_'}\n\n` +
+      `## Not checked: tool failures (${toolFailures.length})\n\n${toolFailures.map(t => `- ${t}`).join('\n') || '_none_'}\n\n` +
+      `## Partially checked (${partialCoverage.length})\n\n${partialCoverage.map(t => `- ${t}`).join('\n') || '_none_'}\n`,
     waves: [],
     counts: ['critical', 'high', 'medium', 'low'].reduce((c, s) => ({ ...c, [s]: fresh.filter(f => f.severity === s).length }), { info: 0 }),
     synthesisFailed: true,
@@ -1869,6 +1909,8 @@ if (report?.markdown) {
 
 return {
   report,
+  toolFailures,
+  partialCoverage,
   fresh: fresh.map(({ votes, refuteReason, majorityRefuted, ...rest }) => rest),   // panel internals (§15 CLEAN-RECORD) stay internal
   proofContractDropped,
   units: { source: unitSource, lowConfidence },

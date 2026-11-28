@@ -5,7 +5,7 @@
 `skills/agent-config-lens` adapts material from ECC. Its notice and license are in
 `skills/agent-config-lens/NOTICE.md`.
 
-## Other security sources (1.4.0)
+## Other security sources (1.5.0)
 
 Rules and techniques below were rewritten in our own words for this plugin. None of the source
 text is copied. Each source is credited with its license and the commit read on 2026-11-21.
@@ -39,7 +39,7 @@ Ideas only (share-alike, copyleft, or unlicensed sources; no text adapted):
   reachability conditions.
 - promptfoo coding-agent plugins: test weakening.
 
-## Claude-BugHunter (1.5.0)
+## Claude-BugHunter (1.6.0)
 
 Ideas adapted from https://github.com/elementalsouls/Claude-BugHunter, commit c5ff117, read on
 2026-11-26. MIT (code) and CC BY 4.0 (content), Copyright (c) 2026 Sachin Sharma. Rewritten in
