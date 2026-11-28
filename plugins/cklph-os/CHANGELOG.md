@@ -5,6 +5,18 @@ Format: [Keep a Changelog](https://keepachangelog.com); versioning follows [SemV
 Moved here from the repo root on 2026-10-27; marketplace and repo-level events (repo rename, sibling
 plugins, the marketplace manifest) live in the root CHANGELOG.
 
+## [0.19.2] - 2026-11-28
+
+### Fixed
+- `pre-commit-gate.sh` blocked every commit in a monorepo whose ESLint config lives in a
+  subfolder (`frontend/eslint.config.mjs` with nothing at the root). It ran ESLint from the commit
+  directory, where ESLint finds no config and fails on every file, once dependencies were
+  installed. Each staged file now lints from its lint root (the nearest folder at or above it
+  with an ESLint config) with paths relative to that folder. A file no config covers, or a lint
+  root without a local eslint, is skipped instead of failed. Commits run from a subfolder also
+  get correct paths: `git diff` prints them from the repo root. Five tests in `test/hooks.bats`;
+  all five fail against the previous gate.
+
 ## [0.19.1] - 2026-11-26
 
 ### Changed

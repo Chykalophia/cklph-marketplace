@@ -126,12 +126,12 @@ fi
 echo "=== PRE-COMMIT QUALITY GATE ==="
 FAILURES=0
 
-# Resolve a locally-installed node binary (this project or a hoisted monorepo root).
-# Prints the path and returns 0 if found; returns non-zero otherwise. Never hits the network:
-# npx would try to install a missing tool, print help and exit non-zero, which reads as lint
-# errors and blocks the commit. A missing tool must mean skip.
+# Resolve a locally-installed node binary, searching up from $2 (default: the current dir) so a
+# hoisted monorepo root counts. Prints the path and returns 0 if found; returns non-zero
+# otherwise. Never hits the network: npx would try to install a missing tool, print help and exit
+# non-zero, which reads as lint errors and blocks the commit. A missing tool must mean skip.
 local_bin() {
-    local name="$1" dir="$PWD" i=0
+    local name="$1" dir="${2:-$PWD}" i=0
     while [ "$i" -lt 6 ]; do
         if [ -x "$dir/node_modules/.bin/$name" ]; then
             printf '%s' "$dir/node_modules/.bin/$name"
@@ -169,25 +169,62 @@ else
     echo "SKIP: tsc not installed locally"
 fi
 
-# 2. ESLint (staged files only, NUL-delimited so filenames with spaces are safe).
-#    Runs only when eslint is installed locally; otherwise SKIPS (never blocks).
+# 2. ESLint (staged .ts/.tsx files only).
+#    Each file is linted from its lint root: the nearest folder at or above it that holds an ESLint
+#    config, so a monorepo whose config lives in frontend/ lints there with paths relative to it.
+#    ESLint run from a folder it has no config for fails on every file, which reads as lint errors.
+#    A file no config covers, or a lint root with no local eslint, SKIPS (never blocks).
 #    Warning budget defaults to 0; per-repo override via CKLPH_ESLINT_MAX_WARNINGS env var.
 echo "--- ESLint Check ---"
-ESLINT_BIN=$(local_bin eslint || true)
 ESLINT_MAX_WARNINGS="${CKLPH_ESLINT_MAX_WARNINGS:-0}"
-if [ -n "$HAS_STAGED" ] && [ -n "$ESLINT_BIN" ]; then
-    if ! git diff --cached -z --name-only --diff-filter=ACM -- '*.ts' '*.tsx' \
-        | xargs -0 "$ESLINT_BIN" --max-warnings="$ESLINT_MAX_WARNINGS" > "$GATE_LOG" 2>&1; then
-        echo "FAIL: ESLint errors found" >&2
-        tail -5 "$GATE_LOG" >&2
-        FAILURES=$((FAILURES + 1))
-    else
-        echo "PASS: ESLint"
-    fi
-elif [ -z "$HAS_STAGED" ]; then
+REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+has_eslint_config() {
+    local d="$1" f
+    for f in eslint.config.js eslint.config.mjs eslint.config.cjs eslint.config.ts eslint.config.mts \
+        eslint.config.cts .eslintrc .eslintrc.js .eslintrc.cjs .eslintrc.json .eslintrc.yml .eslintrc.yaml; do
+        [ -f "$d/$f" ] && return 0
+    done
+    [ -f "$d/package.json" ] && grep -q '"eslintConfig"' "$d/package.json"
+}
+# Repo-relative path in, repo-relative lint root out ("." for the repo root). Non-zero: no config.
+lint_root_for() {
+    local d; d=$(dirname "$1")
+    while :; do
+        has_eslint_config "$REPO_ROOT/$d" && { printf '%s' "$d"; return 0; }
+        [ "$d" = "." ] && return 1
+        d=$(dirname "$d")
+    done
+}
+if [ -z "$HAS_STAGED" ]; then
     echo "SKIP: No staged .ts/.tsx files"
 else
-    echo "SKIP: eslint not installed locally"
+    # git diff prints paths relative to the repo root, wherever the commit runs from.
+    ROOTS_LIST=$(mktemp "${TMPDIR:-/tmp}/cklph-gate-roots.XXXXXX")
+    NO_CONFIG=0
+    while IFS= read -r -d '' f; do
+        if r=$(lint_root_for "$f"); then printf '%s\t%s\n' "$r" "$f" >> "$ROOTS_LIST"
+        else NO_CONFIG=$((NO_CONFIG + 1)); fi
+    done < <(git -C "$REPO_ROOT" diff --cached -z --name-only --diff-filter=ACM -- '*.ts' '*.tsx')
+    [ "$NO_CONFIG" -gt 0 ] && echo "SKIP: $NO_CONFIG staged file(s) outside any ESLint config"
+    while IFS= read -r root; do
+        [ -z "$root" ] && continue
+        label="$root"; [ "$root" = "." ] && label="repo root"
+        if ! bin=$(local_bin eslint "$REPO_ROOT/$root"); then
+            echo "SKIP: eslint not installed locally ($label)"
+            continue
+        fi
+        prefix=""; [ "$root" != "." ] && prefix="$root/"
+        if ! awk -F'\t' -v r="$root" '$1 == r { print $2 }' "$ROOTS_LIST" \
+            | while IFS= read -r f; do printf '%s\0' "${f#"$prefix"}"; done \
+            | (cd "$REPO_ROOT/$root" && xargs -0 "$bin" --max-warnings="$ESLINT_MAX_WARNINGS") > "$GATE_LOG" 2>&1; then
+            echo "FAIL: ESLint errors found ($label)" >&2
+            tail -5 "$GATE_LOG" >&2
+            FAILURES=$((FAILURES + 1))
+        else
+            echo "PASS: ESLint ($label)"
+        fi
+    done < <(cut -f1 "$ROOTS_LIST" | sort -u)
+    rm -f "$ROOTS_LIST"
 fi
 
 # 3. Semgrep custom rules (staged files only; requires both semgrep AND a .semgrep/ config dir).
