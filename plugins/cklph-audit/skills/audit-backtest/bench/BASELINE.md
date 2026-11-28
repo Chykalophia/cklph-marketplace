@@ -113,8 +113,8 @@ high. Scored with `score.mjs` against the answer key.
 | security | 14 | 6/6 | 6/6 | 0/7 | 0/8 | 0 | 0 | $4.88 |
 | web-auth | 5 | 2/2 | 2/2 | 0/1 | 0/3 | 0 | 0 | $3.46 |
 
-Both lenses pass the gate (recall >= 0.8, precision >= 0.7 after verify). Every confirmed finding
-on a vulnerable case is the planted class (unescaped XSS, reflected credentialed CORS, the
+Both lenses pass the gate (recall >= 0.8, precision >= 0.7 after verify). Every vulnerable case
+was caught on its planted class (unescaped XSS, reflected credentialed CORS, the
 `user_metadata` admin check, the hardcoded webhook secret, SQL injection and SSRF, the RLS and
 definer-function cases, the unverified JWT, the portal-link takeover). The reportability gate let
 the `user_metadata` twin through at critical while the `app_metadata` lookalike stayed clean.
