@@ -3,6 +3,14 @@
 All notable changes to `cklph-figma` are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com); versioning follows [SemVer](https://semver.org).
 
+## [0.6.2] - 2026-11-28
+
+### Fixed
+- `design-md`'s census note claimed the MailPrism docs had drifted from their DESIGN.md (indigo
+  `#4f46e5` where `#667eea` was documented). They hadn't: the tokens were copied from a local
+  checkout 49 commits behind a redesign. Against the current tokens every brand color is on token.
+  The note now says to take tokens from the default branch and gives the real result.
+
 ## [0.6.1] - 2026-11-26
 
 ### Fixed
