@@ -6,6 +6,8 @@
     python3 scripts/export.py <slug>.html --gif --mp4        # step animation
     python3 scripts/export.py <slug>.html --all              # everything that applies
     python3 scripts/export.py <slug>.html --png --transparent  # no paper behind the diagram
+    python3 scripts/export.py <slug>.html --line sketch      # bake a line style first (bake.py)
+    python3 scripts/export.py <slug>.html --line crayon --fills styled
 
 Where each one goes:
 
@@ -19,7 +21,11 @@ frame N shows every element with step ≤ N (unstepped elements always show), th
 frames cross-fade, and the last frame holds. A diagram with no steps has nothing
 to animate, and --gif/--mp4 say so rather than producing a still.
 
-Needs Chrome (PNG, frames) and ffmpeg (GIF, MP4). Everything else is stdlib.
+A line style (references/components/line-styles.md) comes from --line, or from
+the root <svg data-line="..."> when the source declares one. It is baked into
+the exported files by bake.py; the source HTML is never changed.
+
+Needs Chrome (PNG, frames, line styles) and ffmpeg (GIF, MP4). Everything else is stdlib.
 """
 
 from __future__ import annotations
@@ -34,6 +40,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import bake  # noqa: E402
 import browser_check  # noqa: E402
 import export_svg  # noqa: E402
 
@@ -44,8 +51,12 @@ FPS = 30
 GIF_WIDTH_CAP = 1200  # px: email clients choke on very large GIFs
 
 
-def standalone_svg(html_path: Path) -> str:
-    return export_svg.export_svg_document(html_path.read_text(encoding="utf-8"), html_path)
+def standalone_svg(html_path: Path, line: str | None = None, fills: str = "flat") -> str:
+    text = html_path.read_text(encoding="utf-8")
+    line = line or bake.declared_line(text)
+    if line and line != "clean":
+        text, _ = bake.bake_text(html_path, text, line, fills)
+    return export_svg.export_svg_document(text, html_path)
 
 
 def view_box(svg: str) -> tuple[int, int]:
@@ -159,7 +170,12 @@ def animate(svg: str, stem: Path, scale: float, gif: bool, mp4: bool) -> list[Pa
 
 
 def main(argv: list[str]) -> int:
-    paths = [Path(a) for a in argv if not a.startswith("--") and not re.fullmatch(r"[\d.]+", a)]
+    def opt(name: str) -> str | None:
+        return argv[argv.index(name) + 1] if name in argv and argv.index(name) + 1 < len(argv) else None
+
+    values = {opt("--line"), opt("--fills")} - {None}
+    paths = [Path(a) for a in argv
+             if not a.startswith("--") and not re.fullmatch(r"[\d.]+", a) and a not in values]
     if len(paths) != 1:
         print(__doc__)
         return 2
@@ -174,7 +190,7 @@ def main(argv: list[str]) -> int:
         flags = {"--svg", "--png", "--gif", "--mp4"}
     if not flags:
         flags = {"--svg", "--png"}
-    svg = standalone_svg(html_path)
+    svg = standalone_svg(html_path, opt("--line"), opt("--fills") or "flat")
     stem = html_path.with_suffix("")
     written: list[Path] = []
     if "--svg" in flags:

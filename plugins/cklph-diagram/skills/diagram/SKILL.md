@@ -3,7 +3,7 @@ name: diagram
 description: Create accessible, brand-correct diagrams as standalone HTML with inline SVG, across 41 types, including architecture, flowchart, sequence, state, ER, DB schema, UML, deployment, timeline, swimlane, journey, kanban, org chart, fishbone, Wardley, Sankey, treemap, heatmap, bar, waterfall, line, Gantt, scatter and more. Use this skill whenever a diagram, chart, schematic, flow, architecture drawing, or "can you visualise this" comes up for Chykalophia or any Chykalophia client, even if the user does not say "diagram". Renders in the correct client brand from a multi-brand token registry (CKLPH by default, per-client override by name), and refuses to render a named client whose brand has not been onboarded rather than silently shipping house colours into a client deliverable. Every diagram is WCAG AA at the sizes used, with a non-colour cue for every colour distinction and a prose alternative. Ships SVG, PNG and animated GIF/MP4 for docs, slides and email; imports draw.io, Mermaid, Excalidraw.
 license: MIT
 metadata:
-  version: "3.8-cklph"
+  version: "3.9-cklph"
   upstream: cathrynlavery/diagram-design @ 57148ac (2.6.46)
 ---
 
@@ -714,6 +714,8 @@ python3 scripts/export.py <slug>.html --all      # + <slug>.gif and <slug>.mp4 w
 | `.mp4` | Slides and docs that embed video: smoother and much smaller than the GIF. |
 | `.html` | A link or attachment: the diagram with its title and prose alternative, readable alone. |
 
+A line style is baked into every export with `--line <style>` (or the source's
+`<svg data-line="…">`); see [`line-styles.md` § Baking](references/components/line-styles.md).
 A frame (`chrome`: `window`, `browser`, `offset`, `polaroid`) is drawn into every
 export, not only the HTML page. An animated build assigns `data-step` by flow
 column per [`output-options.md` § Motion](references/output-options.md).

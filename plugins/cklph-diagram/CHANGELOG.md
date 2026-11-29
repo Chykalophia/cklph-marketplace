@@ -8,6 +8,20 @@ The major version tracks the skill's `metadata.version` in
 `skills/diagram/SKILL.md`, which inherits `3.x` from the upstream skill
 this forked from.
 
+## [3.9.0] — 2026-11-29
+
+### Added
+
+- **Line styles bake into exports.** `export.py --line <style>` (and
+  `--fills styled`) draws any of the 22 line styles into the SVG, PNG, GIF and
+  MP4; a source can also declare `<svg data-line="…">`. `scripts/bake.py`
+  writes the baked HTML on its own. The engine (`bake_engine.js`) runs once in
+  headless Chrome and its result is applied to the source text, so the
+  deliverable carries plain SVG and no script.
+- **`scripts/verify-bake.py`**, run by `verify.sh`: every style must only add
+  to the source (stripping the additions returns it byte for byte), add no
+  lint finding, export well-formed SVG, and bake the same bytes twice.
+
 ## [3.8.0] — 2026-11-28
 
 ### Added
