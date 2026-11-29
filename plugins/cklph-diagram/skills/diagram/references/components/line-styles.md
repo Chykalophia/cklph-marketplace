@@ -91,8 +91,7 @@ partial versions before this list was right:
 
 1. **Bake, don't run.** Line styles are computed once and saved as plain SVG
    paths. The deliverable never measures paths or injects markup at runtime
-   (`animation.md` contract). Bake at authoring time, or in `export.py`'s
-   headless Chrome before capture, using the lab's engine.
+   (`animation.md` contract). See § Baking.
 2. **Never use CSS filter functions on SVG shapes.** `filter: drop-shadow()`
    and friends are ignored by WebKit, so depth disappeared on the iPhone.
    Use `<filter>` elements (`feGaussianBlur` → `feOffset` → `feFlood` →
@@ -115,6 +114,58 @@ partial versions before this list was right:
    only; labels stay crisp (same rule as `primitive-sketchy.md`).
 8. **Seeded randomness.** Every jitter is seeded per element, so a re-export
    is byte-identical.
+
+## Baking
+
+```bash
+python3 scripts/export.py <slug>.html --line sketch                 # bake, then SVG + PNG
+python3 scripts/export.py <slug>.html --line crayon --fills styled  # hatched box backgrounds
+python3 scripts/bake.py <slug>.html --line calligraphy               # just the baked HTML
+```
+
+Or declare it on the source: `<svg data-line="sketch" …>`; `export.py` bakes
+it without the flag. The source HTML is never changed.
+
+`bake.py` runs `bake_engine.js` once in headless Chrome and applies what it
+reports to the source text. It finds shapes by structure, because diagrams
+carry colour as inline attributes, not classes:
+
+| Role | What it is |
+|---|---|
+| connector | a stroked line, polyline or open path |
+| node | a stroked rect, polygon, circle, ellipse or closed path |
+| mark | a filled shape with no stroke: bars, cells, dots, strips |
+
+Skipped: text, `<defs>`, the full-canvas paper, label plates (paper-filled,
+unstroked), and anything under `data-line="none"` or `data-motion-decorative`.
+Put `data-line="none"` on a group to keep it crisp in any style.
+
+What the bake guarantees (`scripts/verify-bake.py`, run by `verify.sh`):
+
+- **It only adds.** Strip the overlays, the style and defs block and the
+  `data-line-*` attributes, and the source comes back byte for byte.
+- **No new lint finding.** Overlays reuse the source's own colour strings
+  (a token or a palette hex); derived colours are `color-mix()` of those, and
+  filters take token colours with a `flood-opacity`. The style block goes
+  after `<title>` and `<desc>` (A3).
+- **Meaning survives.** A dashed outline or connector keeps its dash in every
+  hand style; `calligraphy` leaves a dashed line as drawn, since a pen stroke
+  cannot show gaps. Overlays carry their shape's `transform` and `data-step`, so
+  they sit in the right place and enter on the right step of a GIF or MP4. Styles that replace a node's outline (`mission`, `swiss`,
+  `editorial`, `ledger`, `enterprise`) leave rounded rects (rx over 6) and
+  dashed nodes as they are, because those are often a legend's shape cue.
+- **Repeatable.** The same seed gives the same bytes; a baked file is refused
+  as input.
+- **One bad shape never sinks the bake.** A shape the engine cannot redraw is
+  kept as drawn and named on stderr. On a page with several diagrams, each
+  root SVG gets rules scoped to itself (`data-line-scope`).
+
+Baked differences from the lab: `gradient` runs from the accent token to the
+link token rather than a computed hue; `heirloom` skips the inner rule on
+shapes under 24 px; `extrude` scales depth with the shape and shades faces
+from its fill; `schematic` packets show only in `loop` motion mode. A baked
+SVG uses `var()` and `color-mix()`, so it needs a CSS-capable renderer, like
+every SVG this skill exports.
 
 ## Relationship to existing references
 
