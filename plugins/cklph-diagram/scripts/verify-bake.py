@@ -14,7 +14,7 @@ For each rendered diagram and each line style, bake.py must produce a file that:
 It also checks that a baked file cannot be baked again, that an unknown style
 is refused, and a fixture of edge cases: inline style over attribute, relative
 subpaths, an element's own transform, data-step on overlays, zero-area marks,
-an empty path, dashed lines under calligraphy, single-quoted data-line, and
+an empty path, a subpath shorter than the sample step, dashed lines under calligraphy, single-quoted data-line, and
 two root SVGs on one page.
 
     python3 scripts/verify-bake.py out/architecture-cklph-light.html out/timeline-cklph-light.html
@@ -63,6 +63,7 @@ FIXTURE = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>fixture</ti
 <line id="stepped" x1="10" y1="150" x2="200" y2="150" stroke="#333" stroke-width="1.5" data-step="2" marker-end="url(#f-arrow)"/>
 <rect x="250" y="20" width="0" height="30" fill="#cc0000"/><rect x="260" y="20" width="0" height="0" fill="#cc0000"/>
 <path d="" fill="none" stroke="#333"/>
+<path id="short" d="M150 40 L230 40 m0 20 l-0.5 0 m0 20 l-80 0" fill="none" stroke="#333" stroke-width="2"/>
 <line id="dashed" x1="10" y1="180" x2="200" y2="180" stroke="#333" stroke-width="1.5" stroke-dasharray="5,4"/>
 </svg>
 <svg viewBox="0 0 120 60" xmlns="http://www.w3.org/2000/svg"><title>two</title>
@@ -81,6 +82,8 @@ def fixture_cases(case) -> None:
         case("inline style wins over the stroke attribute", rel and not any("#777" in o for o in OVERLAY_RE.findall(out)))
         ys = [float(y) for o in rel for y in re.findall(r"[ML]\s*[-\d.]+ ([-\d.]+)", o)]
         case("a relative subpath is redrawn", any(abs(y - 30) < 3 for y in ys), sorted(set(round(y) for y in ys))[:8])
+        short = [o for o in OVERLAY_RE.findall(out) if re.search(r"M\s*2(2[89]|3[01])[.\d]* (5[89]|6[01])", o)]
+        case("a subpath shorter than the sample step is redrawn", bool(short), "no overlay near 229.5 60")
         case("an overlay keeps its shape's transform", 'transform="translate(100 80)"' in out)
         case("an overlay keeps its shape's data-step", any('data-step="2"' in o for o in OVERLAY_RE.findall(out)))
         heads = re.findall(r'<style data-cklph-line="[^"]*">(.*?)</style>', out, re.S)

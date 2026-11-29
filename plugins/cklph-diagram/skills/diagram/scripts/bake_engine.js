@@ -85,21 +85,28 @@
       return [{ p: P, c: t === "polygon" }];
     }
     if (t === "path") {
-      /* Sample the whole path, so relative subpaths keep their pen position.
-       * A move between subpaths shows up as a jump longer than the step. */
-      var L = e.getTotalLength(); if (!(L > 0)) return [];
-      var n = Math.max(2, Math.ceil(L / 2)), step = L / n, out = [], P = [], prev = null;
-      for (var i = 0; i <= n; i++) {
-        var q = e.getPointAtLength(L * i / n), pt = [q.x, q.y];
-        if (prev && Math.hypot(pt[0] - prev[0], pt[1] - prev[1]) > step * 1.5 + .5) { if (P.length > 1) out.push(P); P = []; }
-        P.push(pt); prev = pt;
-      }
-      if (P.length > 1) out.push(P);
-      var closedAll = /z\s*$/i.test(e.getAttribute("d") || "");
-      return out.map(function (Q) {
-        var c = closedAll && Math.hypot(Q[0][0] - Q[Q.length - 1][0], Q[0][1] - Q[Q.length - 1][1]) < 1;
-        return { p: c ? Q.slice(0, -1) : Q, c: c };
-      });
+      /* Each subpath is sampled between its own start and end distance, read from a
+       * prefix of d, so relative moves keep their pen position and a subpath shorter
+       * than the sample step still lands on its endpoints. */
+      var d = e.getAttribute("d") || "", cuts = [], m, re = /[Mm]/g;
+      while ((m = re.exec(d))) if (m.index) cuts.push(m.index);
+      cuts.push(d.length);
+      var tmp = document.createElementNS("http://www.w3.org/2000/svg", "path"), out = [], s0 = 0, from = 0;
+      (e.parentNode || e.ownerSVGElement).appendChild(tmp);
+      try {
+        cuts.forEach(function (cut) {
+          var seg = d.slice(from, cut); from = cut;
+          tmp.setAttribute("d", d.slice(0, cut));
+          var s1 = tmp.getTotalLength(), len = s1 - s0, a = s0; s0 = s1;
+          if (!(len > 1e-6)) return;
+          /* At a shared distance the browser may answer with the neighbouring subpath's end. */
+          var ep = Math.min(1e-3, len / 4), lo = a + ep, span = len - 2 * ep, n = Math.max(2, Math.ceil(len / 2)), Q = [];
+          for (var i = 0; i <= n; i++) { var q = e.getPointAtLength(lo + span * i / n); Q.push([q.x, q.y]); }
+          var c = /z/i.test(seg) && Math.hypot(Q[0][0] - Q[n][0], Q[0][1] - Q[n][1]) < 1;
+          out.push({ p: c ? Q.slice(0, -1) : Q, c: c });
+        });
+      } finally { tmp.remove(); }
+      return out;
     }
     return [];
   }
