@@ -1,8 +1,10 @@
-# Org Chart / Responsibility Map
+# Org Chart
 
 **Best for:** human teams, agent teams, support escalation maps, role ownership, routing maps, and any hierarchy where the reader needs to know *who owns what* rather than just parent → child structure.
 
 Use **Org Chart** instead of **Tree** when the nodes are people, agents, teams, roles, or accountable owners. A tree shows generic hierarchy. An org chart shows responsibility, invocation paths, and coverage gaps.
+
+Use **Accountability map** (`type-accountability.md`) instead when the question is which outcomes each role owns, with no reporting lines: EOS seats, one owner per outcome, roles nobody owns, people holding too many roles.
 
 ## Layout conventions
 - Root owner or front door at top center. Use one coral focal node for the person/team/agent that receives ambiguous work.

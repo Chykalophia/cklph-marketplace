@@ -151,7 +151,7 @@ skills/diagram/
 │   ├── components/             the menu themes are built from
 │   ├── diagram-source.md       the JSON every diagram is drawn from
 │   ├── semantic-patterns.md    behavioural patterns, chosen before the type
-│   ├── type-*.md               41 visual types
+│   ├── type-*.md               46 visual types
 │   ├── primitives-core.md      SVG markup, connector rules, in brand tokens
 │   ├── animation.md            optional accessible motion
 │   └── primitive-*.md          annotation, icons, sketchy, terminal
@@ -208,7 +208,7 @@ Built by [Peter Krzyzek](https://github.com/PiotrKrzyzek) at
 
 Forked from [`cathrynlavery/diagram-design`](https://github.com/cathrynlavery/diagram-design)
 @ `3c5c34b` (synced to `57148ac`) by Cathryn Lavery, which is where the editorial
-design system, the 41 visual types, the semantic patterns, the import extractors,
+design system, the 46 visual types, the semantic patterns, the import extractors,
 and the taste gate come from. This fork adds
 the multi-brand registry and its refusal path, mechanically enforced accessibility,
 the cognitive-load rules, and CI. What changed and why is recorded in

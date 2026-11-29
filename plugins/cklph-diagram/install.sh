@@ -131,8 +131,13 @@ case "$MODE" in
     # claude.ai rejects an upload with more than 200 files. The inherited
     # example diagrams ship in three variants (light, dark, full) and are layout
     # reading only, never the copy path, so the bundle keeps one per type: the
-    # light example. Every template, reference and script still ships.
+    # light example, and only the first example of a type that has two. Every
+    # template, reference and script still ships.
     find "$tmp/${NAME}/assets" \( -name 'example-*-dark.html' -o -name 'example-*-full.html' \) -delete
+    for second in high-level-vertical loop-terminal quadrant-consultant sequence-oauth \
+                  state-lifecycle tree-block-decomposition; do
+      rm -f "$tmp/${NAME}/assets/example-$second.html"
+    done
     MAX_FILES=200
     count="$(find "$tmp/${NAME}" -type f | wc -l | tr -d ' ')"
     if [ "$count" -gt "$MAX_FILES" ]; then
