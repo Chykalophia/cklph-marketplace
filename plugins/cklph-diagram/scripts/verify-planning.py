@@ -26,6 +26,7 @@ and the drawing and fails on the claims each type makes:
 
     python3 scripts/verify-planning.py out/sitemap-cklph-light.html ...
     python3 scripts/verify-planning.py --all          # every planning type in out/
+    python3 scripts/verify-planning.py --all --out DIR
 
 Exit: 0 clean, 1 findings, 2 usage.
 """
@@ -124,6 +125,26 @@ def node_rect(node: El) -> El | None:
     return rects[1] if len(rects) > 1 and "stroke" not in rects[0].attrs else (rects[0] if rects else None)
 
 
+def inside(inner: tuple | None, outer: tuple | None, tol: float = 0.5) -> bool:
+    if inner is None or outer is None:
+        return False
+    x, y, w, h = inner
+    ox, oy, ow, oh = outer
+    return x >= ox - tol and y >= oy - tol and x + w <= ox + ow + tol and y + h <= oy + oh + tol
+
+
+def anchor_box(el: El) -> tuple | None:
+    """Where an element sits: its first rect, else its first text's baseline point."""
+    r = box(el.first("rect"))
+    if r is not None:
+        return r
+    t = el.first("text")
+    try:
+        return (float(t.attrs["x"]), float(t.attrs["y"]), 0.0, 0.0) if t is not None else None
+    except (KeyError, ValueError):
+        return None
+
+
 def dash(el: El | None) -> str | None:
     return el.attrs.get("stroke-dasharray") if el is not None else None
 
@@ -165,7 +186,8 @@ def check_sitemap(src: dict, svg: El, fail) -> None:
             fail("nav-cue", f"page {p['id']} is {p['nav']} but its border dash is {dash(node_rect(el))!r}")
         parent = p.get("parent")
         if el.attrs.get("data-page") is not None:
-            if el.attrs.get("data-parent") != parent or parent not in nodes or not el.within(nodes[parent]):
+            if el.attrs.get("data-parent") != parent or parent not in nodes or not el.within(nodes[parent]) \
+                    or not inside(anchor_box(el), box(node_rect(nodes[parent]))):
                 fail("containment", f"page {p['id']} is listed outside its parent {parent}'s card")
         elif parent is not None and (parent, p["id"]) not in edges:
             fail("edge", f"page {p['id']} has no edge from its parent {parent}")
@@ -343,7 +365,8 @@ def check_scope_boundary(src: dict, svg: El, fail) -> None:
             fail("zone", f"item {it['id']} has zone {z!r}; use in, later or out")
             continue
         drawn = svg.find("data-item", it["id"])
-        if len(drawn) != 1 or z not in zones or not drawn[0].within(zones[z]):
+        if len(drawn) != 1 or z not in zones or not drawn[0].within(zones[z]) \
+                or not inside(anchor_box(drawn[0]), box(node_rect(zones[z]))):
             fail("placement", f"item {it['id']} is not drawn once inside the {z} zone")
             continue
         el = drawn[0]
@@ -368,15 +391,32 @@ def verify_html(html: str) -> list[str]:
     if not isinstance(src, dict) or src.get("type") not in CHECKS:
         return [f"no embedded source of a planning type ({', '.join(TYPES)})"]
     found: list[str] = []
-    CHECKS[src["type"]](src, svg_of(html), lambda code, msg: found.append(f"{code}: {msg}"))
+    svg = svg_of(html)
+    ids = [e.attrs["data-node"] for e in svg.find("data-node")]
+    for dup in sorted({i for i in ids if ids.count(i) > 1}):
+        found.append(f"drawn: node {dup} is drawn {ids.count(dup)} times; draw each node once")
+    # Containment is measured in one coordinate space, so a transform would make it lie.
+    for e in svg.find("transform"):
+        if any(e is n or e.within(n) for n in svg.find("data-node")):
+            found.append(f"transform: a transform inside node drawings ({e.attrs['transform']!r}); place shapes by x and y")
+            break
+    CHECKS[src["type"]](src, svg, lambda code, msg: found.append(f"{code}: {msg}"))
     return found
 
 
 def main(argv: list[str]) -> int:
+    out_dir = ROOT / "out"
+    if "--out" in argv:
+        i = argv.index("--out")
+        if i + 1 >= len(argv):
+            print("--out needs a directory")
+            return 2
+        out_dir = Path(argv[i + 1])
+        argv = argv[:i] + argv[i + 2:]
     if "--all" in argv:
-        files = sorted(p for t in TYPES for p in (ROOT / "out").glob(f"{t}-*.html"))
+        files = sorted(p for t in TYPES for p in out_dir.glob(f"{t}-*.html"))
         if not files:
-            print("FAIL --all found no planning examples in out/; run build-planning-examples.py first")
+            print(f"FAIL --all found no planning examples in {out_dir}; run build-planning-examples.py first")
             return 1
     else:
         files = [Path(a) for a in argv if not a.startswith("--")]

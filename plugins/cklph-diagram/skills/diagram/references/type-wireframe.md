@@ -10,7 +10,7 @@
 
 ## Layout conventions
 
-- **A device frame on the left:** a browser bar (three dots and an address field) for desktop, a phone bezel for mobile. Desktop draws a 1280px page at half size (480px frame); mobile draws 375px at full size. A full example may show both side by side, desktop first.
+- **A device frame on the left:** a browser bar (three dots and an address field) for desktop, a phone bezel for mobile. Desktop draws a 1280px page at 3/8 scale (a 480px frame); mobile draws 375px at full size. A full example may show both side by side, desktop first.
 - **Blocks stack top to bottom inside the frame**, full content width, 8px apart, in reading order. Each block is one node; its kind is printed small in its top-right corner (`HERO`, `CARDS`).
 - **Numbered notes on the right.** A badge (circle, number) sits just outside the frame at a block's top; the note text sits beside it, wrapped at about 26 characters. Notes say what the block must do, not what it looks like.
 - **Budget:** 9 blocks (the node ceiling). A longer page is two wireframes: above and below the fold.

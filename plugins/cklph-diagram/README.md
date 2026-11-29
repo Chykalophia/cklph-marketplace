@@ -208,8 +208,9 @@ Built by [Peter Krzyzek](https://github.com/PiotrKrzyzek) at
 
 Forked from [`cathrynlavery/diagram-design`](https://github.com/cathrynlavery/diagram-design)
 @ `3c5c34b` (synced to `57148ac`) by Cathryn Lavery, which is where the editorial
-design system, the 46 visual types, the semantic patterns, the import extractors,
+design system, the original 41 visual types, the semantic patterns, the import extractors,
 and the taste gate come from. This fork adds
+the five planning types (sitemap, wireframe, accountability map, scope tiers, scope boundary),
 the multi-brand registry and its refusal path, mechanically enforced accessibility,
 the cognitive-load rules, and CI. What changed and why is recorded in
 [`FORK-NOTES.md`](FORK-NOTES.md).

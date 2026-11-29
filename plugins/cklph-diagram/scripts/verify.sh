@@ -124,8 +124,8 @@ echo "=============================================="
 # claims check.py cannot read (one root, one owner per outcome, cumulative
 # tiers). The verifier reads them from the embedded source; its test proves
 # every rule fails on a planted defect.
-python3 scripts/verify-planning.py --all | tail -1
-python3 scripts/verify-planning.py --all >/dev/null || fail=1
+python3 scripts/verify-planning.py --all --out "$OUT" | tail -1
+python3 scripts/verify-planning.py --all --out "$OUT" >/dev/null || fail=1
 python3 scripts/test-verify-planning.py 2>/dev/null | tail -1
 python3 scripts/test-verify-planning.py >/dev/null 2>&1 || fail=1
 

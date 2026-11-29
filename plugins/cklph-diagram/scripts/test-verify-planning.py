@@ -85,6 +85,8 @@ SOURCE_DEFECTS = [
 DRAWING_DEFECTS = [
     ("sitemap", "footer page drawn solid", lambda h: h.replace('stroke-width="1.2" stroke-dasharray="4,3"/>', 'stroke-width="1.2"/>', 1), "nav-cue"),
     ("sitemap", "collection drawn flat", lambda h: h.replace(' data-stack="work"', ' data-stack="nothing"'), "collection"),
+    ("sitemap", "a page drawn twice", lambda h: h.replace('<g data-node="work"', '<g data-node="work"><rect x="0" y="0" width="1" height="1"/></g>\n  <g data-node="work"', 1), "drawn"),
+    ("sitemap", "child row moved out of its card", lambda h: h.replace('<rect x="36" y="248"', '<rect x="236" y="248"', 1), "containment"),
     ("sitemap", "child listed under the wrong card", lambda h: h.replace('data-page="seo" data-parent="services"', 'data-page="seo" data-parent="industries"'), "containment"),
     ("wireframe", "badge on the wrong block", lambda h: h.replace('data-badge="2" data-for="logos"', 'data-badge="2" data-for="services"'), "badge"),
     ("wireframe", "note reworded in the drawing", lambda h: h.replace("Each needs written", "Each needs verbal"), "note"),
@@ -95,6 +97,8 @@ DRAWING_DEFECTS = [
     ("scope-tiers", "recommended mark on the wrong tier", lambda h: h.replace(' data-recommended=""', "").replace('data-node="scale" data-price="54000"', 'data-node="scale" data-price="54000" data-recommended=""'), "recommended"),
     ("scope-boundary", "later zone drawn solid", lambda h: h.replace('stroke-width="1.2" stroke-dasharray="4,3"/>', 'stroke-width="1.2"/>', 1), "zone-cue"),
     ("scope-boundary", "out item not struck", lambda h: h.replace(' data-strike=""', "", 1), "reason"),
+    ("scope-boundary", "item moved into another zone", lambda h: h.replace('<rect x="44" y="96"', '<rect x="400" y="96"', 1), "placement"),
+    ("scope-boundary", "a transform inside a zone", lambda h: h.replace('<g data-item="seo">', '<g data-item="seo" transform="translate(400 0)">', 1), "transform"),
     ("scope-boundary", "count printed wrong", lambda h: h.replace(">8 ITEMS<", ">9 ITEMS<"), "count"),
 ]
 
