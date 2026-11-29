@@ -11,8 +11,11 @@ For each rendered diagram and each line style, bake.py must produce a file that:
   * exports to a standalone SVG that parses as XML;
   * is the same bytes on a second bake with the same seed.
 
-It also checks that a baked file cannot be baked again and that an unknown
-style is refused.
+It also checks that a baked file cannot be baked again, that an unknown style
+is refused, and a fixture of edge cases: inline style over attribute, relative
+subpaths, an element's own transform, data-step on overlays, zero-area marks,
+an empty path, dashed lines under calligraphy, single-quoted data-line, and
+two root SVGs on one page.
 
     python3 scripts/verify-bake.py out/architecture-cklph-light.html out/timeline-cklph-light.html
     python3 scripts/verify-bake.py --no-browser ...   # report "skipped" when Chrome is missing
@@ -25,6 +28,7 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -38,7 +42,7 @@ import export_svg  # noqa: E402
 ALL = [s for s in bake.STYLES if s != "clean"]
 SAMPLE = ["sketch", "crayon", "calligraphy", "double", "extrude", "mission"]
 # Styles that restyle through attributes alone; everything else must draw overlays.
-ATTR_ONLY = {"gradient", "hairline", "clay", "ledger", "glass"}
+ATTR_ONLY = {"gradient", "hairline", "clay", "ledger", "glass", "enterprise"}
 
 STRIP = [
     re.compile(r'<path data-line-overlay=""[^>]*/>'),
@@ -46,6 +50,47 @@ STRIP = [
     re.compile(r'<defs data-cklph-line="[^"]*">.*?</defs>', re.S),
     re.compile(r' data-line-[a-z-]+="[^"]*"'),
 ]
+
+
+OVERLAY_RE = re.compile(r'<path data-line-overlay=""[^>]*/>')
+
+FIXTURE = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>fixture</title></head><body>
+<svg viewBox="0 0 300 200" xmlns="http://www.w3.org/2000/svg" data-line='sketch'><title>one</title>
+<defs><marker id="f-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#333"/></marker></defs>
+<rect width="100%" height="100%" fill="#fafafa"/>
+<path id="rel" d="M10 10 L90 10 m0 20 l-80 0" fill="none" stroke="#777" style="stroke:#369" stroke-width="2"/>
+<rect id="moved" x="0" y="0" width="40" height="20" transform="translate(100 80)" fill="#eeeeee" stroke="#333"/>
+<line id="stepped" x1="10" y1="150" x2="200" y2="150" stroke="#333" stroke-width="1.5" data-step="2" marker-end="url(#f-arrow)"/>
+<rect x="250" y="20" width="0" height="30" fill="#cc0000"/><rect x="260" y="20" width="0" height="0" fill="#cc0000"/>
+<path d="" fill="none" stroke="#333"/>
+<line id="dashed" x1="10" y1="180" x2="200" y2="180" stroke="#333" stroke-width="1.5" stroke-dasharray="5,4"/>
+</svg>
+<svg viewBox="0 0 120 60" xmlns="http://www.w3.org/2000/svg"><title>two</title>
+<rect x="10" y="10" width="80" height="30" fill="#ffffff" stroke="#123456"/>
+</svg></body></html>"""
+
+
+def fixture_cases(case) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "fixture.html"
+        src.write_text(FIXTURE, encoding="utf-8")
+        case("single-quoted data-line is read", bake.declared_line(FIXTURE) == "sketch", bake.declared_line(FIXTURE))
+        out, rep = bake.bake_text(src, FIXTURE, "sketch")
+        case("edge cases bake without dropping a shape", not rep.get("skipped"), rep.get("skipped"))
+        rel = [o for o in OVERLAY_RE.findall(out) if "#369" in o]
+        case("inline style wins over the stroke attribute", rel and not any("#777" in o for o in OVERLAY_RE.findall(out)))
+        ys = [float(y) for o in rel for y in re.findall(r"[ML]\s*[-\d.]+ ([-\d.]+)", o)]
+        case("a relative subpath is redrawn", any(abs(y - 30) < 3 for y in ys), sorted(set(round(y) for y in ys))[:8])
+        case("an overlay keeps its shape's transform", 'transform="translate(100 80)"' in out)
+        case("an overlay keeps its shape's data-step", any('data-step="2"' in o for o in OVERLAY_RE.findall(out)))
+        heads = re.findall(r'<style data-cklph-line="[^"]*">(.*?)</style>', out, re.S)
+        scoped = len(heads) == 2 and all(f'data-line-scope="{k}"' in h and f"cklph-{1 - k}-" not in h for k, h in enumerate(heads))
+        case("each root SVG gets rules scoped to itself", scoped)
+        out, rep = bake.bake_text(src, FIXTURE, "extrude")
+        case("extrude survives an empty path and zero-area marks", not rep.get("skipped"), rep.get("skipped"))
+        out, _ = bake.bake_text(src, FIXTURE, "calligraphy")
+        tag = re.search(r'<line id="dashed"[^>]*>', out).group(0)
+        case("calligraphy keeps a dashed line dashed", "data-line-hidden" not in tag, tag)
 
 
 def unbake(text: str) -> str:
@@ -94,7 +139,7 @@ def main(argv: list[str]) -> int:
             out, report = bake.bake_text(src, text, style)
             where = f"{src.name} [{style}]"
             case(f"{where} only adds", unbake(out) == text)
-            drawn = out.count("data-line-overlay")
+            drawn = len(OVERLAY_RE.findall(out))
             marked = len(re.findall(r' data-line-(?!baked|overlay)[a-z-]+=""', out))
             if style in ATTR_ONLY:
                 case(f"{where} restyles something", marked > 0, "no data-line attributes")
@@ -123,6 +168,8 @@ def main(argv: list[str]) -> int:
             case(name, False, "it baked")
         except SystemExit:
             pass
+
+    fixture_cases(case)
 
     total = len(ALL) + len(SAMPLE) * (len(files) - 1)
     print(f"{total} bake(s) across {len(files)} file(s), {fails} failing")

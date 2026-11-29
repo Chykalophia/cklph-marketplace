@@ -149,11 +149,16 @@ What the bake guarantees (`scripts/verify-bake.py`, run by `verify.sh`):
   filters take token colours with a `flood-opacity`. The style block goes
   after `<title>` and `<desc>` (A3).
 - **Meaning survives.** A dashed outline or connector keeps its dash in every
-  hand style. Styles that replace a node's outline (`mission`, `swiss`,
+  hand style; `calligraphy` leaves a dashed line as drawn, since a pen stroke
+  cannot show gaps. Overlays carry their shape's `transform` and `data-step`, so
+  they sit in the right place and enter on the right step of a GIF or MP4. Styles that replace a node's outline (`mission`, `swiss`,
   `editorial`, `ledger`, `enterprise`) leave rounded rects (rx over 6) and
   dashed nodes as they are, because those are often a legend's shape cue.
 - **Repeatable.** The same seed gives the same bytes; a baked file is refused
   as input.
+- **One bad shape never sinks the bake.** A shape the engine cannot redraw is
+  kept as drawn and named on stderr. On a page with several diagrams, each
+  root SVG gets rules scoped to itself (`data-line-scope`).
 
 Baked differences from the lab: `gradient` runs from the accent token to the
 link token rather than a computed hue; `heirloom` skips the inner rule on

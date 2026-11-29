@@ -76,8 +76,8 @@ def root_svgs(mtext: str) -> list[tuple[int, int]]:
 
 
 def declared_line(text: str) -> str | None:
-    m = re.search(r"<svg\b[^>]*\bdata-line=\"([a-z-]+)\"", text, re.I)
-    return m.group(1) if m else None
+    m = re.search(r"""<svg\b[^>]*\bdata-line\s*=\s*(["'])([a-z-]+)\1""", text, re.I)
+    return m.group(2) if m else None
 
 
 def run_engine(src: Path, text: str, line: str, fills: str, seed: int) -> dict:
@@ -114,27 +114,29 @@ def svg_head(i: int, info: dict, line: str) -> str:
     acc2 = info.get("link") or muted
     paper = info.get("paper") or "transparent"
     s = f"cklph-{i}"
+    sc = f'svg[data-line-scope="{i}"]'
     rules = [
-        "[data-line-hidden]{stroke:transparent!important;marker-start:none!important;marker-mid:none!important;marker-end:none!important}",
-        "[data-line-unfilled]{fill:transparent!important}",
-        "[data-line-soft]{opacity:.5}",
-        "[data-line-hair]{stroke-width:.75px!important}",
-        f"[data-line-soft-shadow]{{filter:url(#{s}-soft)}}",
-        f"[data-line-glow]{{filter:url(#{s}-glow)}}",
-        f"[data-line-glow-strong]{{filter:url(#{s}-glow2)}}",
-        f"[data-line-gradient]{{stroke:url(#{s}-grad)!important}}",
-        f"[data-line-clay]{{stroke:transparent!important;filter:url(#{s}-clay)}}",
-        f"[data-line-diamond]{{marker-end:url(#{s}-dia)!important}}",
-        f"[data-line-diamond-accent]{{marker-end:url(#{s}-dia-acc)!important}}",
-        "[data-line-dim]{stroke-opacity:.55}",
-        "[data-line-dots]{stroke-dasharray:.1 3.5!important;stroke-linecap:round!important}",
-        "[data-line-nostroke]{stroke:transparent!important}",
-        f"[data-line-glass]{{fill-opacity:.6;stroke:url(#{s}-glass)!important}}",
-        "[data-line-faint]{opacity:.6}",
-        "svg[data-line-tilt]{transform:perspective(1100px) rotateX(30deg) rotateZ(-4deg);transform-origin:50% 55%}",
+        f"{sc} [data-line-hidden]{{stroke:transparent!important;marker-start:none!important;marker-mid:none!important;marker-end:none!important}}",
+        f"{sc} [data-line-unfilled]{{fill:transparent!important}}",
+        f"{sc} [data-line-soft]{{opacity:.5}}",
+        f"{sc} [data-line-hair]{{stroke-width:.75px!important}}",
+        f"{sc} [data-line-one]{{stroke-width:1px!important}}",
+        f"{sc} [data-line-soft-shadow]{{filter:url(#{s}-soft)}}",
+        f"{sc} [data-line-glow]{{filter:url(#{s}-glow)}}",
+        f"{sc} [data-line-glow-strong]{{filter:url(#{s}-glow2)}}",
+        f"{sc} [data-line-gradient]{{stroke:url(#{s}-grad)!important}}",
+        f"{sc} [data-line-clay]{{stroke:transparent!important;filter:url(#{s}-clay)}}",
+        f"{sc} [data-line-diamond]{{marker-end:url(#{s}-dia)!important}}",
+        f"{sc} [data-line-diamond-accent]{{marker-end:url(#{s}-dia-acc)!important}}",
+        f"{sc} [data-line-dim]{{stroke-opacity:.55}}",
+        f"{sc} [data-line-dots]{{stroke-dasharray:.1 3.5!important;stroke-linecap:round!important}}",
+        f"{sc} [data-line-nostroke]{{stroke:transparent!important}}",
+        f"{sc} [data-line-glass]{{fill-opacity:.6;stroke:url(#{s}-glass)!important}}",
+        f"{sc} [data-line-faint]{{opacity:.6}}",
+        f"{sc}[data-line-tilt]{{transform:perspective(1100px) rotateX(30deg) rotateZ(-4deg);transform-origin:50% 55%}}",
         "@keyframes cklph-packet{from{stroke-dashoffset:126}to{stroke-dashoffset:0}}",
-        'svg:not([data-motion-mode="loop"]) [data-line-overlay][data-motion-decorative]{display:none}',
-        "@media (prefers-reduced-motion:reduce){[data-line-overlay][data-motion-decorative]{display:none}}",
+        f'{sc}:not([data-motion-mode="loop"]) [data-line-overlay][data-motion-decorative]{{display:none}}',
+        f"@media (prefers-reduced-motion:reduce){{{sc} [data-line-overlay][data-motion-decorative]{{display:none}}}}",
     ]
 
     def shadow(fid: str, parts: list[tuple[float, float, float, str, float]]) -> str:
@@ -200,10 +202,12 @@ def bake_text(src: Path, text: str, line: str, fills: str = "flat", seed: int = 
     for i, (s, e) in enumerate(root_svgs(mtext)):
         if i >= len(report["svgs"]):
             break
-        attrs = f' data-line-baked="{line}"' + (' data-line-tilt=""' if report.get("tilt") else "")
+        attrs = f' data-line-baked="{line}" data-line-scope="{i}"' + (' data-line-tilt=""' if report.get("tilt") else "")
         edits.append((s + 4, attrs))
         head = re.compile(r"\s*<title\b.*?</title>(\s*<desc\b.*?</desc>)?", re.I | re.S).match(mtext, e + 1)
         edits.append((head.end() if head else e + 1, svg_head(i, report["svgs"][i], line)))
+    for sk in report.get("skipped", []):
+        print(f"bake: kept shape #{sk['i']} as drawn ({sk['error']})", file=sys.stderr)
     out = text
     for pos, ins in sorted(edits, key=lambda x: x[0], reverse=True):
         out = out[:pos] + ins + out[pos:]

@@ -108,8 +108,11 @@ echo "=============================================="
 bake_flag=""
 if [ "${ALLOW_NO_BROWSER:-0}" = "1" ]; then bake_flag="--no-browser"; fi
 bake_files=$(ls "$OUT"/architecture-cklph-light.html "$OUT"/timeline-cklph-light.html "$OUT"/quadrant-cklph-dark.html 2>/dev/null)
-python3 scripts/verify-bake.py $bake_flag $bake_files | tail -1
-python3 scripts/verify-bake.py $bake_flag $bake_files >/dev/null || fail=1
+if bake_log=$(python3 scripts/verify-bake.py $bake_flag $bake_files 2>&1); then
+  echo "$bake_log" | tail -1
+else
+  echo "$bake_log"; fail=1
+fi
 
 echo
 echo "=============================================="

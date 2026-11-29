@@ -42,8 +42,10 @@
   }
   function css(c) { return "rgb(" + Math.round(c[0]) + "," + Math.round(c[1]) + "," + Math.round(c[2]) + ")"; }
   function raw(e, prop) {
-    var v = e.getAttribute(prop); if (v && v !== "none" && !/^url/i.test(v)) return v.trim();
-    v = e.style.getPropertyValue(prop); if (v && v !== "none") return v.trim();
+    /* read the style attribute's text: el.style would turn "#369" into rgb() and drop the author's token */
+    var m = new RegExp("(?:^|;)\\s*" + prop + "\\s*:\\s*([^;!]+)", "i").exec(e.getAttribute("style") || ""), v = m && m[1].trim();
+    if (v && v !== "none" && !/^url/i.test(v)) return v;
+    v = e.getAttribute(prop); if (v && v !== "none" && !/^url/i.test(v)) return v.trim();
     for (var p = e.parentElement; p && p.tagName.toLowerCase() !== "svg"; p = p.parentElement) {
       v = p.getAttribute(prop); if (v && v !== "none" && !/^url/i.test(v)) return v.trim();
     }
@@ -83,15 +85,21 @@
       return [{ p: P, c: t === "polygon" }];
     }
     if (t === "path") {
-      var out = [];
-      ((e.getAttribute("d") || "").match(/[Mm][^Mm]*/g) || []).forEach(function (sd, k) {
-        if (k > 0 && /^m/.test(sd)) return; /* relative subpaths need the previous pen; sample whole path instead */
-        var tp = document.createElementNS(NS, "path"); tp.setAttribute("d", sd); e.parentNode.appendChild(tp);
-        var L = tp.getTotalLength(), n = Math.max(2, Math.ceil(L / 4)), P = [];
-        for (var i = 0; i <= n; i++) { var q = tp.getPointAtLength(L * i / n); P.push([q.x, q.y]); }
-        tp.remove(); out.push({ p: P, c: /z\s*$/i.test(sd) });
+      /* Sample the whole path, so relative subpaths keep their pen position.
+       * A move between subpaths shows up as a jump longer than the step. */
+      var L = e.getTotalLength(); if (!(L > 0)) return [];
+      var n = Math.max(2, Math.ceil(L / 2)), step = L / n, out = [], P = [], prev = null;
+      for (var i = 0; i <= n; i++) {
+        var q = e.getPointAtLength(L * i / n), pt = [q.x, q.y];
+        if (prev && Math.hypot(pt[0] - prev[0], pt[1] - prev[1]) > step * 1.5 + .5) { if (P.length > 1) out.push(P); P = []; }
+        P.push(pt); prev = pt;
+      }
+      if (P.length > 1) out.push(P);
+      var closedAll = /z\s*$/i.test(e.getAttribute("d") || "");
+      return out.map(function (Q) {
+        var c = closedAll && Math.hypot(Q[0][0] - Q[Q.length - 1][0], Q[0][1] - Q[Q.length - 1][1]) < 1;
+        return { p: c ? Q.slice(0, -1) : Q, c: c };
       });
-      return out;
     }
     return [];
   }
@@ -189,6 +197,7 @@
     if (!role) return null;
     var accent = !!ctx.accent && (same(st, ctx.accent) || (!stroked && same(fl, ctx.accent))) || /accent/.test(cs.markerEnd || "");
     var bb = e.getBBox();
+    if (role === "mark" && !(bb.width > 0 && bb.height > 0)) return null;
     return { e: e, t: t, cs: cs, role: role, st: st, fl: fl, fa: fa, sw: sw, accent: accent, bb: bb,
       sRaw: stroked ? raw(e, "stroke") : null, fRaw: filled ? raw(e, "fill") : null,
       marker: cs.markerEnd && cs.markerEnd !== "none" ? cs.markerEnd : "",
@@ -200,8 +209,13 @@
   var cur = null;
   function patch(info) { var i = all.indexOf(info.e); if (!cur || cur.i !== i) { cur = { i: i, before: "", after: "", attrs: [] }; report.patches.push(cur); } return cur; }
   function attr(info, a) { var p = patch(info); if (p.attrs.indexOf(a) < 0) p.attrs.push(a); }
+  function carried(e) {
+    var out = "";
+    ["transform", "data-step", "data-motion-item"].forEach(function (a) { if (e.hasAttribute(a)) out += " " + a + '="' + esc(e.getAttribute(a)) + '"'; });
+    return out;
+  }
   function path(info, d, style, where, extra) {
-    var s = '<path data-line-overlay="" d="' + d + '" style="' + esc(style) + '"' + (extra || "") + "/>";
+    var s = '<path data-line-overlay="" d="' + d + '" style="' + esc(style) + '"' + carried(info.e) + (extra || "") + "/>";
     var p = patch(info); if (where === "before") p.before += s; else p.after += s;
     report.counts[STYLE] = (report.counts[STYLE] || 0) + 1;
   }
@@ -237,7 +251,9 @@
     if (light) { cfg.gap += 1.4; cfg.op = .3; cfg.hw = Math.min(cfg.hw, 2); }
     var col = "fill:none;" + strokeOf(info, w) + ";stroke-linecap:round";
     if (info.thin && !light) {
-      var b = info.bb, L = b.width >= b.height ? [[b.x, b.y + b.height / 2], [b.x + b.width, b.y + b.height / 2]] : [[b.x + b.width / 2, b.y], [b.x + b.width / 2, b.y + b.height]];
+      var b = info.bb;
+      if (!(Math.max(b.width, b.height) > 0)) return;
+      var L = b.width >= b.height ? [[b.x, b.y + b.height / 2], [b.x + b.width, b.y + b.height / 2]] : [[b.x + b.width / 2, b.y], [b.x + b.width / 2, b.y + b.height]];
       path(info, toD(track(poly(L, false), 3, 0, noise(r, [[40, .5], [9, .2]]), 0), false), col + ";stroke-width:" + F(Math.min(b.width, b.height) + .6) + "px;opacity:" + F(.6 + .4 * a));
     } else {
       shapes(info.e).forEach(function (sh) {
@@ -282,8 +298,9 @@
     wobbly: function (i, r) { if (i.role === "mark") hatchMark(i, r); else { if (FILLS === "styled" && i.role === "node" && i.fa > .04) hatchMark(i, r, true); hand(i, r); } },
     calligraphy: function (i, r) {
       if (i.role === "mark") { attr(i, "data-line-soft"); if (!i.thin && Math.min(i.bb.width, i.bb.height) >= 10) shapes(i.e).forEach(function (sh) { if (sh.c) path(i, calli(poly(sh.p, true), r, i.sw * 1.1 || 1.6), fillOf(i, "f") + ";stroke:none"); }); return; }
+      if (i.dash) return; /* a pen stroke cannot show dash gaps; the dashed original stays */
       var S = shapes(i.e); if (i.role === "connector" && i.marker) { var ch = chevron(S); if (ch) S.push(ch); }
-      S.forEach(function (sh) { var pl = poly(sh.p, sh.c); if (pl.L) path(i, calli(pl, r, i.sw * 1.6), fillOf(i, "s") + ";fill-rule:evenodd;stroke:none" + (i.dash ? ";opacity:.45" : "")); });
+      S.forEach(function (sh) { var pl = poly(sh.p, sh.c); if (pl.L) path(i, calli(pl, r, i.sw * 1.6), fillOf(i, "s") + ";fill-rule:evenodd;stroke:none"); });
       if (FILLS === "styled" && i.role === "node" && i.fa > .04) shapes(i.e).forEach(function (sh) { if (sh.c) [0, 1].forEach(function (k) { path(i, toD(track(poly(sh.p, true), 4, 0, noise(r, [[70, 1.6], [25, .8]]), -1 + k * 1.6, 0), true), fillOf(i, "s") + ";stroke:none;opacity:" + (k ? .10 : .15), "before"); }); });
       attr(i, "data-line-hidden");
     },
@@ -292,7 +309,13 @@
       inset(i, 4.2, "fill:none;" + strokeOf(i, "s") + ";stroke-width:" + F(i.sw * .8) + "px;stroke-dasharray:7 3 1.2 3;stroke-linecap:round");
     },
     hairline: function (i) { if (i.role !== "mark") attr(i, "data-line-hair"); if (i.role === "node") attr(i, "data-line-soft-shadow"); },
-    extrude: function (i) { if (i.role === "connector") path(i, toD(track(poly(shapes(i.e)[0].p, false), 3, 0, null, 0).map(function (p) { return [p[0] + 2, p[1] + 3]; }), false), strokeStyle(i, "opacity:.35"), "before"); else extrude(i, 7, 8); },
+    extrude: function (i) {
+      if (i.role !== "connector") { extrude(i, 7, 8); return; }
+      shapes(i.e).forEach(function (sh) {
+        var pl = poly(sh.p, false);
+        if (pl.L) path(i, toD(track(pl, 3, 0, null, 0).map(function (p) { return [p[0] + 2, p[1] + 3]; }), false), strokeStyle(i, "opacity:.35"), "before");
+      });
+    },
     glow: function (i) {
       if (i.role === "connector") shapes(i.e).forEach(function (sh) { var pl = poly(sh.p, sh.c); if (pl.L) path(i, toD(track(pl, 3, 0, null, 0), sh.c), "fill:none;" + strokeOf(i, "s") + ";stroke-width:" + F(i.sw + 6) + "px;opacity:.16;stroke-linecap:round", "before"); });
       else if (i.accent || i.role === "node") attr(i, i.accent ? "data-line-glow-strong" : "data-line-glow");
@@ -316,7 +339,7 @@
       attr(i, "data-line-hidden");
     },
     ledger: function (i) { if (i.role === "connector" && !i.dash) attr(i, "data-line-dots"); if (i.role === "node" && rectOf(i)) attr(i, "data-line-nostroke"); },
-    enterprise: function (i) { var b = rectOf(i); if (i.role === "node" && i.accent && b) path(i, "M" + F(b.x) + " " + F(b.y) + " h4 v" + F(b.h) + " h-4 Z", fillOf(i, "s") + ";stroke:none"); },
+    enterprise: function (i) { if (i.role !== "mark") attr(i, "data-line-one"); var b = rectOf(i); if (i.role === "node" && i.accent && b) path(i, "M" + F(b.x) + " " + F(b.y) + " h4 v" + F(b.h) + " h-4 Z", fillOf(i, "s") + ";stroke:none"); },
     editorial: function (i, r, ctx) {
       var b = rectOf(i); if (i.role !== "node" || !b) return;
       attr(i, "data-line-nostroke");
@@ -358,9 +381,18 @@
         muted: markerFill('marker:not([id*="accent"]):not([id*="link"]) polygon, marker:not([id*="accent"]):not([id*="link"]) path') || ctx.inkRaw };
       report.svgs.push(info);
       [].slice.call(svg.querySelectorAll(SHAPES)).forEach(function (e) {
-        var c = classify(e, ctx); n++; if (!c) return;
-        if (HAND[STYLE] && c.role === "mark") { RUN.wobbly(c, rng(SEED * 104729 + n)); return; }
-        run(c, rng(SEED * 7919 + n), ctx);
+        n++;
+        try {
+          var c = classify(e, ctx); if (!c) return;
+          if (HAND[STYLE] && c.role === "mark") RUN.wobbly(c, rng(SEED * 104729 + n));
+          else run(c, rng(SEED * 7919 + n), ctx);
+        } catch (err) {
+          /* drop this element's partial patch and keep it as drawn */
+          var idx = all.indexOf(e);
+          report.patches = report.patches.filter(function (p) { return p.i !== idx; });
+          if (cur && cur.i === idx) cur = null;
+          (report.skipped = report.skipped || []).push({ i: idx, error: String(err && err.message || err) });
+        }
       });
     });
     if (STYLE === "tilt") report.tilt = true;

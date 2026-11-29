@@ -20,7 +20,10 @@ this forked from.
   deliverable carries plain SVG and no script.
 - **`scripts/verify-bake.py`**, run by `verify.sh`: every style must only add
   to the source (stripping the additions returns it byte for byte), add no
-  lint finding, export well-formed SVG, and bake the same bytes twice.
+  lint finding, export well-formed SVG, and bake the same bytes twice. A
+  fixture covers inline style over attribute, relative subpaths, transformed
+  shapes, stepped shapes, zero-area marks, empty paths, dashed lines under
+  calligraphy, single-quoted `data-line` and two diagrams on one page.
 
 ## [3.8.0] — 2026-11-28
 
