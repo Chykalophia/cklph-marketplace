@@ -13,7 +13,7 @@ For each rendered diagram and each line style, bake.py must produce a file that:
 
 It also checks that a baked file cannot be baked again, that an unknown style
 is refused, and a fixture of edge cases: inline style over attribute, relative
-subpaths, an element's own transform, data-step on overlays, zero-area marks,
+subpaths, an element's own transform, data-step and data-motion-item on overlays, zero-area marks,
 an empty path, a subpath shorter than the sample step, dashed lines under calligraphy, single-quoted data-line, and
 two root SVGs on one page.
 
@@ -60,7 +60,7 @@ FIXTURE = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>fixture</ti
 <rect width="100%" height="100%" fill="#fafafa"/>
 <path id="rel" d="M10 10 L90 10 m0 20 l-80 0" fill="none" stroke="#777" style="stroke:#369" stroke-width="2"/>
 <rect id="moved" x="0" y="0" width="40" height="20" transform="translate(100 80)" fill="#eeeeee" stroke="#333"/>
-<line id="stepped" x1="10" y1="150" x2="200" y2="150" stroke="#333" stroke-width="1.5" data-step="2" marker-end="url(#f-arrow)"/>
+<line id="stepped" x1="10" y1="150" x2="200" y2="150" stroke="#333" stroke-width="1.5" data-step="2" data-motion-item="" marker-end="url(#f-arrow)"/>
 <rect x="250" y="20" width="0" height="30" fill="#cc0000"/><rect x="260" y="20" width="0" height="0" fill="#cc0000"/>
 <path d="" fill="none" stroke="#333"/>
 <path id="short" d="M150 40 L230 40 m0 20 l-0.5 0 m0 20 l-80 0" fill="none" stroke="#333" stroke-width="2"/>
@@ -84,8 +84,11 @@ def fixture_cases(case) -> None:
         case("a relative subpath is redrawn", any(abs(y - 30) < 3 for y in ys), sorted(set(round(y) for y in ys))[:8])
         short = [o for o in OVERLAY_RE.findall(out) if re.search(r"M\s*2(2[89]|3[01])[.\d]* (5[89]|6[01])", o)]
         case("a subpath shorter than the sample step is redrawn", bool(short), "no overlay near 229.5 60")
-        case("an overlay keeps its shape's transform", 'transform="translate(100 80)"' in out)
-        case("an overlay keeps its shape's data-step", any('data-step="2"' in o for o in OVERLAY_RE.findall(out)))
+        ovs = OVERLAY_RE.findall(out)
+        case("an overlay keeps its shape's transform", any('transform="translate(100 80)"' in o for o in ovs))
+        stepped = [o for o in ovs if 'data-step="2"' in o]
+        case("an overlay keeps its shape's data-step", bool(stepped))
+        case("an overlay keeps its shape's data-motion-item", bool(stepped) and all("data-motion-item" in o for o in stepped))
         heads = re.findall(r'<style data-cklph-line="[^"]*">(.*?)</style>', out, re.S)
         scoped = len(heads) == 2 and all(f'data-line-scope="{k}"' in h and f"cklph-{1 - k}-" not in h for k, h in enumerate(heads))
         case("each root SVG gets rules scoped to itself", scoped)
