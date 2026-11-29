@@ -3,6 +3,15 @@
 All notable changes to `cro-research-reporting` are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com); versioning follows [SemVer](https://semver.org).
 
+## [0.4.1] — 2026-11-29
+
+### Changed
+- `report-information-design`: diagram-shaped figures (funnel drop-off, user
+  journey, hypothesis quadrant, before/after flow, sitemap, wireframe) come
+  from `cklph-diagram:diagram` when it is installed, embedded as SVG with its
+  prose alternative. The component library still covers data rows and is the
+  fallback.
+
 ## [0.4.0] — 2026-11-05
 
 0.4.0 was built in the old standalone repo (`Chykalophia/cro-research-reporting`, 2026-10-15) on top of

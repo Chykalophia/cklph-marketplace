@@ -66,6 +66,8 @@ for slug in $(live_brands); do
   for mode in light dark; do
     python3 scripts/build-examples.py --brand "$slug" --mode "$mode" --out "$OUT" >/dev/null \
       || { echo "FAILED to render $slug/$mode"; fail=1; }
+    python3 scripts/build-planning-examples.py --brand "$slug" --mode "$mode" --out "$OUT" >/dev/null 2>&1 \
+      || { echo "FAILED to render planning types $slug/$mode"; fail=1; }
   done
   echo "rendered $slug (light + dark)"
 done
@@ -113,6 +115,19 @@ if bake_log=$(python3 scripts/verify-bake.py $bake_flag $bake_files 2>&1); then
 else
   echo "$bake_log"; fail=1
 fi
+
+echo
+echo "=============================================="
+echo " 4a2. Planning types keep their data contracts"
+echo "=============================================="
+# Sitemap, wireframe, accountability, scope tiers and scope boundary each make
+# claims check.py cannot read (one root, one owner per outcome, cumulative
+# tiers). The verifier reads them from the embedded source; its test proves
+# every rule fails on a planted defect.
+python3 scripts/verify-planning.py --all --out "$OUT" | tail -1
+python3 scripts/verify-planning.py --all --out "$OUT" >/dev/null || fail=1
+python3 scripts/test-verify-planning.py 2>/dev/null | tail -1
+python3 scripts/test-verify-planning.py >/dev/null 2>&1 || fail=1
 
 echo
 echo "=============================================="

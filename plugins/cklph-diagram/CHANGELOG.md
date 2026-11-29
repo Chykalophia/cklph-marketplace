@@ -8,12 +8,48 @@ The major version tracks the skill's `metadata.version` in
 `skills/diagram/SKILL.md`, which inherits `3.x` from the upstream skill
 this forked from.
 
-## [3.9.1] - 2026-11-29
+## [3.10.1] — 2026-11-29
 
 ### Fixed
 
 - The `--resolve --from` example in `skills/diagram/scripts/brand-tokens.py` uses a generic
   project path.
+
+## [3.10.0] — 2026-11-29
+
+### Added
+- Five planning types for client and agency work, each with a type reference,
+  a source data contract and a worked example:
+  - **Sitemap** (`type-sitemap.md`): Home, sections and footer pages as cards,
+    child pages as rows inside their section, every page tagged with its
+    template, nav level shown by border, collections drawn stacked with a count.
+  - **Wireframe** (`type-wireframe.md`): one page as lo-fi blocks in a device
+    frame, from a fixed block vocabulary, one accent on the page's goal, and
+    numbered notes. Pairs with `--line sketch`.
+  - **Accountability map** (`type-accountability.md`): EOS roles with 3 to 5
+    outcomes and one owner each, a who-holds-what strip, unowned roles and
+    overloaded people flagged without relying on colour.
+  - **Scope tiers** (`type-scope-tiers.md`): 2 to 4 cumulative options at
+    rising prices, each opening with what it inherits, one recommended, and
+    what no option includes.
+  - **Scope boundary** (`type-scope-boundary.md`): in scope, later (with the
+    phase) and out of scope (struck, with the reason).
+- `scripts/build-planning-examples.py` and `scripts/planning_types/`: render
+  the five examples from their sources in every live brand and mode.
+  `verify.sh` step 2 renders them and step 3 runs `check.py` on each.
+- `scripts/verify-planning.py`: fails a planning diagram that breaks its data
+  contract (one root, one owner per outcome, cumulative tiers, items in their
+  zones). `scripts/test-verify-planning.py` proves it: the shipped examples
+  pass and 27 planted defects each fail with their named finding. Both run in
+  `verify.sh` step 4a2.
+- SKILL.md §12 "Called from another skill": what a calling skill passes (the
+  content, the type, the brand, the preset) and what it gets back (file
+  paths, the prose alternative, gate results).
+
+### Changed
+- Org chart is titled "Org Chart"; ownership without reporting lines now
+  routes to the accountability map.
+- The visual-type guide lists 46 types.
 
 ## [3.9.0] — 2026-11-29
 

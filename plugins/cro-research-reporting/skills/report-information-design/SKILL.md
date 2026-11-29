@@ -30,6 +30,7 @@ Executive summary → data/baseline → diagnosis (a model, not symptoms) → cu
 
 ## Build & cite
 - Build with the render-safe component library in `references/html-components.md`. Obey the rules: never put text inside data-width bars (use label|track|value rows); never use absolute-positioned label clouds (use quadrant grids); collapse every grid on mobile; keep prose out of visuals; match the subject's real brand tokens.
+- For a figure that is a diagram rather than a data row (a funnel's drop-off, a user journey, a quadrant of hypotheses, a before/after flow, a sitemap or a page wireframe for a redesign), call `cklph-diagram:diagram` when it is installed: pass the type, the subject's brand slug and the `doc-inline` preset, embed the SVG it returns, and put its prose alternative under the figure. Without it, use the component library.
 - Generate **outline-first, section-by-section** (pass prior headers in to avoid duplication), then a polish pass. Cite with the **gapless sequential spec** and a one-per-line Sources list (`references/citations-and-grounding.md`).
 
 ## QA before delivering
