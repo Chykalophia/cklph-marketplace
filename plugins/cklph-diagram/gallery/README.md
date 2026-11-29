@@ -10,6 +10,7 @@ open them, pick what works, then look up the choices in
 | `forms/` | structural ideas — geometry, not skin | 10 |
 | `ui/` | modern UI material + component specimen + line lab | 12 |
 | `artdirected/` | eight style families, the nine fixes, before/after | 22 |
+| `lab/` | line styles, output dials and type studios, live controls | 1 |
 
 ## Start here
 
@@ -19,6 +20,9 @@ open them, pick what works, then look up the choices in
 - **`ui/21-component-specimen.html`** — every node style, connector, endpoint,
   elevation step and junction on one sheet.
 - **`ui/22-line-lab.html`** — 36 connector treatments, grouped by job.
+- **`lab/diagram-lab.html`** — 22 line styles on 14 diagram types, the Lines,
+  Fills, Motion and Frame dials, and five type studios (30 variants). Hand-built,
+  no generator; edit it directly.
 
 ## Regenerating
 

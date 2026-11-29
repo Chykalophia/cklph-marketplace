@@ -8,6 +8,38 @@ The major version tracks the skill's `metadata.version` in
 `skills/diagram/SKILL.md`, which inherits `3.x` from the upstream skill
 this forked from.
 
+## [3.8.0] — 2026-11-28
+
+### Added
+
+- **Line styles.** `references/components/line-styles.md`: 22 ways to draw a
+  diagram's strokes, filled shapes and arrowheads. Hand (`wobbly`, `sketch`,
+  `crayon`), ink (`calligraphy`), `double` rule, modern (`gradient`, `glow`,
+  `hairline`), 3D (`extrude`, `clay`, `tilt`) and ten style-book treatments.
+  Themes pick one with a new `line` token; no theme means `clean`.
+- **Output dials.** `references/output-options.md`: Lines (`uniform`,
+  `weights`, `types`, `both`, `mixed`), Fills (`none`, `flat`, `styled`),
+  Motion (`static`, `animated`) and Frame, which extends the `chrome` token
+  with `browser`, `offset` and `polaroid`. Defaults stay conservative;
+  `mixed` is opt-in only.
+- **Type studio.** `references/type-studio.md`: name the question a diagram
+  answers, then pick one of six variants for network, flowchart, workflow,
+  decision tree, and project and operations diagrams (30 in all, ★ defaults).
+- **Ten themes** from the Diagram Atelier style book: `heirloom`,
+  `product-schematic`, `aurora-glass`, `boardroom`, `ledger`,
+  `enterprise-system`, `editorial-data`, `neo-swiss`, `mission-control`,
+  `botanical-soft`. Fallback palettes pass `check-themes.py`; five colours were
+  darkened slightly to reach 4.5:1 (Heirloom stone and brass, the Neo-Swiss
+  red, the Botanical clay rose, one Enterprise grey).
+- **`gallery/lab/diagram-lab.html`**: the line styles, dials and type studios
+  with live controls. Hand-built.
+
+### Changed
+
+- SKILL.md §0.5 lists `line` among the tokens a theme owns and counts 33
+  themes; §0.6 points to line styles and output dials; §3 asks for the
+  diagram's question before drawing; §12 draws the frame into every export.
+
 ## [3.7.2] — 2026-11-06
 
 ### Changed
