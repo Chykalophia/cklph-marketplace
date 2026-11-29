@@ -23,9 +23,9 @@ ITEMS = [
     ("catalog", "Product catalog", "later", None, "PHASE 2"),
     ("dealers", "Dealer locator", "later", None, "PHASE 2"),
     ("spanish", "Spanish site", "later", None, "PHASE 3"),
-    ("copy", "Copywriting", "out", "Client's agency writes it", None),
-    ("photos", "Photography", "out", "Existing photo library", None),
-    ("hosting", "Hosting", "out", "Client IT hosts the site", None),
+    ("copy", "Copywriting", "out", "Agency writes copy", None),
+    ("photos", "Photography", "out", "Uses photo library", None),
+    ("hosting", "Hosting", "out", "Client IT hosts it", None),
 ]
 STEP = {"in": 40, "later": 56, "out": 56}
 
@@ -53,7 +53,7 @@ def source(brand: str, mode: str) -> dict:
         "items": [
             "In scope (8): sitemap and wireframes, design system, 12 page templates, quote form with CRM sync, on-page SEO, accessibility to WCAG AA, analytics setup, launch and training.",
             "Later (3): product catalog and dealer locator in phase 2, the Spanish site in phase 3.",
-            "Out of scope (3): copywriting, because the client's agency writes it; photography, because the existing library is used; hosting, because client IT hosts the site.",
+            "Out of scope (3): copywriting, because the client's agency writes it; photography, because the existing photo library is used; hosting, because the client's IT team hosts it.",
         ],
         "highlighted": "The in-scope zone carries the accent: it is what the price covers.",
     }

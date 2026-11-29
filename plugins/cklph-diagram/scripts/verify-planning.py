@@ -133,16 +133,41 @@ def inside(inner: tuple | None, outer: tuple | None, tol: float = 0.5) -> bool:
     return x >= ox - tol and y >= oy - tol and x + w <= ox + ow + tol and y + h <= oy + oh + tol
 
 
-def anchor_box(el: El) -> tuple | None:
-    """Where an element sits: its first rect, else its first text's baseline point."""
-    r = box(el.first("rect"))
-    if r is not None:
-        return r
-    t = el.first("text")
+def text_box(t: El) -> tuple | None:
     try:
-        return (float(t.attrs["x"]), float(t.attrs["y"]), 0.0, 0.0) if t is not None else None
+        x, y = float(t.attrs["x"]), float(t.attrs["y"])
+        size = float(t.attrs.get("font-size", 12))
     except (KeyError, ValueError):
         return None
+    face = "mono" if "mono" in t.attrs.get("font-family", "") else \
+        ("sans-600" if t.attrs.get("font-weight") == "600" else "sans")
+    w = diagram_source.text_width(" ".join(t.text.split()), size, face)
+    anchor = t.attrs.get("text-anchor", "start")
+    left = x - w if anchor == "end" else (x - w / 2 if anchor == "middle" else x)
+    return left, y - size, w, size
+
+
+def extent(el: El) -> tuple | None:
+    """The union of everything an element draws: rects, lines and estimated text boxes."""
+    boxes = []
+    for e in el.walk():
+        if e.tag == "rect":
+            boxes.append(box(e))
+        elif e.tag == "line":
+            try:
+                xs = [float(e.attrs["x1"]), float(e.attrs["x2"])]
+                ys = [float(e.attrs["y1"]), float(e.attrs["y2"])]
+                boxes.append((min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)))
+            except (KeyError, ValueError):
+                pass
+        elif e.tag == "text":
+            boxes.append(text_box(e))
+    boxes = [b for b in boxes if b is not None]
+    if not boxes:
+        return None
+    x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+    x1, y1 = max(b[0] + b[2] for b in boxes), max(b[1] + b[3] for b in boxes)
+    return x0, y0, x1 - x0, y1 - y0
 
 
 def dash(el: El | None) -> str | None:
@@ -187,7 +212,7 @@ def check_sitemap(src: dict, svg: El, fail) -> None:
         parent = p.get("parent")
         if el.attrs.get("data-page") is not None:
             if el.attrs.get("data-parent") != parent or parent not in nodes or not el.within(nodes[parent]) \
-                    or not inside(anchor_box(el), box(node_rect(nodes[parent]))):
+                    or not inside(extent(el), box(node_rect(nodes[parent]))):
                 fail("containment", f"page {p['id']} is listed outside its parent {parent}'s card")
         elif parent is not None and (parent, p["id"]) not in edges:
             fail("edge", f"page {p['id']} has no edge from its parent {parent}")
@@ -366,7 +391,7 @@ def check_scope_boundary(src: dict, svg: El, fail) -> None:
             continue
         drawn = svg.find("data-item", it["id"])
         if len(drawn) != 1 or z not in zones or not drawn[0].within(zones[z]) \
-                or not inside(anchor_box(drawn[0]), box(node_rect(zones[z]))):
+                or not inside(extent(drawn[0]), box(node_rect(zones[z]))):
             fail("placement", f"item {it['id']} is not drawn once inside the {z} zone")
             continue
         el = drawn[0]

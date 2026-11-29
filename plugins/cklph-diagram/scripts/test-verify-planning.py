@@ -98,6 +98,7 @@ DRAWING_DEFECTS = [
     ("scope-boundary", "later zone drawn solid", lambda h: h.replace('stroke-width="1.2" stroke-dasharray="4,3"/>', 'stroke-width="1.2"/>', 1), "zone-cue"),
     ("scope-boundary", "out item not struck", lambda h: h.replace(' data-strike=""', "", 1), "reason"),
     ("scope-boundary", "item moved into another zone", lambda h: h.replace('<rect x="44" y="96"', '<rect x="400" y="96"', 1), "placement"),
+    ("scope-boundary", "an out item's reason running past its zone", lambda h: h.replace('<text x="612" y="134"', '<text x="700" y="134"', 1), "placement"),
     ("scope-boundary", "a transform inside a zone", lambda h: h.replace('<g data-item="seo">', '<g data-item="seo" transform="translate(400 0)">', 1), "transform"),
     ("scope-boundary", "count printed wrong", lambda h: h.replace(">8 ITEMS<", ">9 ITEMS<"), "count"),
 ]
