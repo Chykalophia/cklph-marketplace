@@ -100,6 +100,22 @@ python3 scripts/verify-export.py "$OUT"/*.html >/dev/null || fail=1
 
 echo
 echo "=============================================="
+echo " 4a. Line styles bake by adding, never editing"
+echo "=============================================="
+# verify-bake.py bakes every line style into rendered output and proves the
+# source comes back byte for byte once the additions are stripped, with no new
+# lint finding. Chrome is required unless ALLOW_NO_BROWSER=1 says so on purpose.
+bake_flag=""
+if [ "${ALLOW_NO_BROWSER:-0}" = "1" ]; then bake_flag="--no-browser"; fi
+bake_files=$(ls "$OUT"/architecture-cklph-light.html "$OUT"/timeline-cklph-light.html "$OUT"/quadrant-cklph-dark.html 2>/dev/null)
+if bake_log=$(python3 scripts/verify-bake.py $bake_flag $bake_files 2>&1); then
+  echo "$bake_log" | tail -1
+else
+  echo "$bake_log"; fail=1
+fi
+
+echo
+echo "=============================================="
 echo " 4b. The checker has teeth (planted defects)"
 echo "=============================================="
 # Every defect class check.py claims to catch, planted one at a time into a
