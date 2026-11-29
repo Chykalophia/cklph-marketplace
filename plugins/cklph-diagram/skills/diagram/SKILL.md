@@ -1,9 +1,9 @@
 ---
 name: diagram
-description: Create accessible, brand-correct diagrams as standalone HTML with inline SVG, across 41 types, including architecture, flowchart, sequence, state, ER, DB schema, UML, deployment, timeline, swimlane, journey, kanban, org chart, fishbone, Wardley, Sankey, treemap, heatmap, bar, waterfall, line, Gantt, scatter and more. Use this skill whenever a diagram, chart, schematic, flow, architecture drawing, or "can you visualise this" comes up for Chykalophia or any Chykalophia client, even if the user does not say "diagram". Renders in the correct client brand from a multi-brand token registry (CKLPH by default, per-client override by name), and refuses to render a named client whose brand has not been onboarded rather than silently shipping house colours into a client deliverable. Every diagram is WCAG AA at the sizes used, with a non-colour cue for every colour distinction and a prose alternative. Ships SVG, PNG and animated GIF/MP4 for docs, slides and email; imports draw.io, Mermaid, Excalidraw.
+description: Create accessible, brand-correct diagrams as standalone HTML with inline SVG, across 46 types, including architecture, flowchart, sequence, state, ER, DB schema, timeline, swimlane, journey, kanban, org chart, sitemap, wireframe, scope tiers, fishbone, Wardley, Sankey, treemap, heatmap, bar, waterfall, line, Gantt, scatter and more. Use this skill whenever a diagram, chart, schematic, flow, architecture drawing, or "can you visualise this" comes up for Chykalophia or any Chykalophia client, even if the user does not say "diagram". Renders in the correct client brand from a multi-brand token registry (CKLPH by default, per-client override by name), and refuses to render a named client whose brand has not been onboarded rather than silently shipping house colours into a client deliverable. Every diagram is WCAG AA at the sizes used, with a non-colour cue for every colour distinction and a prose alternative. Ships SVG, PNG and animated GIF/MP4 for docs, slides and email; imports draw.io, Mermaid, Excalidraw.
 license: MIT
 metadata:
-  version: "3.9-cklph"
+  version: "3.10-cklph"
   upstream: cathrynlavery/diagram-design @ 57148ac (2.6.46)
 ---
 
@@ -234,7 +234,7 @@ Applied to schematics:
 
 ## 2. When to Use
 
-Use for any of the 41 visual types (§3) when a reader will learn more from a visual than from prose, a table, or a bulleted list.
+Use for any of the 46 visual types (§3) when a reader will learn more from a visual than from prose, a table, or a bulleted list.
 
 **Don't use for:**
 
@@ -265,7 +265,7 @@ When behaviour, state, enforcement, or risk carries the meaning, first load [`re
 
 The pattern owns semantic primitives and its tighter budget; the type owns layout grammar. Use [`references/animation.md`](references/animation.md) only when motion is requested or materially clarifies ordered change; static remains the default.
 
-### Visual-type guide (41)
+### Visual-type guide (46)
 
 | If you're showing… | Use | Reference |
 |---|---|---|
@@ -283,7 +283,10 @@ The pattern owns semantic primitives and its tighter budget; the type owns layou
 | Reinforcing cycle; the last step feeds the first and a hub accumulates state | **Loop** | [type-loop.md](references/type-loop.md) |
 | Hierarchy through containment / scope | **Nested** | [type-nested.md](references/type-nested.md) |
 | Parent → children relationships | **Tree** | [type-tree.md](references/type-tree.md) |
-| Human/agent/team ownership, reporting, routing, escalation | **Org chart** | [type-org-chart.md](references/type-org-chart.md) |
+| A website's pages, sections and the template that builds each | **Sitemap** | [type-sitemap.md](references/type-sitemap.md) |
+| What goes on one page, in order, before design | **Wireframe** | [type-wireframe.md](references/type-wireframe.md) |
+| Human/agent/team reporting, routing, escalation | **Org chart** | [type-org-chart.md](references/type-org-chart.md) |
+| Roles, the outcomes each owns, one owner each, and the gaps (EOS) | **Accountability map** | [type-accountability.md](references/type-accountability.md) |
 | Stacked abstraction levels | **Layer stack** | [type-layers.md](references/type-layers.md) |
 | Overlap between sets | **Venn** | [type-venn.md](references/type-venn.md) |
 | Ranked hierarchy or conversion drop-off | **Pyramid / funnel** | [type-pyramid.md](references/type-pyramid.md) |
@@ -309,6 +312,8 @@ The pattern owns semantic primitives and its tighter budget; the type owns layou
 | What depends on what, with fan-in and cycles a tree cannot express | **Dependency graph** | [type-dependency.md](references/type-dependency.md) |
 | Classes with operations, inheritance, composition (other UML routes elsewhere) | **UML class** | [type-uml-class.md](references/type-uml-class.md) |
 | Narrative backbone sliced into releases, with the cut line | **Story map** | [type-story-map.md](references/type-story-map.md) |
+| Two to four cumulative options at rising prices (good / better / best) | **Scope tiers** | [type-scope-tiers.md](references/type-scope-tiers.md) |
+| What one scope delivers, what waits for a later phase, what is out and why | **Scope boundary** | [type-scope-boundary.md](references/type-scope-boundary.md) |
 | Physical tables: SQL types, constraints, indexes, column-level FKs | **Database schema** | [type-db-schema.md](references/type-db-schema.md) |
 
 Rules of thumb:
@@ -730,6 +735,25 @@ For a machine-readable sidecar of `data-block-*` metadata, see
 
 For an imported diagram, pixel dimensions come from the `viewBox` × scale factor, so its size decision belongs to §11, not to export. For any diagram that needs an exact frame (an OG card or a slide image), see [`export.md` § Sizing the export](references/export.md).
 
+
+### Called from another skill
+
+Report and planning skills (a CRO report, an audit, an SEO report, a delivery
+report, a proposal, an accountability map) call this skill for their figures.
+The caller passes:
+
+1. **The content**: a source (`diagram-source.md`), or the facts to build one.
+2. **The type**, when the caller knows it. Use it; do not re-ask the user.
+3. **The brand slug** (§0). A client deliverable names the client; the guardrail
+   still refuses a stub brand, whoever is calling.
+4. **The output preset** (`output-spec.md`): `doc-inline` for documents and
+   email, `slide-16x9` for decks, `social-og` or `social-square` for posts.
+
+Then draw, run `check.py`, export SVG and PNG, and return to the caller: the
+file paths, the prose alternative (the caller pastes it under the figure as
+alt text), and the gate results reported as §12 says. Write the files in the
+caller's output folder when it names one, otherwise per `diagram-source.md` §1.
+Do not hand back a diagram that failed `check.py`; hand back its findings.
 ---
 
 ## 13. Accessibility
