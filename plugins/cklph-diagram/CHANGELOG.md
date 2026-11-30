@@ -8,6 +8,13 @@ The major version tracks the skill's `metadata.version` in
 `skills/diagram/SKILL.md`, which inherits `3.x` from the upstream skill
 this forked from.
 
+## [3.10.1] — 2026-11-29
+
+### Fixed
+
+- The `--resolve --from` example in `skills/diagram/scripts/brand-tokens.py` uses a generic
+  project path.
+
 ## [3.10.0] — 2026-11-29
 
 ### Added
