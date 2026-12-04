@@ -151,15 +151,72 @@ trap '[ "$GATE_LOG" != /dev/null ] && rm -f "$GATE_LOG"' EXIT
 # Staged TS/TSX files (presence check). Reused by ESLint and Semgrep below.
 HAS_STAGED=$(git diff --cached --name-only --diff-filter=ACM -- '*.ts' '*.tsx' 2>/dev/null)
 
+# A test file: under a tests/, test/, __tests__/ or __mocks__/ folder, or named *.test.* / *.spec.*.
+is_test_path() {
+    [[ $1 =~ (^|/)(tests?|__tests__|__mocks__)/ ]] || [[ $1 =~ \.(test|spec)\.[cm]?[jt]sx?$ ]]
+}
+# Repo-relative path with . and .. folded away ("a/../b/./c.ts" -> "b/c.ts"). Non-zero if it climbs
+# out of the repo.
+norm_path() {
+    local IFS=/ part parts=() out=()
+    read -ra parts <<< "$1"   # read, not a bare $1, so a * in a name is never globbed
+    for part in "${parts[@]}"; do
+        case "$part" in
+            ''|.) ;;
+            ..) [ ${#out[@]} -gt 0 ] || return 1; unset 'out[${#out[@]}-1]' ;;
+            *) out+=("$part") ;;
+        esac
+    done
+    [ ${#out[@]} -gt 0 ] || return 1
+    printf '%s' "${out[*]}"
+}
+
+# A tests-first commit (TDD's red step) stages only tests, for code that does not exist yet, so
+# their imports cannot type-check. Every staged code file must be a test for this to apply.
+# Listed from the repo top: from a subfolder, git matches a pathspec like *.ts under that folder only.
+TOP=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+STAGED_TESTS=""; TESTS_ONLY=0
+STAGED_CODE=$(git -C "$TOP" diff --cached --name-only -- '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs' 2>/dev/null)
+if [ -n "$STAGED_CODE" ]; then
+    TESTS_ONLY=1
+    while IFS= read -r f; do
+        if is_test_path "$f"; then STAGED_TESTS="$STAGED_TESTS$f"$'\n'; else TESTS_ONLY=0; fi
+    done <<< "$STAGED_CODE"
+fi
+
 # 1. TypeScript type check — only when this is a TS project AND tsc is installed locally.
 #    A missing tsconfig or missing compiler SKIPS (never blocks); the repo's own gate enforces strictly.
+#    In a tests-only commit, errors that all sit in the staged test files are reported, not blocked.
+#    An error anywhere else, or one with no file (a bad compiler option), still blocks.
 echo "--- TypeScript Check ---"
 TSC_BIN=$(local_bin tsc || true)
 if [ -f tsconfig.json ] && [ -n "$TSC_BIN" ]; then
-    if ! "$TSC_BIN" --noEmit > "$GATE_LOG" 2>&1; then
-        echo "FAIL: TypeScript errors found" >&2
-        tail -5 "$GATE_LOG" >&2
-        FAILURES=$((FAILURES + 1))
+    if ! "$TSC_BIN" --noEmit --pretty false > "$GATE_LOG" 2>&1; then
+        TSC_OTHER=1
+        if [ "$TESTS_ONLY" = 1 ]; then
+            # tsc prints paths relative to this folder; git prints them relative to the repo root.
+            PREFIX=$(git rev-parse --show-prefix 2>/dev/null)
+            ERRORS=0; TSC_OTHER=0
+            while IFS= read -r line; do
+                ERRORS=$((ERRORS + 1))
+                if [[ $line =~ ^(.+)\([0-9]+,[0-9]+\):\ error\ TS ]]; then
+                    p="${BASH_REMATCH[1]}"
+                    case "$p" in "$TOP"/*) p="${p#"$TOP/"}" ;; /*) TSC_OTHER=1; break ;; *) p="$PREFIX$p" ;; esac
+                    if p=$(norm_path "$p") && [[ $'\n'"$STAGED_TESTS" == *$'\n'"$p"$'\n'* ]]; then continue; fi
+                fi
+                TSC_OTHER=1; break
+            done < <(grep -E '(^|: )error TS[0-9]+:' "$GATE_LOG")
+            [ "$ERRORS" -eq 0 ] && TSC_OTHER=1   # tsc failed without a parsable error: block
+        fi
+        if [ "$TSC_OTHER" = 0 ]; then
+            echo "WARN: tests-first commit: $ERRORS TypeScript error(s), all in the staged test files (allowed)"
+            grep -E 'error TS[0-9]+:' "$GATE_LOG" | head -5
+            echo "PASS: TypeScript (tests-only commit)"
+        else
+            echo "FAIL: TypeScript errors found" >&2
+            tail -5 "$GATE_LOG" >&2
+            FAILURES=$((FAILURES + 1))
+        fi
     else
         echo "PASS: TypeScript"
     fi
@@ -185,6 +242,13 @@ has_eslint_config() {
         [ -f "$d/$f" ] && return 0
     done
     [ -f "$d/package.json" ] && grep -q '"eslintConfig"' "$d/package.json"
+}
+is_flat_config() {
+    local f
+    for f in eslint.config.js eslint.config.mjs eslint.config.cjs eslint.config.ts eslint.config.mts eslint.config.cts; do
+        [ -f "$1/$f" ] && return 0
+    done
+    return 1
 }
 # Repo-relative path in, repo-relative lint root out ("." for the repo root). Non-zero: no config.
 lint_root_for() {
@@ -214,9 +278,14 @@ else
             continue
         fi
         prefix=""; [ "$root" != "." ] && prefix="$root/"
+        # Files are passed by name, so one the config ignores (tests/**, say) still draws a "File
+        # ignored because of a matching ignore pattern" warning, which the warning budget turns into
+        # a block. Flat config (ESLint 8.56+) can silence it; an .eslintrc ESLint rejects the flag.
+        args=(--max-warnings="$ESLINT_MAX_WARNINGS")
+        is_flat_config "$REPO_ROOT/$root" && args+=(--no-warn-ignored)
         if ! awk -F'\t' -v r="$root" '$1 == r { print $2 }' "$ROOTS_LIST" \
             | while IFS= read -r f; do printf '%s\0' "${f#"$prefix"}"; done \
-            | (cd "$REPO_ROOT/$root" && xargs -0 "$bin" --max-warnings="$ESLINT_MAX_WARNINGS") > "$GATE_LOG" 2>&1; then
+            | (cd "$REPO_ROOT/$root" && xargs -0 "$bin" "${args[@]}") > "$GATE_LOG" 2>&1; then
             echo "FAIL: ESLint errors found ($label)" >&2
             tail -5 "$GATE_LOG" >&2
             FAILURES=$((FAILURES + 1))
