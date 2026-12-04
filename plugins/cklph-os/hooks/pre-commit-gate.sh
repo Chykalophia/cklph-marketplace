@@ -151,15 +151,16 @@ trap '[ "$GATE_LOG" != /dev/null ] && rm -f "$GATE_LOG"' EXIT
 # Staged TS/TSX files (presence check). Reused by ESLint and Semgrep below.
 HAS_STAGED=$(git diff --cached --name-only --diff-filter=ACM -- '*.ts' '*.tsx' 2>/dev/null)
 
-# A test file: under a tests/, test/, __tests__/ or __mocks__/ folder, or named *.test.* / *.spec.*.
+# A test file: under a tests/, test/, __tests__/ or __mocks__/ folder, or named *.test.* / *.spec.*
+# (a.test.ts, a.spec.tsx, a.test.d.ts).
 is_test_path() {
-    [[ $1 =~ (^|/)(tests?|__tests__|__mocks__)/ ]] || [[ $1 =~ \.(test|spec)\.[cm]?[jt]sx?$ ]]
+    [[ $1 =~ (^|/)(tests?|__tests__|__mocks__)/ ]] || [[ $1 =~ \.(test|spec)\.(.+\.)?[cm]?[jt]sx?$ ]]
 }
 # Repo-relative path with . and .. folded away ("a/../b/./c.ts" -> "b/c.ts"). Non-zero if it climbs
 # out of the repo.
 norm_path() {
     local IFS=/ part parts=() out=()
-    read -ra parts <<< "$1"   # read, not a bare $1, so a * in a name is never globbed
+    read -r -a parts <<< "$1"   # read, not a bare $1, so a * is never globbed; -r keeps a \ as typed
     for part in "${parts[@]}"; do
         case "$part" in
             ''|.) ;;
@@ -175,14 +176,15 @@ norm_path() {
 # their imports cannot type-check. Every staged code file must be a test for this to apply.
 # Listed from the repo top: from a subfolder, git matches a pathspec like *.ts under that folder only.
 TOP=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
-STAGED_TESTS=""; TESTS_ONLY=0
-STAGED_CODE=$(git -C "$TOP" diff --cached --name-only -- '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs' 2>/dev/null)
-if [ -n "$STAGED_CODE" ]; then
-    TESTS_ONLY=1
-    while IFS= read -r f; do
-        if is_test_path "$f"; then STAGED_TESTS="$STAGED_TESTS$f"$'\n'; else TESTS_ONLY=0; fi
-    done <<< "$STAGED_CODE"
-fi
+# -z gives raw paths: without it git quotes and escapes a name like café.test.ts, which then matches
+# neither is_test_path nor the raw path tsc prints.
+STAGED_TESTS=""; TESTS_ONLY=0; CODE_COUNT=0
+while IFS= read -r -d '' f; do
+    CODE_COUNT=$((CODE_COUNT + 1))
+    if is_test_path "$f"; then STAGED_TESTS="$STAGED_TESTS$f"$'\n'; else TESTS_ONLY=2; fi
+done < <(git -C "$TOP" diff --cached -z --name-only -- '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs' 2>/dev/null)
+# 1 only when at least one code file is staged and every one of them is a test.
+if [ "$CODE_COUNT" -gt 0 ] && [ "$TESTS_ONLY" = 0 ]; then TESTS_ONLY=1; else TESTS_ONLY=0; fi
 
 # 1. TypeScript type check — only when this is a TS project AND tsc is installed locally.
 #    A missing tsconfig or missing compiler SKIPS (never blocks); the repo's own gate enforces strictly.
@@ -280,9 +282,15 @@ else
         prefix=""; [ "$root" != "." ] && prefix="$root/"
         # Files are passed by name, so one the config ignores (tests/**, say) still draws a "File
         # ignored because of a matching ignore pattern" warning, which the warning budget turns into
-        # a block. Flat config (ESLint 8.56+) can silence it; an .eslintrc ESLint rejects the flag.
+        # a block. --no-warn-ignored silences it, but only flat-config mode on ESLint 8.56+ accepts
+        # it: older ESLint, an .eslintrc root, or ESLINT_USE_FLAT_CONFIG=false reject the flag and
+        # would fail every commit. So ask the binary itself: its --help, run from the lint root with
+        # this environment, lists the flag only in a mode that takes it.
         args=(--max-warnings="$ESLINT_MAX_WARNINGS")
-        is_flat_config "$REPO_ROOT/$root" && args+=(--no-warn-ignored)
+        if is_flat_config "$REPO_ROOT/$root" \
+            && (cd "$REPO_ROOT/$root" && "$bin" --help 2>/dev/null) | grep -q -- '--no-warn-ignored'; then
+            args+=(--no-warn-ignored)
+        fi
         if ! awk -F'\t' -v r="$root" '$1 == r { print $2 }' "$ROOTS_LIST" \
             | while IFS= read -r f; do printf '%s\0' "${f#"$prefix"}"; done \
             | (cd "$REPO_ROOT/$root" && xargs -0 "$bin" "${args[@]}") > "$GATE_LOG" 2>&1; then

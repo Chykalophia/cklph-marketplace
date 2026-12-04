@@ -8,17 +8,19 @@ plugins, the marketplace manifest) live in the root CHANGELOG.
 ## [0.19.3] - 2026-12-04
 
 ### Fixed
-- `pre-commit-gate.sh` blocked every tests-first commit (TDD's red step) twice over.
+- `pre-commit-gate.sh` could block a tests-first commit (TDD's red step) in two ways.
   - ESLint: staged files are passed by name, so a test the config ignores (`tests/**`) drew
     ESLint's "File ignored because of a matching ignore pattern" warning, and the default
     budget of zero warnings turned it into a block. A flat-config lint root now runs with
-    `--no-warn-ignored`; an `.eslintrc` root does not, since its ESLint rejects the flag.
+    `--no-warn-ignored` when its ESLint's `--help` lists the flag. ESLint before 8.56, an
+    `.eslintrc` root and `ESLINT_USE_FLAT_CONFIG=false` reject it, so they run as before.
   - TypeScript: a test for code that does not exist yet cannot type-check. When every staged
     code file is a test (under `tests/`, `test/`, `__tests__/` or `__mocks__/`, or named
-    `*.test.*` / `*.spec.*`) and every tsc error sits in one of those staged files, the gate
+    `*.test.*` / `*.spec.*`, `.d.ts` included) and every tsc error sits in one of those staged files, the gate
     prints the errors as a warning and allows the commit. An error anywhere else, an error
     with no file (a bad compiler option), or a commit that also stages source still blocks.
-  Seven new tests in `test/hooks.bats`. Against 0.19.2, both new pass cases fail, as do the
+    Staged paths are read raw (`git diff -z`), so a non-ASCII name such as `café.test.ts` counts.
+  Ten new tests in `test/hooks.bats`. Against 0.19.2, the new pass cases fail, as do the
   two updated ESLint argument checks.
   Checked on a real Next.js repo (ESLint 10, TypeScript 6): 0.19.2 blocked a one-test commit
   on both checks, 0.19.3 allows it.
