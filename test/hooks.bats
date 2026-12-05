@@ -270,9 +270,11 @@ gate() {  # gate <command> [payload cwd, default $TMP/elsewhere]
 }
 
 # A stand-in eslint: records "<dir it ran in>|<its args>" and fails when that dir holds .lint-fail.
+# Its --help lists --no-warn-ignored, as flat-config ESLint 8.56+ does, unless that dir holds .legacy
+# (an older ESLint, or ESLINT_USE_FLAT_CONFIG=false). --help calls are not recorded.
 fake_eslint() {  # fake_eslint <dir that gets node_modules/.bin/eslint>
   mkdir -p "$1/node_modules/.bin"
-  printf '#!/bin/bash\nprintf "%%s|%%s\\n" "$PWD" "$*" >> "%s/eslint.log"\n[ -f "$PWD/.lint-fail" ] && exit 1\nexit 0\n' \
+  printf '#!/bin/bash\nif [ "$1" = --help ]; then echo "--max-warnings Int"; [ -f "$PWD/.legacy" ] || echo "--no-warn-ignored"; exit 0; fi\nprintf "%%s|%%s\\n" "$PWD" "$*" >> "%s/eslint.log"\n[ -f "$PWD/.lint-fail" ] && exit 1\nexit 0\n' \
     "$TMP" > "$1/node_modules/.bin/eslint"
   chmod +x "$1/node_modules/.bin/eslint"
 }
@@ -291,7 +293,7 @@ make_ts_repo() {  # a repo with one staged file, frontend/src/a.ts
   [ "$status" -eq 0 ]
   has "PASS: ESLint (frontend)"
   run cat "$TMP/eslint.log"
-  has "/frontend|--max-warnings=0 src/a.ts"
+  has "/frontend|--max-warnings=0 --no-warn-ignored src/a.ts"
 }
 
 @test "pre-commit-gate: a subfolder ESLint failure still blocks (exit 2)" {
@@ -325,8 +327,8 @@ make_ts_repo() {  # a repo with one staged file, frontend/src/a.ts
   has "PASS: ESLint (repo root)"
   has "PASS: ESLint (frontend)"
   run cat "$TMP/eslint.log"
-  has "/repo|--max-warnings=0 lib/b.ts"
-  has "/repo/frontend|--max-warnings=0 src/a.ts"
+  has "/repo|--max-warnings=0 --no-warn-ignored lib/b.ts"
+  has "/repo/frontend|--max-warnings=0 --no-warn-ignored src/a.ts"
 }
 
 @test "pre-commit-gate: a config with no local eslint skips that lint root (exit 0)" {
@@ -335,6 +337,116 @@ make_ts_repo() {  # a repo with one staged file, frontend/src/a.ts
   gate "git -C $REPO commit -m x"
   [ "$status" -eq 0 ]
   has "SKIP: eslint not installed locally (frontend)"
+}
+
+@test "pre-commit-gate: an .eslintrc lint root gets no --no-warn-ignored (its ESLint rejects the flag)" {
+  make_ts_repo
+  printf '{}\n' > "$REPO/frontend/.eslintrc.json"
+  fake_eslint "$REPO/frontend"
+  gate "git -C $REPO commit -m x"
+  [ "$status" -eq 0 ]
+  run cat "$TMP/eslint.log"
+  has "/frontend|--max-warnings=0 src/a.ts"
+  hasnt "--no-warn-ignored"
+}
+
+@test "pre-commit-gate: a flat config whose ESLint has no --no-warn-ignored runs without it" {
+  make_ts_repo
+  printf 'export default []\n' > "$REPO/frontend/eslint.config.mjs"
+  touch "$REPO/frontend/.legacy"    # ESLint before 8.56, or ESLINT_USE_FLAT_CONFIG=false
+  fake_eslint "$REPO/frontend"
+  gate "git -C $REPO commit -m x"
+  [ "$status" -eq 0 ]
+  run cat "$TMP/eslint.log"
+  has "/frontend|--max-warnings=0 src/a.ts"
+  hasnt "--no-warn-ignored"
+}
+
+# A stand-in tsc: prints <its dir>/.tsc-out and exits 1 when that file exists, else passes.
+fake_tsc() {  # fake_tsc <dir that gets tsconfig.json and node_modules/.bin/tsc>
+  mkdir -p "$1/node_modules/.bin"
+  printf '{}\n' > "$1/tsconfig.json"
+  printf '#!/bin/bash\n[ -f "$PWD/.tsc-out" ] || exit 0\ncat "$PWD/.tsc-out"\nexit 1\n' > "$1/node_modules/.bin/tsc"
+  chmod +x "$1/node_modules/.bin/tsc"
+}
+make_test_repo() {  # a repo whose only staged file is tests/unit/a.test.ts, importing code not yet written
+  REPO="$TMP/repo"; mkdir -p "$REPO/tests/unit" "$REPO/src" "$TMP/elsewhere"
+  git -C "$REPO" init -q
+  printf 'import { a } from "../../src/a"\n' > "$REPO/tests/unit/a.test.ts"
+  git -C "$REPO" add tests/unit/a.test.ts
+  fake_tsc "$REPO"
+}
+RED_ERR="tests/unit/a.test.ts(1,19): error TS2307: Cannot find module '../../src/a' or its corresponding type declarations."
+
+@test "pre-commit-gate: a tests-first commit whose type errors are all in its staged tests passes (exit 0)" {
+  make_test_repo
+  printf '%s\n' "$RED_ERR" > "$REPO/.tsc-out"
+  gate "git -C $REPO commit -m x"
+  [ "$status" -eq 0 ]
+  has "WARN: tests-first commit: 1 TypeScript error(s)"
+  has "PASS: TypeScript (tests-only commit)"
+}
+
+@test "pre-commit-gate: a tests-only commit still blocks on a type error outside its staged tests (exit 2)" {
+  make_test_repo
+  printf '%s\nsrc/b.ts(3,1): error TS2322: Type string is not assignable to type number.\n' "$RED_ERR" > "$REPO/.tsc-out"
+  gate "git -C $REPO commit -m x"
+  [ "$status" -eq 2 ]
+  has "FAIL: TypeScript errors found"
+}
+
+@test "pre-commit-gate: a type error in an unstaged test file still blocks a tests-only commit (exit 2)" {
+  make_test_repo
+  printf 'tests/unit/old.test.ts(1,1): error TS2307: Cannot find module x.\n' > "$REPO/.tsc-out"
+  gate "git -C $REPO commit -m x"
+  [ "$status" -eq 2 ]
+}
+
+@test "pre-commit-gate: a commit staging source as well as tests gets no tests-first allowance (exit 2)" {
+  make_test_repo
+  printf 'export const b = 1\n' > "$REPO/src/b.ts"; git -C "$REPO" add src/b.ts
+  printf '%s\n' "$RED_ERR" > "$REPO/.tsc-out"
+  gate "git -C $REPO commit -m x"
+  [ "$status" -eq 2 ]
+  hasnt "tests-first"
+}
+
+@test "pre-commit-gate: a tsc failure with no file (bad compiler option) blocks a tests-only commit (exit 2)" {
+  make_test_repo
+  printf "error TS5023: Unknown compiler option 'nope'.\n" > "$REPO/.tsc-out"
+  gate "git -C $REPO commit -m x"
+  [ "$status" -eq 2 ]
+  printf 'Something crashed\n' > "$REPO/.tsc-out"
+  gate "git -C $REPO commit -m x"
+  [ "$status" -eq 2 ]
+}
+
+@test "pre-commit-gate: a tests-first commit counts non-ASCII and .d.ts test names (exit 0)" {
+  make_test_repo
+  printf 'x\n' > "$REPO/src/café.test.ts"; printf 'x\n' > "$REPO/src/b.test.d.ts"
+  git -C "$REPO" add src/café.test.ts src/b.test.d.ts
+  printf '%s\nsrc/café.test.ts(1,1): error TS2307: x\nsrc/b.test.d.ts(1,1): error TS2307: y\n' "$RED_ERR" > "$REPO/.tsc-out"
+  gate "git -C $REPO commit -m x"
+  [ "$status" -eq 0 ]
+  has "WARN: tests-first commit: 3 TypeScript error(s)"
+}
+
+@test "pre-commit-gate: a backslash in a tsc path is kept, so it cannot pass as a staged test (exit 2)" {
+  make_test_repo
+  printf 'tests/unit/a\\.test.ts(1,1): error TS2307: x\n' > "$REPO/.tsc-out"
+  gate "git -C $REPO commit -m x"
+  [ "$status" -eq 2 ]
+}
+
+@test "pre-commit-gate: tests-first paths resolve from a subfolder tsconfig, .. and all (exit 0)" {
+  make_test_repo
+  mkdir -p "$REPO/app/src/__tests__"
+  printf 'x\n' > "$REPO/app/src/__tests__/b.spec.tsx"; git -C "$REPO" add app/src/__tests__/b.spec.tsx
+  fake_tsc "$REPO/app"
+  printf 'src/__tests__/b.spec.tsx(2,3): error TS2305: x\n../tests/unit/a.test.ts(1,19): error TS2307: y\n' > "$REPO/app/.tsc-out"
+  gate "cd $REPO/app && git commit -m x"
+  [ "$status" -eq 0 ]
+  has "WARN: tests-first commit: 2 TypeScript error(s)"
 }
 
 @test "pre-commit-gate: ignores git log --grep commit and git commit-tree (exit 0)" {
