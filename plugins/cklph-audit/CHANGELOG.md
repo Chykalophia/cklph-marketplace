@@ -3,6 +3,20 @@
 All notable changes to `cklph-audit` are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## 1.6.1 - 2026-12-20
+
+### Fixed
+- **The audit engine now runs in a session with no scratchpad**, such as a Kandev task. The skill
+  only knew one route, a copy in the scratchpad, and when that failed it said to stop and ask the
+  user. In Kandev nobody can answer, so the model copied the engine to `/tmp` (refused too), then
+  launched six reviewers itself and wrote a report that covered about 3% of the repo yet read like an
+  audit. `audit-run` now has three routes in order: the scratchpad copy; with no scratchpad, the
+  engine straight from the plugin (the runner adds the plugin cache to the session with
+  `permissions.additionalDirectories`); and when Workflow refuses both, stop and ask if someone can
+  answer, or pass the engine inline if nobody can. Inline stays banned in an interactive session.
+- **Standing in for the engine is banned.** If no route works, the run stops with the exact error
+  instead of writing a hand-made report.
+
 ## 1.6.0 - 2026-11-28
 
 Ideas adapted from Claude-BugHunter (MIT / CC BY 4.0); attribution is in `NOTICE.md`.
