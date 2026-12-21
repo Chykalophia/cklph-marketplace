@@ -8,6 +8,12 @@
 // the model's fallback was to inline the 100 KB engine through `script`. Teeth: the checker on
 // in-memory variants (the old direct scriptPath, the copy step removed, the inline ban removed) must
 // report each problem by name. Exits non-zero on any failure.
+//
+// 1.6.1: a Kandev session has no scratchpad. The model copied the engine to /tmp, Workflow refused it,
+// the skill said to stop and ask, nobody could answer, so it hand-ran six reviewers and wrote a report
+// covering ~3% of the repo that read like an audit. Now: no scratchpad means the engine runs straight
+// from the plugin (the runner adds the plugin cache to the session), inline stays banned when someone
+// can answer and becomes the last resort when nobody can, and standing in for the engine is banned.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,7 +33,10 @@ function checkSkill(src) {
   else if (!/scratchpad/.test(scriptPathLines[0])) problems.push('scriptPath is not the scratchpad copy');
   const cp = /cp\s+"\$\{CLAUDE_PLUGIN_ROOT\}\/workflows\/audit\.workflow\.js"\s+"<scratchpad>\/cklph-audit\.workflow\.js"/;
   if (!cp.test(src)) problems.push('no cp of the engine into the scratchpad');
-  if (!/never pass the engine inline/i.test(src)) problems.push('does not forbid inlining the engine');
+  if (!/never pass the engine inline in an interactive session/i.test(src)) problems.push('does not forbid inlining the engine');
+  if (!/With nobody to answer[^\n]*`script` input/.test(src)) problems.push('no inline route for a session nobody can answer');
+  if (!/\*\*No scratchpad\*\*[^\n]*straight from the plugin/.test(src)) problems.push('no route for a session without a scratchpad');
+  if (!/Never stand in for the engine/.test(src)) problems.push('does not forbid standing in for the engine');
   if (!/\/add-dir/.test(src)) problems.push('no /add-dir fallback for a session without a scratchpad');
   // 1.3.1 review: a clean record must never replace a same-day findings report
   if (!/AUDIT-<YYYY-MM-DD>-clean\.md/.test(src)) problems.push('clean record is not written to its own -clean.md name');
@@ -49,11 +58,20 @@ console.log('teeth');
   const direct = skill.replace(/^(\s*-\s*`scriptPath`:).*$/m, '$1 `${CLAUDE_PLUGIN_ROOT}/workflows/audit.workflow.js`');
   ok(direct !== skill && checkSkill(direct).includes('scriptPath points into the plugin cache'), 'the 1.3.0 direct scriptPath → reported');
 
-  const noCopy = skill.replace(/^cp .*$/m, '');
+  const noCopy = skill.replace(/^\s*cp .*$/m, '');
   ok(noCopy !== skill && checkSkill(noCopy).includes('no cp of the engine into the scratchpad'), 'copy step removed → reported');
 
-  const inlineOk = skill.replace(/never pass the engine inline/gi, 'you may pass the engine inline');
+  const inlineOk = skill.replace(/never pass the engine inline in an interactive session/gi, 'you may pass the engine inline in an interactive session');
   ok(inlineOk !== skill && checkSkill(inlineOk).includes('does not forbid inlining the engine'), 'inline ban removed → reported');
+
+  const noUnattended = skill.replace(/With nobody to answer/g, 'With nobody around');
+  ok(noUnattended !== skill && checkSkill(noUnattended).includes('no inline route for a session nobody can answer'), 'unattended inline route removed → reported');
+
+  const noDirect = skill.replace(/straight from the plugin/g, 'after asking the user');
+  ok(noDirect !== skill && checkSkill(noDirect).includes('no route for a session without a scratchpad'), 'no-scratchpad route removed → reported');
+
+  const standIn = skill.replace(/Never stand in for the engine/g, 'If needed, stand in for the engine');
+  ok(standIn !== skill && checkSkill(standIn).includes('does not forbid standing in for the engine'), 'stand-in ban removed → reported');
 
   const samePath = skill.replace(/AUDIT-<YYYY-MM-DD>-clean\.md/g, 'AUDIT-<YYYY-MM-DD>.md');
   ok(samePath !== skill && checkSkill(samePath).includes('clean record is not written to its own -clean.md name'), 'clean record at the findings-report path → reported');

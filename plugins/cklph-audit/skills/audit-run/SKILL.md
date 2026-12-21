@@ -45,17 +45,24 @@ If `.audit-ledger.json` exists, run `node ${CLAUDE_PLUGIN_ROOT}/tools/ledger.mjs
 
 ### 3. Invoke the Workflow tool
 
-**First copy the engine somewhere Workflow can load it.** Workflow only accepts a `scriptPath` inside the working directory or a directory added to the session, and the plugin cache (`~/.claude/plugins/cache/...`) is neither, so passing `${CLAUDE_PLUGIN_ROOT}/workflows/audit.workflow.js` directly fails with "scriptPath must be a script path this tool returned, or a file you can already read". Copy it into the session scratchpad directory (Claude Code names it in the environment section):
+**Load the engine from somewhere Workflow accepts.** Workflow only accepts a `scriptPath` inside the working directory or a directory added to the session. The plugin cache (`~/.claude/plugins/cache/...`) is usually neither, so passing `${CLAUDE_PLUGIN_ROOT}/workflows/audit.workflow.js` directly fails with "scriptPath must be a script path this tool returned, or a file you can already read". Use the first route that applies:
 
-```bash
-cp "${CLAUDE_PLUGIN_ROOT}/workflows/audit.workflow.js" "<scratchpad>/cklph-audit.workflow.js"
-```
+1. **The session names a scratchpad** (Claude Code does, in the environment section): copy the engine there and run the copy.
 
-Never copy it into the target repo (this run is read-only there), and **never pass the engine inline** through Workflow's `script` input: it is over 100 KB, so inlining costs tens of thousands of output tokens on every run. The engine's prompts reference `${CLAUDE_PLUGIN_ROOT}` for its tools and agents, so running the copy behaves exactly like running the original. If the session has no scratchpad, or Workflow rejects the copy too, stop and tell the user to add the plugin cache to the session (`/add-dir ~/.claude/plugins/cache`, or `permissions.additionalDirectories` in settings to make it permanent), then re-run.
+   ```bash
+   cp "${CLAUDE_PLUGIN_ROOT}/workflows/audit.workflow.js" "<scratchpad>/cklph-audit.workflow.js"
+   ```
+
+2. **No scratchpad**, as in a task runner such as Kandev: run the engine straight from the plugin. This works when the runner adds the plugin cache to the session (`permissions.additionalDirectories` in its settings). Do not copy it to `/tmp` or any other folder outside the session's directories: Workflow refuses those too.
+3. **Workflow refuses both.** With someone to answer, stop and tell the user to add the plugin cache to the session (`/add-dir ~/.claude/plugins/cache`, or `permissions.additionalDirectories` in settings to make it permanent), then re-run. Never pass the engine inline in an interactive session: it is over 100 KB, so inlining costs tens of thousands of output tokens on every run, and the fix above is free. With nobody to answer (a task runner, CI, `claude -p`), read the engine in full, pass its text through Workflow's `script` input, and say in the summary that it ran inline: the tokens are a small part of an audit, and stopping would end the run with nothing.
+
+Never copy the engine into the target repo (this run is read-only there). The engine's prompts reference `${CLAUDE_PLUGIN_ROOT}` for its tools and agents, so a copy or the inline text behaves exactly like the original.
+
+**Never stand in for the engine.** If Workflow cannot run it by any of these routes, stop and report the exact error. Do not launch `audit-reviewer` or other agents yourself and write a report from what they return: that skips recon, Map, the verifier panel, Variant and the self-review, so it is not this audit, yet its report would read like one.
 
 Then call the **Workflow tool** with:
 
-- `scriptPath`: the copy, `<scratchpad>/cklph-audit.workflow.js`
+- `scriptPath`: the scratchpad copy, `<scratchpad>/cklph-audit.workflow.js` (on route 2, the plugin's own engine file; on route 3 unattended, `script` instead)
 - `args`: `{ lenses, path, mode, deepUnits, config, baseline }`, plus `coveredClean` only under `--skip-covered`
 
 The engine runs the eleven phases listed in the header of `workflows/audit.workflow.js` — Discover → Recon → Map → Review → Verify → DAST → Reconcile → Variant → Patch → Synthesize → SelfReview (DAST and Patch are opt-in, and Patch turns on with DAST; Map, Variant and SelfReview skip in quick mode; when the `compliance` lens is selected, one compliance mapping job runs after Variant and before Patch) — extracting the rulebook from `rulesFrom` and running one `audit-recon` per lens (recon runs unless `recon.enabled: false`; quick mode skips it unless `recon.quick: true`); dispatching one `audit-modeler` for the **Map** phase (trust boundaries, data-flows, per-unit invariants, crown jewels — skips in quick or when `map.enabled: false`, degrading to an empty model that the appendix flags); fanning out one `audit-reviewer` per `(unit × lens)` with risk-routed verifier depth (`riskRouting` — high-risk units get more voters, low-risk fewer, floored at 1); pipelining each finding into N default-to-refuted `audit-verifier` voters where **evidence, not vote tally, arbits** (low/medium promote on majority; critical/high require a reachability trace); reconciling (dedup + baseline suppression + rule closure + coverage totals + near-misses + positive controls) in plain code; hunting SIBLINGS of each confirmed critical/high in the **Variant** phase (re-verified through the same gate — skips in quick or when `variant.enabled: false`); having `audit-synthesizer` produce the report; and running ONE adversarial self-review pass over it, whose result the engine appends to the report as a `## Self-review` section (gaps are not re-scanned). Let the workflow own all orchestration and concurrency; do not re-implement any of it.
