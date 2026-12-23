@@ -22,7 +22,8 @@ Turn it on when the user says "grill me", "interview me" or "one question at a t
 
 - **One question per turn.** Ask it with `AskUserQuestion`: one question, 2 to 4 options, your pick
   first and labelled `(Recommended)`, each option's description naming its trade-off. Where the tool
-  is missing, write the question in plain text with your recommended answer and wait.
+  is missing, write the same thing in plain text (the question, then the same options in the same
+  order with their trade-offs, recommended first) and wait.
 - **Biggest fork first.** Ask what would kill the idea or split it into different builds before
   details. Ask nothing whose answer would not change the direction.
 - **Look before you ask.** If the repo, the docs or a quick check answers it, find the answer and

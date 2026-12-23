@@ -9,7 +9,8 @@ plugins, the marketplace manifest) live in the root CHANGELOG.
 
 ### Added
 - `refine` has a grill mode. Say "grill me" or pass `--grill` and it interviews one question per
-  turn through `AskUserQuestion`, recommended answer first, biggest fork first. It looks up facts
+  turn through `AskUserQuestion` (or the same options in plain text where it is missing),
+  recommended answer first, biggest fork first. It looks up facts
   in the repo instead of asking them, keeps a decision log, and stops when no open question would
   change the direction. Questions left unasked go into the assumptions stop-gate. `flow` in
   full-agentic mode never turns it on. The skill and command descriptions name the trigger, and
