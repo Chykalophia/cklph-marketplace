@@ -4,6 +4,21 @@ Marketplace-level changes only: plugins added or removed, catalog and repo layou
 its own version history in `plugins/<name>/CHANGELOG.md` (cklph-os included).
 Format: [Keep a Changelog](https://keepachangelog.com).
 
+## 2026-12-23
+
+### Added
+- `SECURITY.md`, `CONTRIBUTING.md`, a pull request template and `CODEOWNERS`.
+- `scripts/check_catalog.py`, run in CI: fails on invalid frontmatter, a version with no CHANGELOG entry,
+  a catalog description that drifted, or an unlisted plugin.
+- Dependabot for GitHub Actions and npm.
+
+### Changed
+- CI runs with a read-only token, actions pinned to commit SHAs, a time limit on every job, and cancels
+  superseded pull request runs.
+
+### Security
+- Lockfiles updated to clear known vulnerabilities in `vuln-intel-ext` and the rollback proof harness.
+
 ## 2026-11-26
 
 ### Added

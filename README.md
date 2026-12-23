@@ -59,7 +59,7 @@
 
 | Plugin | What it does | Pairs with |
 | --- | --- | --- |
-| **`cklph-diagram`** | Accessible, brand-correct diagrams in 41 types as HTML with inline SVG, exported to SVG, PNG, GIF and MP4. Refuses to render a client whose brand is not onboarded. Client brands stay in `~/.config/cklph-diagram/brands/`. | — |
+| **`cklph-diagram`** | Accessible, brand-correct diagrams in 46 types as HTML with inline SVG, exported to SVG, PNG, GIF and MP4. Refuses to render a client whose brand is not onboarded. Client brands stay in `~/.config/cklph-diagram/brands/`. | — |
 
 Each plugin's `README.md` has the details; `.claude-plugin/marketplace.json` is the catalog.
 
@@ -113,6 +113,8 @@ Eight composable phases — run one standalone, or chain them with the orchestra
 > **`/cklph-os:flow <goal>`** runs the whole loop and asks your mode first:
 > **full-agentic** · **partial** · **interactive**.
 
+**`/cklph-os:goal <chore>`** runs a small, checkable chore in a loop until it is done, outside the eight phases.
+
 `survey` (gap-fill across users / devices / edges / cross-cutting concerns) is not a `flow` phase:
 invoke the `cklph-os:survey` skill yourself between `refine` and `spec` when the scope has gaps.
 
@@ -159,6 +161,7 @@ cklph-marketplace/
 │   ├── cklph-nextjs/                 # Next.js + Supabase house style (17 skills)
 │   └── …                             # one directory per plugin in marketplace.json
 ├── scripts/scan_identifiers.py       # client-name guard (the pre-commit hook runs it)
+├── scripts/check_catalog.py          # manifests, versions and frontmatter (CI runs it)
 ├── .githooks/pre-commit              # opt-in: git config core.hooksPath .githooks
 ├── templates/                        # AGENTS.md · CLAUDE.md · STATE.md starters
 ├── test/                             # bats tests for the hooks
@@ -204,18 +207,29 @@ The private marketplace's `scripts/check.sh` also scans this checkout when it si
 ## 🧪 Testing
 
 ```bash
+python3 scripts/check_catalog.py                        # manifests, versions, frontmatter (needs PyYAML)
+python3 test/check_catalog_test.py
 bats test/                                              # cklph-os hooks, incl. the destructive-command gate
 bash plugins/cklph-wp/tests/cwp.test.sh                 # cwp, against a fake ssh
 bash plugins/cklph-elementor/tests/el-tools.test.sh
 bash plugins/cklph-youtube/tests/get_transcript.test.sh # offline, no network
 (cd plugins/cro-research-reporting && python3 -m unittest discover -s tests)
 node --test plugins/cklph-audit/tests/*.test.mjs        # scanner wrappers against fake scanners
+node --test plugins/cklph-figma/tests/*.test.mjs
+node --test plugins/cklph-visual-qa/tests/*.test.mjs
 (cd plugins/vuln-intel-ext && npm ci && npm test)
 (cd plugins/cklph-regression-watch && npm ci && npm test && npm run self-test)   # needs Chromium
 bash plugins/cklph-diagram/scripts/verify.sh                               # needs Chrome and ffmpeg
 ```
 
-CI runs all of these on every push (see the badge up top).
+CI runs all of these on every push (see the badge up top), plus the two Next.js proof suites in `docs/proof/`.
+
+---
+
+## 🤝 Contributing and security
+
+[CONTRIBUTING.md](./CONTRIBUTING.md) says how a change reaches `main`. Report a vulnerability as
+[SECURITY.md](./SECURITY.md) describes, never in a public issue.
 
 ---
 
