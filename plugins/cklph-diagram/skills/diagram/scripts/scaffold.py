@@ -79,8 +79,7 @@ def esc(s: object) -> str:
 
 def file_for(src_path: Path, mode: str, primary: str) -> Path:
     """<slug>.html for the first mode, <slug>-<mode>.html for the others."""
-    stem = src_path.with_suffix("")
-    return stem.with_suffix(".html") if mode == primary else stem.with_name(f"{stem.name}-{mode}.html")
+    return src_path.with_name(f"{src_path.stem}.html" if mode == primary else f"{src_path.stem}-{mode}.html")
 
 
 def defs(slug: str) -> str:

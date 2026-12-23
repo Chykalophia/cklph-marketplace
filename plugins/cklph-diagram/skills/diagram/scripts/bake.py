@@ -30,6 +30,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import browser_check  # noqa: E402
+import self_check  # noqa: E402
 
 STYLES = ("clean", "wobbly", "sketch", "crayon", "calligraphy", "double", "gradient", "glow", "hairline",
           "extrude", "clay", "tilt", "heirloom", "schematic", "glass", "boardroom", "ledger", "enterprise",
@@ -84,6 +85,10 @@ def run_engine(src: Path, text: str, line: str, fills: str, seed: int) -> dict:
     chrome = browser_check.find_chrome()
     if not chrome:
         raise SystemExit("bake needs Chrome (set $CHROME)")
+    # The page is about to run in Chrome, so nothing in it may execute.
+    errors = self_check.safety_errors(text)
+    if errors:
+        raise SystemExit(f"{src.name} fails the safety check: {'; '.join(errors[:3])}")
     cfg = json.dumps({"line": line, "fills": fills, "seed": seed})
     engine = (HERE / "bake_engine.js").read_text(encoding="utf-8")
     probe = f"<script>window.__CKLPH_BAKE__={cfg};</script><script>{engine}</script>"

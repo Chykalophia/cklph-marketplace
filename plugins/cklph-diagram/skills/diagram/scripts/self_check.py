@@ -7,7 +7,8 @@ Ships inside the skill so an installed agent can verify its own output:
 
 Checks the accessible-SVG contract, the single-file safety rules (no remote
 assets beyond the approved Google Fonts stylesheet, no executable attributes,
-no scripts other than the one canonical motion controller), and — when motion
+no elements outside a fixed list, no markup that a browser parses differently
+from this checker, no scripts other than the one canonical motion controller), and — when motion
 markup is present — the structural motion contract. This is a distilled
 subset of the repository gates (`lint-a11y.py`, `verify-motion.py`), which
 remain the authority for contributions to the repository itself.
@@ -65,7 +66,114 @@ REFERENCE_ATTRS = {
     "srcset",
     "action",
     "formaction",
+    "ping",
+    "background",
+    "imagesrcset",
 }
+# A data: image is inert in <img> and <image>. Anywhere else it is a document.
+DATA_IMAGE_TAGS = {"img", "image", "feimage", "source", "link"}
+
+# What a diagram page may contain. An element that is not listed is refused, so
+# a new way to run or embed content is refused before anyone has to name it.
+ALLOWED_TAGS = {
+    # page
+    "html", "head", "meta", "title", "link", "style", "body", "main", "header", "footer",
+    "section", "article", "aside", "nav", "div", "span", "p", "h1", "h2", "h3", "h4", "h5",
+    "h6", "ul", "ol", "li", "dl", "dt", "dd", "strong", "em", "b", "i", "u", "s", "small",
+    "sub", "sup", "code", "pre", "kbd", "samp", "var", "abbr", "cite", "q", "blockquote",
+    "time", "mark", "br", "wbr", "hr", "a", "img", "picture", "source", "figure",
+    "figcaption", "table", "caption", "colgroup", "col", "thead", "tbody", "tfoot", "tr",
+    "th", "td", "details", "summary", "noscript", "button", "label", "output", "script",
+    # drawing
+    "svg", "g", "defs", "symbol", "use", "desc", "metadata", "rect", "circle", "ellipse",
+    "line", "polyline", "polygon", "path", "text", "tspan", "textpath", "image", "marker",
+    "pattern", "mask", "clippath", "foreignobject", "lineargradient", "radialgradient", "stop", "filter",
+    "switch", "view", "animate", "animatetransform", "animatemotion", "set", "mpath",
+    "feblend", "fecolormatrix", "fecomponenttransfer", "fecomposite", "feconvolvematrix",
+    "fediffuselighting", "fedisplacementmap", "fedistantlight", "fedropshadow", "feflood",
+    "fefunca", "fefuncb", "fefuncg", "fefuncr", "fegaussianblur", "feimage", "femerge",
+    "femergenode", "femorphology", "feoffset", "fepointlight", "fespecularlighting",
+    "fespotlight", "fetile", "feturbulence",
+}
+SMIL_TAGS = {"animate", "animatetransform", "animatemotion", "set"}
+
+# Python and browsers disagree on where some tags, comments and raw text end.
+# markup_errors() accepts only markup that both read the same way.
+STRICT_START_RE = re.compile(
+    r"<([A-Za-z][A-Za-z0-9:_-]*)"
+    r"(?:\s+[A-Za-z_:@][\w:.-]*(?:\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s\"'=<>`]+))?)*"
+    r"\s*/?>",
+    re.ASCII,
+)
+STRICT_END_RE = re.compile(r"</[A-Za-z][A-Za-z0-9:_-]*\s*>", re.ASCII)
+DOCTYPE_RE = re.compile(r"<!doctype\s+html\s*>", re.IGNORECASE)
+TAG_LIKE_RE = re.compile(r"<[A-Za-z/!?]")
+NOSCRIPT_BODY_RE = re.compile(r"(?:[^<]|</?(?:p|br|strong|em)>)*", re.IGNORECASE)
+
+
+def markup_errors(source: str) -> list[str]:
+    """Markup a browser could read differently from Python's HTMLParser.
+
+    A browser parses the children of a <style> inside <svg> as real elements;
+    HTMLParser reports them as text. Rather than model every such difference,
+    this refuses the constructs that cause them: tags inside a <style> that comes
+    after the first <svg>, inside <title>, <noscript> or the embedded source, ambiguous comments, CDATA sections,
+    processing instructions and malformed tags.
+    """
+
+    def at(pos: int) -> str:
+        return f"line {source.count(chr(10), 0, pos) + 1}: {source[pos:pos + 40]!r}"
+
+    errors: list[str] = []
+    pos = 0
+    # Set at the first <svg> and never cleared. Stray end tags make it unsafe to
+    # say that a browser has left the drawing.
+    seen_svg = False
+    while True:
+        pos = source.find("<", pos)
+        if pos == -1:
+            return errors
+        if not TAG_LIKE_RE.match(source, pos):
+            pos += 1
+            continue
+        if source.startswith("<!--", pos):
+            end = source.find("-->", pos + 4)
+            body = source[pos + 4 : end]
+            if end == -1 or body.startswith((">", "->")) or "--!>" in body:
+                errors.append(f"comment that browsers end elsewhere, {at(pos)}")
+                return errors
+            pos = end + 3
+            continue
+        match = (
+            DOCTYPE_RE.match(source, pos)
+            or STRICT_END_RE.match(source, pos)
+            or STRICT_START_RE.match(source, pos)
+        )
+        if match is None:
+            errors.append(f"malformed or unsupported markup, {at(pos)}")
+            return errors
+        pos = match.end()
+        tag = (match.group(1) if match.re is STRICT_START_RE else "").casefold()
+        seen_svg = seen_svg or tag == "svg"
+        if tag not in {"style", "title", "noscript", "script"}:
+            continue
+        close = re.compile(rf"</{tag}(?=[\s/>])", re.IGNORECASE).search(source, pos)
+        if close is None:
+            errors.append(f"<{tag}> is never closed")
+            return errors
+        body = source[pos : close.start()]
+        if tag == "noscript":
+            bad = NOSCRIPT_BODY_RE.fullmatch(body) is None
+        elif tag == "script" and "data-diagram-controls" in match.group(0):
+            bad = "<!--" in body
+        elif tag == "style" and not seen_svg:
+            bad = False
+        else:
+            bad = TAG_LIKE_RE.search(body) is not None
+        if bad:
+            errors.append(f"markup inside <{tag}>, {at(pos)}")
+            return errors
+        pos = close.start()
 
 
 class DiagramParser(HTMLParser):
@@ -98,8 +206,14 @@ class DiagramParser(HTMLParser):
         data: dict[str, str] = {}
         for key, value in normalized_attrs:
             data.setdefault(key, value)
-        if tag in {"base", "embed", "object", "iframe"}:
+        if tag not in ALLOWED_TAGS:
             self.unsafe.append(f"<{tag}> is not allowed in a diagram file")
+        if tag == "meta" and "http-equiv" in data:
+            self.unsafe.append("<meta http-equiv> is not allowed in a diagram file")
+        if tag in SMIL_TAGS:
+            target = data.get("attributename", "").strip().casefold()
+            if target in REFERENCE_ATTRS or target.startswith("on"):
+                self.unsafe.append(f"<{tag}> may not animate {target}")
         for key, value in normalized_attrs:
             if key.startswith("on"):
                 self.unsafe.append(f"executable attribute {key} on <{tag}>")
@@ -229,7 +343,9 @@ def reference_error(tag: str, rel: str, value: str) -> str | None:
         ":" in stripped.split("/", 1)[0] and not lowered.startswith("data:")
     )
     if not remote:
-        if lowered.startswith("data:") and not lowered.startswith("data:image/"):
+        if lowered.startswith("data:") and not (
+            lowered.startswith("data:image/") and tag in DATA_IMAGE_TAGS
+        ):
             return f"non-image data URL on <{tag}>: {stripped[:80]}"
         return None
     rels = rel.casefold().split()
@@ -469,18 +585,29 @@ def check_motion(parser: DiagramParser, source: str, errors: list[str]) -> None:
             errors.append("motion file needs a <noscript> explanation of the complete static frame")
 
 
-def verify(path: Path) -> list[str]:
-    source = path.read_text(encoding="utf-8")
-    parser = parsed_document(source)
-    errors: list[str] = []
+def safety_errors(source: str, parser: DiagramParser | None = None) -> list[str]:
+    """The single-file safety rules alone: nothing executes, nothing loads.
+
+    The exporters run this before they open a page in Chrome or write a file
+    from it.
+    """
+    parser = parser or parsed_document(source)
+    errors = markup_errors(source)
     errors.extend(parser.unsafe)
     check_css_references(parser, errors)
     for tag, rel, value in parser.references:
         finding = reference_error(tag, rel, value)
         if finding:
             errors.append(finding)
-    check_svgs(parser, errors)
     check_scripts(parser, errors)
+    return errors
+
+
+def verify(path: Path) -> list[str]:
+    source = path.read_text(encoding="utf-8")
+    parser = parsed_document(source)
+    errors = safety_errors(source, parser)
+    check_svgs(parser, errors)
     check_motion(parser, source, errors)
     return errors
 
