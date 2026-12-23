@@ -168,6 +168,8 @@ run_cwp unset wp option get siteurl >/dev/null 2>&1
 want "the same host in both places is fine" "$?" 0
 run_cwp 0 wp option get siteurl >/dev/null 2>&1
 want "an exported MUX=0 beats the file" "$(cm_mode)" "ControlMaster=no"
+run_cwp "" wp option get siteurl >/dev/null 2>&1
+want "an exported empty MUX beats the file" "$(cm_mode)" "ControlMaster=no"
 printf 'CKLPH_WP_MUX=1\nCKLPH_WP_PERSIST=999999999\nCKLPH_WP_MAXLIFE=999999999\n' > "$CFG"
 EXTRA_ENV="CKLPH_WP_PERSIST= CKLPH_WP_MAXLIFE=" run_cwp unset up >/dev/null 2>"$TMP/err"
 want "the file cannot raise the default limits" "$(grep -c 'idle-close 90s, hard cap 600s' "$TMP/err")" 1

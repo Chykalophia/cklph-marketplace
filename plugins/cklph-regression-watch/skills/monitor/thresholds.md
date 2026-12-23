@@ -3,11 +3,11 @@
 The point of these settings is to make Regression Watch trustworthy. Too loose and it misses breakage; too tight and it cries wolf. Tune per site.
 
 ## Retries (anti-flake)
-- `retries` (default 3, a whole number of at least 1): every non-pass check is re-tested this many times. A finding is **confirmed** only if it fails in all runs. Mixed results → **quarantined** (logged, never alerted).
-- Raise to 5 for noisy/slow sites. Never set to 1 — that defeats the whole anti-flake design.
+- `retries` (default 3, a whole number of at least 2): every URL with a good baseline is loaded this many times, also when nothing changed. A finding is **confirmed** only if it fails in all runs. Mixed results → **quarantined** (logged, never alerted).
+- Raise to 5 for noisy/slow sites. 1 is an error: one load cannot tell a flake from a regression.
 
 ## Visual tolerance
-- `visual.tolerancePct` (default 1.0): % of changed pixels (after masking) above which VR1 is a regression. When the page size changed, the % is of the area both screenshots share, and the size change itself is a separate `VR1-size` FYI finding.
+- `visual.tolerancePct` (default 1.0, below 100; to switch the check off, set `visual.enabled` to `false`): % of changed pixels (after masking) above which VR1 is a regression. When the page size changed, the % is of the area both screenshots share, and the size change itself is a separate `VR1-size` FYI finding.
 - Typical: 0.5–1.0 for stable marketing pages, 2–3 for content-heavy or animated pages.
 - A confirmed real change (e.g., hero swap) lands well above this (the fixture demo shows ~29%).
 

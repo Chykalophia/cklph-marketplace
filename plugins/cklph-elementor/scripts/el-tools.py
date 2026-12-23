@@ -35,6 +35,9 @@ def _walk(nodes):
         yield n
         yield from _walk(n.get("elements", []))
 
+# Element types that render any widget placed inside them. The e- types are Elementor 4's.
+CONTAINERS = ("container", "column", "e-flexbox", "e-div-block", "e-grid")
+
 def validate(p):
     try:
         d = _load(p)
@@ -43,7 +46,7 @@ def validate(p):
     bad = 0
     for n in _walk(d):
         et = n.get("elType")
-        if et not in ("container", "section", "column", "widget"):
+        if et not in (*CONTAINERS, "section", "widget"):
             print(f"  ? unexpected elType={et!r} id={n.get('id')}"); bad += 1
         if et == "widget" and not n.get("widgetType"):
             print(f"  ? widget without widgetType id={n.get('id')}"); bad += 1
@@ -79,9 +82,6 @@ def widgets(p):
     for wt, n in c.most_common():
         print(f"  {n:3}  {wt}")
     return 0
-
-# Element types that render any widget placed inside them. The e- types are Elementor 4's.
-CONTAINERS = ("container", "column", "e-flexbox", "e-div-block", "e-grid")
 
 def add_style(inp, outp, target_id, css):
     """Inject a hidden html widget carrying a <style>. The html-widget <style> is the RELIABLE

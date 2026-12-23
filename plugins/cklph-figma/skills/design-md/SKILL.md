@@ -38,7 +38,7 @@ gets its own file too. Put sections you skip under `omitted:` with a reason.
 
 ```bash
 f="$PWD/DESIGN.md"
-(cd "$(mktemp -d)" && echo '{}' > package.json && npm_config_ignore_scripts=true npx --yes @google/design.md@0.4.0 lint "$f")
+(d="$(mktemp -d)" && trap 'rm -rf "$d"' EXIT && cd "$d" && echo '{}' > package.json && npm_config_ignore_scripts=true npx --yes @google/design.md@0.4.0 lint "$f")
 ```
 
 Run it from its own directory, as shown. `npx` prefers a copy in the project's `node_modules` that
@@ -109,7 +109,7 @@ a percentage radius. A color it can't read is listed as unreadable, never droppe
 `spacing` tokens; otherwise the report says "Not checked", which is not a pass. Values under 0.5%
 of their kind are counted as rare and left out; `--min-share` changes the cut.
 
-Exit 0 means nothing off-token at that width, 2 findings, 1 bad input. Run it at 390 too. Each
+Exit 0 means nothing off-token at that width, 2 findings, 1 bad input or no readable color token. Run it at 390 too. Each
 finding is a question for the client before it's a fix: either the token list is missing a real
 value, or the page drifted.
 
@@ -127,7 +127,7 @@ Re-run steps 4 to 6, the census included, whenever the source tokens change. To 
 
 ```bash
 old="$PWD/DESIGN.old.md"; new="$PWD/DESIGN.md"
-(cd "$(mktemp -d)" && echo '{}' > package.json && npm_config_ignore_scripts=true npx --yes @google/design.md@0.4.0 diff "$old" "$new")
+(d="$(mktemp -d)" && trap 'rm -rf "$d"' EXIT && cd "$d" && echo '{}' > package.json && npm_config_ignore_scripts=true npx --yes @google/design.md@0.4.0 diff "$old" "$new")
 ```
 
 A pre-commit hook in the client repo can run the lint and the contrast check together.

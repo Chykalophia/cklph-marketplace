@@ -14,7 +14,8 @@ Format: [Keep a Changelog](https://keepachangelog.com); versioning follows [SemV
   arguments instead of spliced into a command string.
 - **The project file cannot redirect or loosen your connection.** A `CKLPH_WP_HOST` in `./.cklph-wp` that
   differs from the exported one exits 2. `CKLPH_WP_PERSIST` and `CKLPH_WP_MAXLIFE` from the file can only
-  lower the limits (90s and 600s, or what you exported). An exported `CKLPH_WP_MUX` wins over the file.
+  lower the limits (90s and 600s, or what you exported). An exported `CKLPH_WP_MUX` wins over the file,
+  an empty one included.
 
 ### Added
 - `meta-read --json` and `meta-write --json` read and write array (serialized) meta. An array that holds

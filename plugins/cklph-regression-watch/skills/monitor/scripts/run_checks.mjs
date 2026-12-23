@@ -39,7 +39,7 @@ async function main() {
     await checkMasks(page, masks);
 
     for (const u of config.urls) {
-      const base = baseline.pages[u];
+      const base = Object.hasOwn(baseline.pages, u) ? baseline.pages[u] : null;
       if (!base) {
         changes.push({ id: 'BASELINE', url: u, message: 'Not in the baseline, so nothing was checked. Re-run capture.mjs to include it.' });
         continue;
@@ -79,7 +79,7 @@ async function main() {
   }
   if (checked === 0) throw new Error(`no URL was checked, so nothing is known about the site:\n${changes.map((c) => `  ${c.url}: ${c.message}`).join('\n')}`);
   if (config.visual?.enabled !== false) {
-    for (const sel of masks.filter((s) => !matchedMasks.has(s))) changes.push({ id: 'MASK', url: '(all)', message: `Mask ${sel} matched nothing on any checked URL. Check the selector.` });
+    for (const sel of masks.filter((s) => !matchedMasks.has(s))) changes.push({ id: 'MASK', url: '(all)', message: `Mask ${sel} matched no visible element on any checked URL. Check the selector.` });
   }
 
   confirmed.sort((a, b) => sevRank(a.severity) - sevRank(b.severity));

@@ -87,7 +87,13 @@ for t in container e-flexbox e-div-block e-grid; do
     python3 -I "$EL" add-style "$TMP/box.json" "$TMP/e.json" '@root' '.x{gap:1px}' >/dev/null
     want "style lands in a $t" "$(style_at "$TMP/e.json" '.x{gap:1px}' '.old')" "parent=box1 new=1 old=0"
     rm -f "$TMP/e.json"
+    python3 -I "$EL" validate "$TMP/box.json" >/dev/null
+    want "validate accepts a $t" "$?" 0
 done
+
+printf '[{"id":"box1","elType":"e-typo","settings":[],"elements":[]}]' > "$TMP/box.json"
+python3 -I "$EL" validate "$TMP/box.json" >/dev/null
+want "validate still reports an unknown type" "$?" 1
 
 # 4. PHP writes empty settings as [], which tree must read.
 want "tree reads settings: []" "$(python3 -I "$EL" tree "$TMP/legacy.json" 2>&1 | grep -c 'heading (id=w1)')" 1

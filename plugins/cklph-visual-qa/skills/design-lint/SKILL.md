@@ -137,7 +137,7 @@ Known false positives:
 On a preview URL, fail the job on exit 2. impeccable's `--github` flag posts annotations, but
 bypasses the exceptions file, so run the filter for the gate and `--github` only for annotations.
 `--sarif` (for GitHub code scanning) bypasses it the same way:
-`(cd "$(mktemp -d)" && echo '{}' > package.json && npm_config_ignore_scripts=true npx --yes impeccable@4.10.0 detect --sarif <url>) > impeccable.sarif || test $? -eq 2`, uploaded with
+`"${CLAUDE_PLUGIN_ROOT}/scripts/impeccable" detect --sarif '<url>' > impeccable.sarif || test $? -eq 2`, uploaded with
 `github/codeql-action/upload-sarif` (`category: impeccable`).
 
 For one element in source you control, an inline `impeccable-disable` comment also works, but has

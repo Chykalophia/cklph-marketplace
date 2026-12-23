@@ -157,6 +157,25 @@ test('CLI exits 2 with findings, 0 when the page uses only tokens, 1 on bad inpu
   assert.equal(run([CENSUS]).status, 1);
 });
 
+test('CLI exits 1, not 0, when no color token can be read, and still compares the rest', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'census-'));
+  const page = path.join(dir, 'page.json');
+  const design = path.join(dir, 'DESIGN.md');
+  const go = (colors, family) => {
+    fs.writeFileSync(page, JSON.stringify({ url: 'x', tally: { text: { 'rgb(0, 0, 0)': 10 }, family: { [family]: 10 } } }));
+    fs.writeFileSync(design, `---\ncolors:\n${colors}typography:\n  body:\n    fontFamily: Inter\n---\n`);
+    return run([page, '--design-md', design]);
+  };
+  const blind = go('  a: "color-mix(in srgb, red, blue)"\n', 'Inter');
+  assert.equal(blind.status, 1, blind.stdout + blind.stderr);
+  assert.match(blind.stdout, /no color token in DESIGN\.md can be read/);
+  assert.doesNotMatch(blind.stdout, /Nothing off-token|has no color tokens/);
+  assert.equal(go('  a: "color-mix(in srgb, red, blue)"\n', 'Comic Neue').status, 2);
+  // One readable token is enough: every painted color is compared, so the missing one can only add findings.
+  assert.equal(go('  a: "color-mix(in srgb, red, blue)"\n  ink: "#000000"\n', 'Inter').status, 0);
+  assert.equal(go('  a: "color-mix(in srgb, red, blue)"\n  ink: "#ffffff"\n', 'Inter').status, 2);
+});
+
 test('CLI reads the census as the browser tool returns it, a JSON string', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'census-'));
   const wrapped = path.join(dir, 'wrapped.json');

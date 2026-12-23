@@ -24,7 +24,7 @@ export DO_NOT_TRACK=1 IMPECCABLE_NO_TELEMETRY=1 npm_config_ignore_scripts=true
 # npm walks up from a directory without a package.json, and any local user can write to /tmp.
 echo '{}' > "$dir/package.json"
 for f in .impeccable/config.json .impeccable/config.local.json; do
-  if [ -f "$f" ] && [ ! -L "$f" ]; then
+  if [ -f "$f" ] && [ ! -L "$f" ] && [ ! -L .impeccable ]; then
     mkdir -p "$dir/.impeccable"
     cp "$f" "$dir/$f"
     echo "impeccable: applying $PWD/$f, which can hide findings" >&2

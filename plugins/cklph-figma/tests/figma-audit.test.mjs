@@ -738,9 +738,16 @@ test('upload saves each URL as it arrives, and a bad --out stops it before a tic
   try {
     const upload_url = 'http://127.0.0.1:' + server.address().port;
     fs.writeFileSync(path.join(dir, 'tickets.json'), JSON.stringify(['a.png', 'b.png'].map((file) => ({ file, upload_url, upload_ticket: 'T' }))));
-    const run = () => new Promise((r) => spawn(process.execPath, [CLI, 'upload', '--tickets', path.join(dir, 'tickets.json'), '--dir', dir, '--out', out], { stdio: 'ignore' }).on('close', r));
+    const run = (to = out) => new Promise((r) => spawn(process.execPath, [CLI, 'upload', '--tickets', path.join(dir, 'tickets.json'), '--dir', dir, '--out', to], { stdio: 'ignore' }).on('close', r));
     fs.writeFileSync(out, '{ not json');
     assert.equal(await run(), 1);
+    assert.equal(hits, 0);
+    const tickets = fs.readFileSync(path.join(dir, 'tickets.json'), 'utf8');
+    fs.linkSync(path.join(dir, 'tickets.json'), path.join(dir, 'alias.json'));
+    for (const same of ['tickets.json', 'alias.json']) {
+      assert.equal(await run(path.join(dir, same)), 1);
+      assert.equal(fs.readFileSync(path.join(dir, 'tickets.json'), 'utf8'), tickets, 'the tickets survive');
+    }
     assert.equal(hits, 0);
     fs.writeFileSync(out, '{"old":{"url":"https://x.test/old"}}');
     assert.equal(await run(), 0);

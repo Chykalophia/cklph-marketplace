@@ -35,7 +35,7 @@ DEFAULT_MAXLIFE=600   # seconds, the hard ceiling on one connection's lifetime
 # For the same reason the file cannot redirect a host exported in the shell, turn on multiplexing
 # that the shell turned off, or raise a time limit.
 _load_config(){
-  local line key val limit n=0 sq="'" shell_host="${CKLPH_WP_HOST:-}" shell_mux="${CKLPH_WP_MUX:-}"
+  local line key val limit n=0 sq="'" shell_host="${CKLPH_WP_HOST:-}" shell_mux="${CKLPH_WP_MUX+set}"
   local assign='^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$'
   local dquoted='^"([^"]*)"[[:space:]]*(#.*)?$'
   local squoted="^${sq}([^${sq}]*)${sq}[[:space:]]*(#.*)?\$"
