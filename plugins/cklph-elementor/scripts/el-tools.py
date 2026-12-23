@@ -17,7 +17,8 @@ Commands:
     tree <file>                           container/widget tree with key settings
     widgets <file>                        count widget types
     add-style <in> <out> <target> <css>   inject/replace a hidden html-widget <style> (the reliable CSS channel)
-                                          <target> = '@root' (first top-level element) or '@id:<elementId>'
+                                          <target> = '@root' (first top-level element) or '@id:<elementId>';
+                                          it must be a container or a column
                                           idempotent: an earlier style widget is replaced wherever it was
                                           (only the html widget with id elcss01; refuses if another element uses that id)
 """
@@ -54,7 +55,8 @@ def tree(p):
     d = _load(p)
     def show(nodes, depth=0):
         for n in nodes:
-            pad = "  " * depth; s = n.get("settings", {})
+            # PHP encodes an empty settings array as [], not {}.
+            pad = "  " * depth; s = n.get("settings"); s = s if isinstance(s, dict) else {}
             if n.get("elType") == "widget":
                 wt = n.get("widgetType"); hint = ""
                 for k in ("title", "editor", "text"):
@@ -82,7 +84,7 @@ def add_style(inp, outp, target_id, css):
     """Inject a hidden html widget carrying a <style>. The html-widget <style> is the RELIABLE
     CSS channel — per-element custom_css works for WIDGETS but NOT containers; an html-widget
     <style> applies regardless. target_id picks the element to append into (use '@root' for the
-    top-level container, or '@id:<elementId>'). Idempotent: every existing copy of the style
+    top-level container; a legacy section needs the id of one of its columns), or '@id:<elementId>'). Idempotent: every existing copy of the style
     widget (id elcss01, elType widget, widgetType html) is removed from the whole tree first, so
     re-runs and target moves never duplicate it. Other elements are never removed; if one already
     uses the id, nothing is written (the style's display:none would hide it)."""
@@ -117,6 +119,10 @@ def add_style(inp, outp, target_id, css):
         target = next((n for n in _walk(d) if n.get("id") == target_id[4:]), None)
         if target is None:
             print(f"target {target_id} not found"); return 1
+    if target.get("elType") not in ("container", "column"):
+        # Elementor builds a section's children as columns and never renders a widget's children
+        print(f"target {target.get('id')} is a {target.get('elType')}, and Elementor would not render a style "
+              f"widget inside it; wrote nothing. Use '@id:<elementId>' of a container or column."); return 1
     target.setdefault("elements", []).append(widget)
     json.dump(d, open(outp, "w"))
     print(f"wrote {outp} (html-widget {wid} with scoped <style>)")
