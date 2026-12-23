@@ -9,6 +9,9 @@
 # Deps: bash + standard POSIX utils only. jq NOT assumed; node used for package.json
 # parsing when present, sed fallback otherwise. Degrades gracefully.
 set -uo pipefail
+# shellcheck source=lib/untrusted-target.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
+guard_target "${1:-.}"
 
 ROOT="${1:-.}"
 [ $# -gt 0 ] && shift
@@ -39,7 +42,7 @@ if [ -f "$PKG" ]; then
   fi
 fi
 
-script_exists() { [ -n "$SCRIPTS" ] && printf '%s\n' "$SCRIPTS" | grep -qFx -- "$1"; }
+script_exists() { [ -n "$SCRIPTS" ] && grep -qFx -- "$1" <<<"$SCRIPTS"; }
 
 dep_exists() { # npm package present in any dependency block?
   [ -f "$PKG" ] || return 1
@@ -85,15 +88,15 @@ for DOC in "$@"; do
       case "$T" in
         *" "*|*"://"*|*'$'*) continue ;; # commands, URLs, templated paths — not checkable
       esac
-      if printf '%s\n' "$T" | grep -qE '^@[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'; then
+      if grep -qE '^@[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' <<<"$T"; then
         emit "$DOC" "$N" "$T" "package" "$(bool dep_exists "$T")"
       elif [ "${T#*/}" != "$T" ]; then # contains /
         emit "$DOC" "$N" "$T" "path" "$(bool path_exists "$T")"
-      elif printf '%s\n' "$T" | grep -qE '^\.[A-Za-z0-9]+$'; then
+      elif grep -qE '^\.[A-Za-z0-9]+$' <<<"$T"; then
         # bare dot token: a real dotfile (.env) is worth recording; a prose extension
         # mention (".ts files") is near-certain noise — emit only when it resolves
         path_exists "$T" && emit "$DOC" "$N" "$T" "path" "true"
-      elif printf '%s\n' "$T" | grep -qE '^[A-Za-z0-9@_-][A-Za-z0-9._-]*\.[A-Za-z][A-Za-z0-9]{0,7}$'; then
+      elif grep -qE '^[A-Za-z0-9@_-][A-Za-z0-9._-]*\.[A-Za-z][A-Za-z0-9]{0,7}$' <<<"$T"; then
         emit "$DOC" "$N" "$T" "path" "$(bool path_exists "$T")"
       fi
     done <<<"$TOKS"

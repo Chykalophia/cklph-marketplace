@@ -12,6 +12,9 @@
 # reviewer. More than FALLBACKS_MAX sites (default 500) is cut and says so on stderr.
 # Comments are stripped before matching. Deps: bash, awk and standard POSIX utils.
 set -uo pipefail
+# shellcheck source=lib/untrusted-target.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
+guard_target "${1:-.}"
 
 ROOT="${1:-.}"
 [ "$ROOT" != "/" ] && ROOT="${ROOT%/}"
@@ -19,7 +22,7 @@ ROOT="${1:-.}"
 HAVE_GLOBS=$#
 MAX="${FALLBACKS_MAX:-500}"
 
-if [ ! -e "$ROOT" ]; then printf '[]\n'; exit 0; fi
+if [ ! -e "$ROOT" ]; then echo "fallbacks.sh: root not found: $ROOT, nothing scanned." >&2; printf '[]\n'; exit 0; fi
 
 list_files() {
   find "$ROOT" \

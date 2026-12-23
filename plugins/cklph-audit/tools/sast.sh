@@ -8,6 +8,8 @@
 #   <language>: optional — ts|js|py|go|java|php|rb|rs (adds that language's Semgrep ruleset)
 # Output schema per line: { tool, rule, severity, file, line, cwe, snippet, rationale }
 set -uo pipefail
+# shellcheck source=lib/untrusted-target.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
 ARG="${1:-.}"
 SEMGREP_LANG="${2:-}"
 # Resolve the target ONCE to an absolute path, so a relative root is not re-resolved after cd.
@@ -15,7 +17,7 @@ if ! TARGET="$(cd -- "$ARG" 2>/dev/null && pwd)"; then
   echo "sast.sh: target not found: $ARG — nothing scanned." >&2
   exit 0
 fi
-cd "$TARGET" || exit 0
+guard_target "$TARGET"
 
 # Private scratch dir (0700), removed on any exit.
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/cklph-sast.XXXXXX")" || { echo "sast.sh: mktemp failed — nothing scanned." >&2; exit 0; }
@@ -25,8 +27,8 @@ HEARTBEAT_PID=""
 trap 'rm -rf "$WORK"; [ -n "$HEARTBEAT_PID" ] && kill "$HEARTBEAT_PID" 2>/dev/null; [ -n "$CURRENT_LOCK" ] && rmdir "$CURRENT_LOCK" 2>/dev/null' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+enter_own_dir "$WORK" || { echo "sast.sh: cannot use $WORK, nothing scanned." >&2; exit 0; }
 
-# ── Semgrep ──────────────────────────────────────────────────────────────────
 if command -v semgrep >/dev/null 2>&1; then
   CONFIGS="--config p/security-audit --config p/owasp-top-ten"
   case "$SEMGREP_LANG" in
@@ -42,6 +44,7 @@ if command -v semgrep >/dev/null 2>&1; then
     *) echo "sast.sh: unknown language '$SEMGREP_LANG' (want ts|js|py|go|java|php|rb|rs) — using the default rulesets only." >&2 ;;
   esac
   REPORT="$WORK/semgrep.json"
+  note_ignore_file sast.sh semgrep .semgrepignore "$TARGET"
   # shellcheck disable=SC2086  # CONFIGS is a list of flags
   semgrep --json --quiet --disable-version-check $CONFIGS "$TARGET" > "$REPORT" 2> "$WORK/semgrep.err"
   RC=$?
@@ -57,12 +60,21 @@ if command -v semgrep >/dev/null 2>&1; then
       const errs = (r.errors || []).filter(e => e.level === "error");
       if (errs.length) process.stderr.write("sast.sh: semgrep reported " + errs.length + " error(s), first: " + String(errs[0].message || errs[0].type || "").slice(0, 300) + " — findings may be incomplete.\n");
       if (!Array.isArray(r.results)) { process.stderr.write("sast.sh: semgrep output has no results array — semgrep findings NOT collected.\n"); process.exit(0); }
+      // Semgrep also matches hardcoded credentials, so the quoted line can hold one. Same patterns as
+      // redact() in workflows/audit.workflow.js.
+      const redact = (t) => t
+        .replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}|\bglpat-[\w-]{16,}|\bnpm_[A-Za-z0-9]{30,}|\b(?:sk|rk|pk)_(?:live|test)_\w{10,}|\bsk-[\w-]{20,}|\bwhsec_[\w+/=]{16,}|\bsb_secret_\w{10,}|\bxox[abeoprs]-[\w-]{10,}|\bAIza[\w-]{30,}|\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*/g, "[REDACTED]")
+        .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[REDACTED PRIVATE KEY]")
+        .replace(/(:\/\/[^\s:/@"\x27]*:)[^\s@/"\x27${}]+@/g, "$1[REDACTED]@")
+        .replace(/(\bBearer\s+)[\w.~+/=-]{16,}/gi, "$1[REDACTED]")
+        .replace(/((?:passw(?:or)?d|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential)[\w-]{0,40}["\x27]?\]?\s*[:=]\s*(["\x27`]))(?!\[REDACTED)[^"\x27`$\s]{6,}(?=\2)/gi, "$1[REDACTED]")
+        .replace(/(\b[A-Z0-9_]{0,60}(?:PASSWORD|SECRET|TOKEN|API_KEY|ACCESS_KEY|PRIVATE_KEY)[A-Z0-9_]{0,60}=)(?!process\.|import\.|os\.|\[REDACTED)[^\s"\x27`${}()<>;,]{8,}/g, "$1[REDACTED]");
       for (const res of r.results) {
         const extra = res.extra || {};
         const m = extra.metadata || {};
         const cwe = Array.isArray(m.cwe) ? m.cwe.join(",") : (m.cwe || "");
         const sev = String(m.impact || extra.severity || "medium").toLowerCase();
-        const snippet = String(extra.lines || "").trim().substring(0, 300);
+        const snippet = redact(String(extra.lines || "").trim()).substring(0, 300);
         process.stdout.write(JSON.stringify({
           tool: "semgrep", rule: res.check_id || "semgrep",
           severity: sev, file: res.path || "", line: res.start ? res.start.line : 0,
@@ -77,7 +89,6 @@ else
   echo "tool not installed: semgrep ('brew install semgrep'). Reviewer should fall back to grepping for injection/authz patterns." >&2
 fi
 
-# ── CodeQL ───────────────────────────────────────────────────────────────────
 # CODEQL_DATABASE: an existing database, analyzed as given (CODEQL_QUERIES: optional pack/suite).
 # Otherwise, when codeql is installed and the target is in a git repo, the repo is extracted once
 # per commit (javascript-typescript / python, the languages that need no build) and analyzed with
@@ -136,7 +147,7 @@ run_codeql_db() { # $1 = database, $2 = SARIF out, rest = query args. 0 = clean,
 
 # The target's path relative to its git root, compared as physical paths (macOS /tmp is a
 # symlink to /private/tmp, and git reports the physical root).
-TARGET_P="$(pwd -P)"
+TARGET_P="$(cd -- "$TARGET" && pwd -P)"
 ROOT="$(git -C "$TARGET" rev-parse --show-toplevel 2>/dev/null)"
 [ -n "$ROOT" ] && ROOT="$(cd "$ROOT" && pwd -P)"
 PREFIX=""
@@ -149,6 +160,7 @@ if ! command -v codeql >/dev/null 2>&1; then
 elif ! command -v node >/dev/null 2>&1; then
   echo "sast.sh: node not found — cannot parse the codeql SARIF; codeql findings NOT collected." >&2
 elif [ -n "${CODEQL_DATABASE:-}" ]; then
+  case "$CODEQL_DATABASE" in /*) ;; *) CODEQL_DATABASE="$TARGET/$CODEQL_DATABASE" ;; esac
   # shellcheck disable=SC2086
   run_codeql_db "$CODEQL_DATABASE" "$WORK/codeql.sarif" ${CODEQL_QUERIES:-}
   [ $? -ne 1 ] && parse_codeql "$WORK/codeql.sarif" "$PREFIX"
@@ -168,7 +180,7 @@ elif [ "${CODEQL_AUTO:-1}" != "0" ]; then
     else
       HEAD_SHA="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo nohead)"
       # Uncommitted edits and new source files change the key; logs and other untracked files don't.
-      DIRTY="$( { git -C "$ROOT" diff HEAD 2>/dev/null; git -C "$ROOT" ls-files --others --exclude-standard 2>/dev/null | grep -E '\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|py)$' | while IFS= read -r f; do cksum "$ROOT/$f" 2>/dev/null; done; } | cksum | cut -d' ' -f1)"
+      DIRTY="$( { git -C "$ROOT" diff --no-ext-diff --no-textconv HEAD 2>/dev/null; git -C "$ROOT" ls-files --others --exclude-standard 2>/dev/null | grep -E '\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|py)$' | while IFS= read -r f; do cksum "$ROOT/$f" 2>/dev/null; done; } | cksum | cut -d' ' -f1)"
       REPO_KEY="$(printf '%s' "$ROOT" | cksum | cut -d' ' -f1)"
       for CQ_LANG in "${LANGS[@]}"; do
         case "$CQ_LANG" in javascript-typescript) PACK=javascript ;; *) PACK="$CQ_LANG" ;; esac

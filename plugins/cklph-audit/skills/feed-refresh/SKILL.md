@@ -22,7 +22,7 @@ The user runs this; nothing runs it automatically. The `feedRefresh` block in `a
 
 ## Tool
 
-Run `${CLAUDE_PLUGIN_ROOT}/tools/feed-status.sh` to check the current state of all tool DBs and versions. It emits JSON lines: `{ tool, dbAge, lastUpdated, upToDate, currentVersion, latestVersion }`.
+Run `"${CLAUDE_PLUGIN_ROOT}/tools/feed-status.sh"` to check the current state of all tool DBs and versions. It emits JSON lines: `{ tool, dbAge, lastUpdated, upToDate, currentVersion, latestVersion }`.
 
 ## MCP FEED STATUS (optional — auto-detect)
 

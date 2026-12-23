@@ -15,9 +15,11 @@ This lens is **gated by the fixture precision/recall test** (`fixtures/architect
 
 ## TOOLS (run all that apply to the unit)
 
-- **DRY / clones:** `${CLAUDE_PLUGIN_ROOT}/tools/dry.sh` (jscpd / PMD-CPD / similarity hash) → candidate clone pairs across the unit's globs. This is your recall for duplication — **never substitute eyeballing**, because that's exactly where pure-LLM DRY fails.
-- **Dead code:** `${CLAUDE_PLUGIN_ROOT}/tools/deadcode.sh` (knip / ts-prune) → unused exports / unreachable code candidates.
-- **Layering / circular deps:** `${CLAUDE_PLUGIN_ROOT}/tools/layering.sh` (dependency-cruiser) → boundary violations + import cycles.
+- **DRY / clones:** `"${CLAUDE_PLUGIN_ROOT}/tools/dry.sh"` (jscpd / PMD-CPD / similarity hash) → candidate clone pairs across the unit's globs. This is your recall for duplication — **never substitute eyeballing**, because that's exactly where pure-LLM DRY fails.
+- **Dead code:** `"${CLAUDE_PLUGIN_ROOT}/tools/deadcode.sh"` (knip / ts-prune) → unused exports / unreachable code candidates.
+- **Layering / circular deps:** `"${CLAUDE_PLUGIN_ROOT}/tools/layering.sh"` (dependency-cruiser) → boundary violations + import cycles.
+
+`dry.sh` runs a `jscpd` from your PATH with its own config. `deadcode.sh` and `layering.sh` need the audited repo's own toolchain, so they run only when the user passed `--trust-repo-tools`; otherwise each prints a `NOT CHECKED` line. Copy it into `coverage.toolFailures`: dead code and layering were not checked, not clean.
 
 The tools give candidates; you decide which are real. A jscpd hit between two test fixtures, or two switch arms that *look* alike but encode different business rules, is **not** a DRY finding — that's the judgment the tool can't make.
 

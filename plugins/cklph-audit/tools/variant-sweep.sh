@@ -6,13 +6,20 @@
 # Usage: variant-sweep.sh <root> <pattern-or-file>
 #   <pattern-or-file>: a path to a file whose contents are the seed, else a literal snippet.
 # Emits ONE JSON array on stdout: [{"file":…,"line":…,"excerpt":…}]
-# No tokens / missing root / no matches → []. Exits 0 ALWAYS. Deps: bash + POSIX utils.
+# At most VARIANT_SWEEP_MAX sites (default 300); a cut is reported on stderr.
+# No tokens / missing root / no matches → [], and stderr says when nothing was scanned. Exits 0 ALWAYS. Deps: bash + POSIX utils.
 set -uo pipefail
+# shellcheck source=lib/untrusted-target.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
+guard_target "${1:-.}"
 
 ROOT="${1:-.}"
 SEED="${2:-}"
 
-if [ ! -e "$ROOT" ] || [ -z "$SEED" ]; then printf '[]\n'; exit 0; fi
+if [ ! -e "$ROOT" ]; then echo "variant-sweep.sh: root not found: $ROOT, nothing scanned." >&2; printf '[]\n'; exit 0; fi
+if [ -z "$SEED" ]; then echo "variant-sweep.sh: no seed pattern given, nothing scanned." >&2; printf '[]\n'; exit 0; fi
+MAX="${VARIANT_SWEEP_MAX:-300}"
+case "$MAX" in ''|*[!0-9]*|0) echo "variant-sweep.sh: VARIANT_SWEEP_MAX='$MAX' is not a positive whole number, using 300." >&2; MAX=300 ;; esac
 
 SEEDFILE=""
 if [ -f "$SEED" ]; then SEEDFILE="$SEED"; SEEDTEXT="$(cat "$SEED" 2>/dev/null || true)"; else SEEDTEXT="$SEED"; fi
@@ -25,7 +32,7 @@ if [ -n "$SEEDFILE" ]; then SEEDBASE="$(basename "$SEEDFILE")"; SEEDCANON="$(can
 # strip comments so a comment banner can't drown the seed's distinctive CODE tokens (fall back
 # to the raw seed if stripping leaves nothing — e.g. a bare literal pattern has no comments).
 SEEDCODE="$(printf '%s\n' "$SEEDTEXT" | sed -e 's://.*::' -e 's:/\*.*\*/::g' -e 's/^[[:space:]]*#.*//')"
-printf '%s' "$SEEDCODE" | grep -qE '[A-Za-z_]' || SEEDCODE="$SEEDTEXT"
+grep -qE '[A-Za-z_]' <<<"$SEEDCODE" || SEEDCODE="$SEEDTEXT"
 
 # distinctive tokens: identifiers >= 4 chars, minus language/generic stopwords, unique, cap 6.
 STOP="const|let|var|function|return|await|async|import|export|from|this|true|false|null|undefined|string|number|boolean|void|type|interface|class|public|private|protected|static|extends|implements|value|data|result|error|props|state|param|params|args|item|items|index|length|object|array|Promise|then|catch|throw|new|for|while|switch|case|default|break|continue|else|typeof|instanceof|require|module|exports"
@@ -35,7 +42,7 @@ TOKENS="$(printf '%s\n' "$SEEDCODE" \
   | awk 'length($0) >= 4 && !seen[$0]++' \
   | head -6)"
 
-if [ -z "$TOKENS" ]; then printf '[]\n'; exit 0; fi
+if [ -z "$TOKENS" ]; then echo "variant-sweep.sh: the seed has no distinctive identifier (4+ characters), nothing scanned." >&2; printf '[]\n'; exit 0; fi
 ALT="$(printf '%s\n' "$TOKENS" | paste -sd'|' -)"
 
 list_files() {
@@ -76,7 +83,11 @@ while IFS= read -r F; do
 done < <(list_files)
 
 if [ -s "$TMP" ]; then
-  printf '[%s]\n' "$(head -n 300 "$TMP" | paste -sd, -)"
+  TOTAL="$(wc -l < "$TMP" | tr -d ' ')"
+  if [ "$TOTAL" -gt "$MAX" ]; then
+    echo "variant-sweep.sh: $TOTAL site(s), truncated to $MAX (raise VARIANT_SWEEP_MAX to see all)" >&2
+  fi
+  printf '[%s]\n' "$(head -n "$MAX" "$TMP" | paste -sd, -)"
 else
   printf '[]\n'
 fi

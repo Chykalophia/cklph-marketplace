@@ -1,6 +1,6 @@
 ---
 name: audit-baseline
-description: Accept currently-open audit findings into .audit-baseline.json with a per-finding reason, so re-runs show only NEW findings and accepted debt never resurfaces.
+description: Use when the user wants to accept or defer open audit findings, or runs /cklph-audit:baseline. Writes them to .audit-baseline.json with a reason each, so later runs show only new findings.
 ---
 
 # audit-baseline

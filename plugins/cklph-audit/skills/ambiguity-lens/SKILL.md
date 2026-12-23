@@ -17,7 +17,7 @@ This lens is **opt-in**: it runs only when `ambiguity` is in the run's `lenses`.
 
 ## TOOL
 
-`${CLAUDE_PLUGIN_ROOT}/tools/ambiguity.sh <mode> <root> [--exclude <glob>]... [glob...]`, one mode per call, from the TOOL ROOT the dispatch prompt names, with its exact globs and excludes.
+`"${CLAUDE_PLUGIN_ROOT}/tools/ambiguity.sh" <mode> <root> [--exclude <glob>]... [glob...]`, one mode per call, from the TOOL ROOT the dispatch prompt names, with its exact globs and excludes.
 
 - **Prose jobs** run `prose` and `contract`. `prose` emits `{ file, line, kind, rule, docClass, heading, signal, terms }` for kinds `scope`, `vague-conditional` and `unit`. `contract` emits a record per documented value outside its field's allowed set, with the field, the allowed values, the schema location and `alsoValidFor`.
 - **Code jobs** (only when `ambiguity.code: true`) run `code`, kinds `unit`, `falsy-default`, `sentinel`.

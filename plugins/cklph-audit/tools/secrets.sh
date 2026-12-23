@@ -7,16 +7,20 @@
 # exit, so found credentials are never left on disk. No secret value is ever printed.
 # Usage: secrets.sh <root>
 set -uo pipefail
+# shellcheck source=lib/untrusted-target.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
 ARG="${1:-.}"
 if ! TARGET="$(cd -- "$ARG" 2>/dev/null && pwd)"; then
   echo "secrets.sh: target not found: $ARG — nothing scanned." >&2
   exit 0
 fi
+guard_target "$TARGET"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/cklph-secrets.XXXXXX")" || { echo "secrets.sh: mktemp failed — nothing scanned." >&2; exit 0; }
 trap 'rm -rf "$WORK"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+enter_own_dir "$WORK" || { echo "secrets.sh: cannot use $WORK, nothing scanned." >&2; exit 0; }
 
 # Runs one gitleaks pass and prints its findings as JSON lines. $1 = report path, $2 = pass name,
 # the rest = gitleaks arguments.
@@ -46,7 +50,15 @@ gitleaks_pass() {
 if command -v gitleaks >/dev/null 2>&1; then
   # Files under TARGET only (--no-git). Without it gitleaks walks the whole repo's history, so every
   # unit would report every other unit's secrets.
-  gitleaks_pass "$WORK/gitleaks.json" files detect --source "$TARGET" --no-git
+  # A .gitleaks.toml in the target can allowlist its own secrets. An explicit config wins over it, and
+  # a config the user chose through the environment stays in charge.
+  OWN_CONFIG=()
+  if [ -z "${GITLEAKS_CONFIG:-}${GITLEAKS_CONFIG_TOML:-}" ] && ! repo_tools_trusted; then
+    printf '[extend]\nuseDefault = true\n' > "$WORK/gitleaks.toml"
+    OWN_CONFIG=(--config "$WORK/gitleaks.toml")
+  fi
+  note_ignore_file secrets.sh gitleaks .gitleaksignore "$TARGET"
+  gitleaks_pass "$WORK/gitleaks.json" files detect --source "$TARGET" --no-git ${OWN_CONFIG[@]+"${OWN_CONFIG[@]}"}
   exit 0
 fi
 

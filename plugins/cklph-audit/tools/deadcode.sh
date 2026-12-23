@@ -5,13 +5,18 @@
 # that has a package.json, and only results for files under <root> are emitted. Emitted paths are
 # relative to the caller's cwd (not the package root), so a nested package's findings point at
 # the right file.
+# Off unless CKLPH_AUDIT_TRUST_REPO_TOOLS=1: it executes the audited repo's own binaries and config.
 # Usage: deadcode.sh <root>
 set -uo pipefail
+# shellcheck source=lib/untrusted-target.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
 ARG="${1:-.}"
 if ! TARGET="$(cd -- "$ARG" 2>/dev/null && pwd)"; then
   echo "deadcode.sh: target not found: $ARG — nothing analysed." >&2
   exit 0
 fi
+
+if ! repo_tools_trusted; then needs_trust deadcode.sh "unused exports (knip loads the repo's own config files)"; exit 0; fi
 
 if ! command -v npx >/dev/null 2>&1; then
   echo "tool not installed: npx (Node.js) — needed for knip/ts-prune." >&2
@@ -27,8 +32,21 @@ fi
 ORIG="$PWD"
 cd "$PKG" || exit 0
 
-KNIP_JSON="$(npx --no-install knip --reporter json 2>/dev/null)"
-if [ -n "$KNIP_JSON" ] && command -v node >/dev/null 2>&1; then
+if ! command -v node >/dev/null 2>&1; then
+  echo "deadcode.sh: node not found, so knip/ts-prune output cannot be read. Dead code NOT CHECKED." >&2
+  exit 0
+fi
+ERR="$(mktemp "${TMPDIR:-/tmp}/cklph-deadcode.XXXXXX")" || { echo "deadcode.sh: mktemp failed, nothing analysed." >&2; exit 0; }
+trap 'rm -f "$ERR"' EXIT
+# npx --no-install fails the same way for a missing tool and a crashed one: tell them apart by text.
+failed_or_missing() { # tool exit-code
+  grep -qiE 'could not determine executable|canceled due to missing packages' "$ERR" && return 0
+  [ "$2" -eq 0 ] || echo "deadcode.sh: $1 failed (exit $2): $(head -c 300 "$ERR"). Its findings were NOT collected." >&2
+}
+
+KNIP_JSON="$(npx --no-install knip --reporter json 2> "$ERR")"
+KNIP_RC=$?
+if [ -n "$KNIP_JSON" ]; then
   node -e '
     const path = require("path");
     const [pkg, target, orig] = [process.argv[1], process.argv[2], process.argv[3]];
@@ -37,7 +55,8 @@ if [ -n "$KNIP_JSON" ] && command -v node >/dev/null 2>&1; then
     let r;
     try { r = JSON.parse(require("fs").readFileSync(0, "utf8")); }
     catch (e) { process.stderr.write("deadcode.sh: knip output is not valid JSON (" + e.message + ") — knip findings NOT collected.\n"); process.exit(0); }
-    for (const issue of (r.issues || [])) {
+    if (!r || !Array.isArray(r.issues)) { process.stderr.write("deadcode.sh: knip output has no issues array (unexpected shape). knip findings NOT collected.\n"); process.exit(0); }
+    for (const issue of r.issues) {
       if (!inTarget(issue.file)) continue;
       for (const ex of (issue.exports || [])) {
         process.stdout.write(JSON.stringify({
@@ -50,9 +69,12 @@ if [ -n "$KNIP_JSON" ] && command -v node >/dev/null 2>&1; then
   exit 0
 fi
 
+failed_or_missing knip "$KNIP_RC"
+
 # Fallback: ts-prune (plain text "file:line - symbol").
-TSPRUNE="$(npx --no-install ts-prune 2>/dev/null)"
-if [ -n "$TSPRUNE" ] && command -v node >/dev/null 2>&1; then
+TSPRUNE="$(npx --no-install ts-prune 2> "$ERR")"
+TSPRUNE_RC=$?
+if [ -n "$TSPRUNE" ]; then
   node -e '
     const path = require("path");
     const [pkg, target, orig] = [process.argv[1], process.argv[2], process.argv[3]];
@@ -69,5 +91,6 @@ if [ -n "$TSPRUNE" ] && command -v node >/dev/null 2>&1; then
   exit 0
 fi
 
-echo "tool not installed: knip or ts-prune — run 'npm i -D knip' (preferred) or 'npx ts-prune'." >&2
+failed_or_missing ts-prune "$TSPRUNE_RC"
+echo "deadcode.sh: no output from knip or ts-prune. If neither is installed, run 'npm i -D knip' (preferred). Dead code NOT CHECKED unless ts-prune ran and found nothing." >&2
 exit 0

@@ -1,35 +1,59 @@
 #!/usr/bin/env bash
 # dry.sh — clone / duplication detection for the architecture lens (DRY recall).
 # Emits candidate-clone findings as JSON lines on stdout. Degrades gracefully.
+# Runs the jscpd on PATH with a config of its own. With CKLPH_AUDIT_TRUST_REPO_TOOLS=1 it prefers the
+# audited repo's jscpd and config.
 set -uo pipefail
-TARGET="${1:-.}"
+# shellcheck source=lib/untrusted-target.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
+ARG="${1:-.}"
+if [ ! -e "$ARG" ]; then echo "dry.sh: target not found: $ARG, nothing analysed." >&2; exit 0; fi
+if [ -d "$ARG" ]; then TARGET="$(cd -- "$ARG" && pwd)"; else TARGET="$(cd -- "$(dirname -- "$ARG")" && pwd)/$(basename -- "$ARG")"; fi
+ORIG="$PWD"
+guard_target "$TARGET"
 
-if ! command -v npx >/dev/null 2>&1; then
-  echo "tool not installed: npx (Node.js) — install Node and a local jscpd ('npm i -D jscpd@<version>'). Fallback: PMD-CPD (https://pmd.github.io/)." >&2
-  exit 0
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/cklph-dry.XXXXXX")" || { echo "dry.sh: mktemp failed, nothing analysed." >&2; exit 0; }
+trap 'rm -rf "$WORK"' EXIT
+OUT="$WORK/jscpd"
+JSCPD=()
+# --no-install: never fetch an unpinned jscpd from the registry at audit time.
+if repo_tools_trusted && npx --no-install jscpd --version >/dev/null 2>&1; then
+  JSCPD=(npx --no-install jscpd)
+elif command -v jscpd >/dev/null 2>&1; then
+  # jscpd reads .jscpd.json and package.json from the working directory, and a config can name
+  # reporter modules to load.
+  enter_own_dir "$WORK" || exit 0
+  printf '{}\n' > "$WORK/jscpd.json"
+  JSCPD=(jscpd --config "$WORK/jscpd.json")
 fi
-
-OUT="$(mktemp -d)/jscpd"
-# --no-install only, like await.sh / deadcode.sh / layering.sh: never fetch an unpinned jscpd
-# from the registry at audit time. Not installed locally → skip with a message.
-if ! npx --no-install jscpd --version >/dev/null 2>&1; then
-  echo "tool not installed: jscpd — skipping clone detection. Install a pinned version locally ('npm i -D jscpd@<version>') to enable it. Fallback: PMD-CPD." >&2
-elif npx --no-install jscpd --silent --reporters json --output "$OUT" "$TARGET" >/dev/null 2>&1; then
+if [ "${#JSCPD[@]}" -eq 0 ]; then
+  echo "tool not installed: jscpd ('npm i -g jscpd@<version>'; a copy inside the audited repo is used only with --trust-repo-tools). Clones NOT CHECKED. Fallback: PMD-CPD (https://pmd.github.io/)." >&2
+elif "${JSCPD[@]}" --silent --reporters json --output "$OUT" "$TARGET" >/dev/null 2> "$WORK/err"; then
   REPORT="$OUT/jscpd-report.json"
-  if [ -f "$REPORT" ] && command -v node >/dev/null 2>&1; then
+  if [ ! -s "$REPORT" ]; then
+    echo "dry.sh: jscpd exited 0 but wrote no report. Clones NOT CHECKED." >&2
+  elif ! command -v node >/dev/null 2>&1; then
+    echo "dry.sh: node not found, so the jscpd report cannot be read. Clones NOT CHECKED." >&2
+  else
     node -e '
-      const r = require(process.argv[1]);
-      for (const d of (r.duplicates || [])) {
+      let r;
+      try { r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); }
+      catch (e) { process.stderr.write("dry.sh: jscpd report is not valid JSON (" + e.message + "). Clones NOT collected.\n"); process.exit(0); }
+      if (!r || !Array.isArray(r.duplicates)) { process.stderr.write("dry.sh: jscpd report has no duplicates array (unexpected shape). Clones NOT collected.\n"); process.exit(0); }
+      const path = require("path");
+      const [cwd, orig] = process.argv.slice(2);
+      const rel = (f) => f ? path.relative(orig, path.resolve(cwd, f)) : f;
+      for (const d of r.duplicates) {
         process.stdout.write(JSON.stringify({
           tool: "jscpd", rule: "DRY-clone", severity: "medium",
-          file: d.firstFile?.name, line: d.firstFile?.start,
-          dupFile: d.secondFile?.name, dupLine: d.secondFile?.start,
+          file: rel(d.firstFile?.name), line: d.firstFile?.start,
+          dupFile: rel(d.secondFile?.name), dupLine: d.secondFile?.start,
           tokens: d.tokens, fragment: (d.fragment || "").slice(0, 200),
           rationale: "Candidate clone — reviewer must judge duplicated KNOWLEDGE vs coincidental similarity"
         }) + "\n");
-      }' "$REPORT"
+      }' "$REPORT" "$PWD" "$ORIG"
   fi
 else
-  echo "tool failed: jscpd is installed but exited non-zero on $TARGET — no clone candidates emitted. Re-run 'npx --no-install jscpd $TARGET' to see the error. Fallback: PMD-CPD." >&2
+  echo "tool failed: jscpd exited non-zero on $TARGET: $(head -c 300 "$WORK/err"). Clones NOT CHECKED. Fallback: PMD-CPD." >&2
 fi
 exit 0

@@ -1,6 +1,6 @@
 ---
 name: audit-report-format
-description: The exact AUDIT-YYYY-MM-DD.md contract — front-matter, coverage summary + rule-closure matrix, coverage narrative (positive assurance), severity sections (file:line, snippet, why-real + verifier note, fix, confidence/bucket/context/validation, root-cause/invariant/boundary/reachability), positive controls (INFO), ordered remediation waves for /cklph-os:flow with an owner-decisions subsection, and an appendix with NO silent truncation (incl. whether the Map + Variant phases ran). Loaded by audit-synthesizer when writing the report.
+description: Use when writing or checking an AUDIT-YYYY-MM-DD.md report. Holds the exact contract for front-matter, coverage summary and matrices, severity sections, positive controls, remediation waves and an appendix that hides no truncation. Loaded by audit-synthesizer.
 ---
 
 # audit-report-format — the AUDIT-<date>.md contract
@@ -29,7 +29,7 @@ phases:                     # v3 optional phases — false = skipped (quick mode
   map: true                 # Map (threat model: trust boundaries + invariants) ran
   variant: true             # Variant (sibling hunt on confirmed critical/high) ran
   dast: false               # DAST (dynamic testing: ZAP/Nuclei) ran — opt-in, off by default
-  patch: false              # Patch (generate + test + re-exploit) ran — opt-in, auto-on with DAST
+  patch: false              # Patch (generate + test + re-exploit) ran — opt-in; unset follows DAST
   self_review: false        # write false; the ENGINE rewrites it to the real outcome after the SelfReview pass
 counts: { critical: 2, high: 5, medium: 8, low: 3, info: 4 }   # info = positive controls
 coverage:
@@ -211,7 +211,7 @@ await supabase.from('users').update({ role: body.role }).eq('id', user.id)
 ```
 
 Rules for every finding:
-- **Always** a `file:line` anchor and a **quoted snippet** of the offending code. No finding without a code anchor.
+- **Always** a `file:line` anchor and a **quoted snippet** of the offending code, with any secret value written as `[REDACTED]`. No finding without a code anchor.
 - The **why-real** for a security-family finding names who can do it (the lower-trust actor), the boundary crossed, and who or what is affected with the concrete result, taken from the reviewer's rationale. A why-real that only restates the rule ("missing check on X") is not enough. Severity follows the anchors in `agents/audit-reviewer.md`; it never exceeds the stated impact.
 - The **why-real** must explain the impact, and the **verifier note** must state it survived the default-to-refuted vote (this is the plugin's core trust signal — every shipped finding passed it). For `source: "reasoning"` findings with no deterministic tool, label them **candidate for human review**, honestly.
 - The **Confidence / Bucket / Context / Validated by** lines carry the reviewer's `confidence`, `remediationBucket`, `context`, and `validationSteps` — emit all four. Severity was derived from context (real exploitability, not raw pattern match); the Context line shows that work.

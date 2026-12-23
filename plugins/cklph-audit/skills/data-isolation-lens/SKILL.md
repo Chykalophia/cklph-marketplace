@@ -1,6 +1,6 @@
 ---
 name: data-isolation-lens
-description: The data-isolation lens: follow one protected record through every copy and state change. Tenant scope on non-interactive paths, cache and object key collisions, RLS policy versus service-role or raw query disagreement, signed URL and blob overreach, cache/search/index ACL drift, logs and analytics as alternate readers, aggregate oracles, export and backup scope, import and restore authority, migration and backfill defaults, deletion lifecycle, stale authorization after revocation. Pure reasoning over rg recall. Loaded by audit-reviewer when auditing a unit through the data-isolation lens.
+description: "The data-isolation lens: follow one protected record through every copy and state change. Tenant scope on non-interactive paths, cache and object key collisions, RLS policy versus service-role or raw query disagreement, signed URL and blob overreach, cache/search/index ACL drift, logs and analytics as alternate readers, aggregate oracles, export and backup scope, import and restore authority, migration and backfill defaults, deletion lifecycle, stale authorization after revocation. Pure reasoning over rg recall. Loaded by audit-reviewer when auditing a unit through the data-isolation lens."
 ---
 
 # data-isolation-lens: one record, every copy (pure reasoning)

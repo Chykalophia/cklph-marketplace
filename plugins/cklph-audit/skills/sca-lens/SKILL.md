@@ -15,7 +15,7 @@ This lens is **gated by the fixture precision/recall test** (`fixtures/sca/shoul
 
 ## TOOL
 
-- **Run `${CLAUDE_PLUGIN_ROOT}/tools/sca.sh`** on the unit's globs (or the repo root for a dep-wide pass). This is your recall pass — it wraps Trivy, Grype, Syft, and OSV-Scanner and emits JSON lines: `{ tool, rule, severity, package, version, fixedVersion, cve, rationale }`.
+- **Run `"${CLAUDE_PLUGIN_ROOT}/tools/sca.sh"`** on the unit's globs (or the repo root for a dep-wide pass). This is your recall pass — it wraps Trivy, Grype, Syft, and OSV-Scanner and emits JSON lines: `{ tool, rule, severity, package, version, fixedVersion, cve, rationale }`.
 - The tool is near-exhaustive for known CVEs; your job is **reachability judgment** — is the vulnerable function actually called in this codebase? A CVE in a dep that's never imported is low; the same CVE in a hot-path import is critical.
 - For **abandoned/malicious/typosquat** detection: review the Syft SBOM output for packages with no recent updates, suspicious names (typosquats of popular packages), or packages from unverified publishers.
 
