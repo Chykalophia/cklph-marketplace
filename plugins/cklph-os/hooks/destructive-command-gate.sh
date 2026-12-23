@@ -6,7 +6,9 @@
 #
 # BLOCKS
 #   rm -r / rm -rf          against /, ~, $HOME, ., .., *, $PWD, the repo root (also with /*),
-#                           and .* globs, which take .git (also under a root: ~/.*, /.*)
+#                           and .* globs, which take .git (also under a root: ~/.*, /.*). Targets
+#                           are compared by where they lead, so ../repo, /x/../repo, ${HOME:?}, a
+#                           literal cd earlier in the call and any folder above a root count too
 #   git push --force / -f   and +refspec pushes. --force-with-lease alone is allowed.
 #   git push --mirror       overwrites AND deletes remote refs to match local
 #   git push --prune        deletes remote branches that have no local counterpart
@@ -28,22 +30,26 @@
 #   (options and -- after -c are skipped, as the shell does), eval, su -c, env -S (also clustered:
 #   -iS), npx/npm exec -c, bun exec, watch. Deeper nesting is BLOCKED.
 #   Wrappers are seen through, including option values and GNU long-option prefixes: sudo, doas,
-#   env, nice, timeout, time, exec, command, builtin, nohup, npx/bunx, npm|pnpm|yarn|bun exec,
+#   env, nice, timeout, time, exec, command, builtin, nohup, npx/bunx, npm|pnpm|yarn|bun exec
+#   (with a version, as in supabase@latest), `pnpm supabase …` and `npm run supabase -- …`,
 #   stdbuf, ionice, chrt, setsid, caffeinate; and shells inside docker/podman/kubectl exec.
 #   Shell grammar and redirections in front of a command are skipped (`do git …`, `if …; then …`,
 #   `{ …; }`, `! …`, `>/dev/null git …`, `<<< x git …`). git options match by the shortest prefix
 #   git accepts (`--h` for reset, `--m` for push), short clusters are read (`commit -nm`) and option
-#   VALUES are skipped (`commit -m "- fix"` is not `-n`); wp-cli global flags may come first.
+#   VALUES are skipped (`commit -m "- fix"` is not `-n`); wp-cli flags may sit anywhere.
 #   Command names match case-insensitively (macOS file systems are, so `GIT reset --hard` runs
 #   git), and line continuations are followed the way the shell does.
 #
 # ESCAPE HATCH
-#   A command that starts with the literal prefix `CKLPH_ALLOW_DESTRUCTIVE=1 ` is allowed. The
-#   bypass is visible in the transcript and covers the whole Bash call: everything chained after
-#   it with && ; | is exempt too, so never chain other commands onto it. The variable is never
-#   read from the environment, so exporting it does nothing. Ask the user before using it.
+#   A command that starts with the literal prefix `CKLPH_ALLOW_DESTRUCTIVE=1 ` is not checked. The
+#   agent writes that prefix, so the gate answers "ask": Claude Code then puts the call to the user
+#   (and denies it in a -p run, where nobody can answer). A permission mode or setting may still skip
+#   the prompt, so this makes a self-granted bypass harder, not impossible. The bypass
+#   shows in the transcript and covers the whole Bash call: everything chained after it with && ; |
+#   is exempt too, so never chain other commands onto it. The variable is never read from the
+#   environment, so exporting it does nothing. Ask the user before using it.
 #
-# DOES NOT CATCH (a guard rail, not a sandbox)
+# DOES NOT CATCH (a guard rail against mistakes, not containment of a model that means to get past it)
 #   - Anything hidden from the command text: scripts (`./wipe.sh`, `npm run nuke`), aliases,
 #     SQL in a file (`psql -f drop.sql`), commands assembled from variables (`$CMD`).
 #   - Commands inside $(...) or backticks, and xargs/find -exec/-delete targets.
@@ -58,10 +64,11 @@
 #     take a value but are not in the gate's list may be read as the image; `sudo -h host`.
 #   - rm glob spellings beyond those above ({*,.*}, ?*, */*, **/*); chmod modes copied from
 #     another class (o=u); SQL hidden by comments other than /* */; npm command abbreviations
-#     (`npm publ`); a heredoc delimiter containing a space (`<<"END OF"`) hides what follows it.
+#     (`npm publ`).
 #   - `case` arms, functions defined and called in the same call, and hooks skipped through
 #     `git -c core.hooksPath=…`.
-#   - rm against other important paths (/etc, ~/.ssh, a sibling repo). Only the roots above.
+#   - rm against other important paths (/etc, ~/.ssh, a sibling repo). Only the roots above. A cd
+#     inside ( ) is read as if it lasted, and symlinks are not followed.
 #   - Other destructive git: branch -D, stash drop/clear, push --delete, checkout -f,
 #     update-ref, filter-branch. Other data loss: docker compose down -v, kubectl delete,
 #     dropdb, DELETE without WHERE, hooks skipped via HUSKY=0 or core.hooksPath.
@@ -74,10 +81,12 @@
 #   json). If neither exists the gate fails OPEN with a one-line warning, matching pre-commit-gate.
 #   The command is then tokenized quote-aware (awk): quoted text stays inside its word, so
 #   `echo "git reset --hard"` and `grep "DROP TABLE" migrations/` are not commands and pass.
-#   Heredoc bodies are skipped for command detection. bash 3.2 compatible. Speed: ~25-50 ms for a
-#   normal call; ~0.4 s for a 58 KB one; ~3 s for 2000 chained commands. Not linear in every shape:
-#   each bash -c / eval / env -S string costs one more tokenizer run (~5 ms), so 1000 of them in one
-#   call take several seconds; one word of 100 KB+ or tens of thousands of backticks take 10 s+.
+#   Heredoc bodies are skipped for command detection; one that never closes is read as commands.
+#   The tokenizer is lib/shell-tokenizer.awk; if that file is missing the gate BLOCKS.
+#   bash 3.2 compatible. Speed: ~25-50 ms for a normal call; ~0.4 s for a 58 KB one; ~3 s for 2000
+#   chained commands. Not linear in every shape: each bash -c / eval / env -S string costs one more
+#   tokenizer run (~5 ms), so 1000 of them in one call take several seconds; one word of 100 KB+ or
+#   tens of thousands of backticks take 10 s+.
 #   Past Claude Code's hook timeout a hook does not block. Never use ${var//…} on the whole
 #   command here (quadratic in bash 3.2; a 41 KB command once took 164 s), and never fork per word.
 
@@ -109,7 +118,10 @@ case "$CMD" in *$'\036'*|*$'\037'*) CMD=$(printf '%s' "$CMD" | tr '\036\037' '__
 # Escape hatch: a literal prefix, exempting the whole Bash call (leading whitespace ignored).
 TRIMMED="${CMD#"${CMD%%[![:space:]]*}"}"
 case "$TRIMMED" in
-    "CKLPH_ALLOW_DESTRUCTIVE=1 "*) exit 0 ;;
+    "CKLPH_ALLOW_DESTRUCTIVE=1 "*)
+        # The agent writes the prefix, so the prefix alone is no approval: have the client ask.
+        printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"destructive-command-gate is switched off for this whole call by the CKLPH_ALLOW_DESTRUCTIVE=1 prefix. Approve only if you asked for exactly this command."}}'
+        exit 0 ;;
 esac
 
 # Fast path: nothing that any rule could match. Matched with quotes, backslashes and newlines
@@ -125,109 +137,12 @@ if ! [[ $STRIPPED =~ (rm|git|docker|podman|chmod|publish|supabase|wp|no-verify|d
 fi
 shopt -u nocasematch
 
-# Quote-aware tokenizer. Prints one line per simple command; words joined by \037.
-# Separators: ; | & ( ) newline. Quoted text and $(...)/`...` stay inside one word.
-# Heredoc bodies are skipped. A # starting a word begins a comment.
-read -r -d '' TOKENIZER <<'AWK'
-BEGIN { US = sprintf("%c", 31); NL = sprintf("%c", 30); SQ = sprintf("%c", 39); st = 0; sp = 0; word = ""; inw = 0; seg = ""; hd = ""; hds = 0; phd = ""; phds = 0 }
-function endword() { if (inw) seg = (seg == "" ? word : seg US word); word = ""; inw = 0 }
-function endseg() { endword(); if (seg != "") print seg; seg = "" }
-# Index of the } closing a ${ at k (k = first char inside), skipping quotes and nested ${ }; 0 if none.
-function bend(line, k, n,    d, q, ch) {
-    d = 1; q = 0
-    for (; k <= n; k++) {
-        ch = substr(line, k, 1)
-        if (q == 1) { if (ch == SQ) q = 0; continue }
-        if (q == 2) { if (ch == "\\") { k++; continue }; if (ch == "\"") q = 0; continue }
-        if (ch == "\\") { k++; continue }
-        if (ch == SQ) q = 1
-        else if (ch == "\"") q = 2
-        else if (ch == "$" && substr(line, k + 1, 1) == "{") { d++; k++ }
-        else if (ch == "}") { d--; if (d == 0) return k }
-    }
-    return 0
-}
-{
-    line = $0
-    if (hd != "") {
-        t = line; if (hds) sub(/^\t+/, "", t)
-        if (t == hd) { hd = ""; next }
-        # bash also ends a heredoc opened inside $( ) at `EOF)`; the rest of that line is code.
-        # zsh does not (ZR=1 is that reading; check_string runs both and blocks if either blocks).
-        if (!ZR && sp > 0 && substr(t, 1, length(hd) + 1) == hd ")") { line = substr(t, length(hd) + 1); hd = "" }
-        else next
-    }
-    n = length(line); i = 1; cont = 0
-    while (i <= n) {
-        c = substr(line, i, 1)
-        if (st == 1) { if (c == SQ) st = 0; else word = word c; i++; continue }
-        if (st == 2) {
-            if (c == "\\" && i < n) { word = word substr(line, i + 1, 1); i += 2; continue }
-            if (c == "\\") { cont = 1; i++; continue }
-            if (c == "$" && substr(line, i + 1, 1) == "(") { sp++; stk[sp] = 2; pd[sp] = 0; ari[sp] = (substr(line, i + 2, 1) == "("); st = 0; word = word "$("; i += 2; continue }
-            if (c == "\"") st = 0; else word = word c
-            i++; continue
-        }
-        if (c == "\\") { if (i < n) { word = word substr(line, i + 1, 1); inw = 1 } else cont = 1; i += 2; continue }
-        if (c == SQ) { st = 1; inw = 1; i++; continue }
-        if (c == "\"") { st = 2; inw = 1; i++; continue }
-        # $[ … ] (old arithmetic) and ${ … } are copied whole, so a << inside is never a heredoc. The
-        # closing } is found past quotes and nested ${ } (${BODY:-'{}'}); a ${ cmd; } (bash 5.3
-        # funsub) or a span with no closer is tokenized normally instead.
-        if (c == "$" && substr(line, i + 1, 1) == "[") {
-            j = index(substr(line, i + 2), "]")
-            if (j > 0 && substr(line, i, j + 2) !~ /["'\\]/) { word = word substr(line, i, j + 2); inw = 1; i += j + 2; continue }
-        }
-        if (c == "$" && substr(line, i + 1, 1) == "{" && substr(line, i + 2, 1) !~ /[ \t|]/) {
-            j = bend(line, i + 2, n)
-            if (j > 0) { word = word substr(line, i, j - i + 1); inw = 1; i = j + 1; continue }
-        }
-        if (c == "$" && substr(line, i + 1, 1) == "(") { sp++; stk[sp] = 0; pd[sp] = 0; ari[sp] = (substr(line, i + 2, 1) == "("); word = word "$("; inw = 1; i += 2; continue }
-        if (c == "`") {
-            j = index(substr(line, i + 1), "`")
-            if (j == 0) { word = word substr(line, i); i = n + 1 } else { word = word substr(line, i, j + 1); i += j + 1 }
-            inw = 1; continue
-        }
-        if (c == "<" && substr(line, i, 3) == "<<<") { if (sp == 0) { endword(); word = "<<<"; inw = 1 } else word = word "<<<"; i += 3; continue }
-        # Inside $(( )) or (( )) a << is a shift, not a heredoc. A plain $( ) is NOT arithmetic: the
-        # commit idiom git commit -m "$(cat <<'EOF' … EOF)" must still register its heredoc.
-        if (c == "(" && substr(line, i + 1, 1) == "(" && sp == 0) { ar++; endseg(); i += 2; continue }
-        if (c == ")" && substr(line, i + 1, 1) == ")" && ar > 0 && sp == 0) { ar--; endseg(); i += 2; continue }
-        if (c == "<" && substr(line, i + 1, 1) == "<" && (ar > 0 || (sp > 0 && ari[sp]))) { word = word "<<"; inw = 1; i += 2; continue }
-        if (c == "<" && substr(line, i + 1, 1) == "<") {
-            if (sp == 0) endword()
-            j = i + 2; s = 0
-            if (substr(line, j, 1) == "-") { s = 1; j++ }
-            while (substr(line, j, 1) == " ") j++
-            d = ""
-            while (j <= n) {
-                ch = substr(line, j, 1)
-                if (ch == " " || ch == ";" || ch == "|" || ch == "&" || ch == ")" || ch == "<" || ch == ">") break
-                if (ch != SQ && ch != "\"" && ch != "\\") d = d ch
-                j++
-            }
-            if (d != "") { phd = d; phds = s }
-            i = j; continue
-        }
-        if (sp > 0) {
-            if (c == "(") pd[sp]++
-            else if (c == ")") { if (pd[sp] > 0) pd[sp]--; else { st = stk[sp]; sp-- } }
-            word = word c; inw = 1; i++; continue
-        }
-        if (c == " " || c == "\t") { endword(); i++; continue }
-        if (c == ">" || c == "<") { if (inw && word !~ /^[0-9]+$/ && word !~ /[<>]$/) endword(); word = word c; inw = 1; i++; continue }
-        if ((c == "&" || c == "|") && word ~ /[<>]$/) { word = word c; i++; continue }
-        if (c == ";" || c == "|" || c == "&" || c == "(" || c == ")") { endseg(); i++; continue }
-        if (c == "#" && !inw) break
-        word = word c; inw = 1; i++
-    }
-    if (st == 0 && sp == 0) ar = 0   # ((cd a && make) || x) closes with single ), not ))
-    if (phd != "") { hd = phd; hds = phds; phd = "" }
-    if (st != 0 || sp > 0 || cont) { if (!cont) word = word (sp > 0 ? " " : NL); next }
-    endseg()
-}
-END { endseg() }
-AWK
+# The tokenizer ships beside this file. Without it nothing below can be read, so block.
+case "$0" in */*) TOKENIZER="${0%/*}/lib/shell-tokenizer.awk" ;; *) TOKENIZER="lib/shell-tokenizer.awk" ;; esac
+if [ ! -r "$TOKENIZER" ]; then
+    echo "destructive-command-gate: BLOCKED: $TOKENIZER is missing, so this command cannot be checked. Reinstall the cklph-os plugin." >&2
+    exit 2
+fi
 
 US=$'\037'
 REDIR_RE='^[0-9]*[<>]'; BARE_REDIR_RE='^[0-9]*[<>]+[&|]?$'; SHELL_C_RE='^-[A-Za-z]*c[A-Za-z]*$'; ASSIGN_RE='^[A-Za-z_][A-Za-z0-9_]*\+?='
@@ -296,9 +211,72 @@ script_after() {
 # MIN characters and FULL starts with it (pfx --har --hard 4).
 pfx() { [ "${#1}" -ge "$3" ] && [[ $2 == "$1"* ]]; }
 
+# fold BASE PATH: FOLDED = PATH joined to the absolute, already folded BASE, with . and .. resolved as
+# text. Empty when it cannot be worked out: BASE unknown, or PATH longer than any real path.
+fold() {
+    local rest="$2" part
+    FOLDED="$1"
+    [ "${#rest}" -gt 4096 ] && { FOLDED=""; return; }
+    case "$rest" in /*) FOLDED="/" ;; esac
+    [ -z "$FOLDED" ] && return
+    FOLDED="${FOLDED%/}"
+    while [ -n "$rest" ]; do
+        part="${rest%%/*}"
+        case "$rest" in */*) rest="${rest#*/}" ;; *) rest="" ;; esac
+        case "$part" in ''|.) ;; ..) FOLDED="${FOLDED%/*}" ;; *) FOLDED="$FOLDED/$part" ;; esac
+    done
+    [ -n "$FOLDED" ] || FOLDED="/"
+}
+
+# load_cwd: VCWD = the directory the call starts in, read from the payload once and only when an rm
+# or cd needs it, so an ordinary call pays no extra fork.
+VCWD=""; VCWD_DONE=0
+load_cwd() {
+    [ "$VCWD_DONE" = 1 ] && return
+    VCWD_DONE=1
+    if command -v jq >/dev/null 2>&1; then
+        VCWD=$(printf '%s' "$INPUT" | jq -r '.cwd // empty | strings' 2>/dev/null)
+    else
+        VCWD=$(printf '%s' "$INPUT" | python3 -I -c '
+import json, sys
+c = json.load(sys.stdin).get("cwd")
+sys.stdout.write(c if isinstance(c, str) else "")' 2>/dev/null)
+    fi
+    case "$VCWD" in /*) ;; *) VCWD="$PWD" ;; esac
+    fold / "${VCWD#/}"; VCWD="$FOLDED"
+}
+
+# A path that starts with ~ or one of the variables whose value is known here: EXPANDED = the path
+# with it filled in. Any other text is returned as it is.
+HEADVAR_RE='^\$(HOME|PWD|CLAUDE_PROJECT_DIR)(/.*)?$'
+expand_head() {
+    EXPANDED="$1"
+    local name="" tail=""
+    case "$1" in
+        \~|\~/*) name=HOME; tail="${1#\~}" ;;
+        *) [[ $1 =~ $HEADVAR_RE ]] && { name="${BASH_REMATCH[1]}"; tail="${BASH_REMATCH[2]}"; } ;;
+    esac
+    case "$name" in
+        HOME) [ -n "${HOME:-}" ] && EXPANDED="${HOME%/}$tail" ;;
+        CLAUDE_PROJECT_DIR) [ -n "${CLAUDE_PROJECT_DIR:-}" ] && EXPANDED="${CLAUDE_PROJECT_DIR%/}$tail" ;;
+        PWD) EXPANDED=".$tail" ;;
+    esac
+}
+
+# Does deleting $1 delete the root $2, that is, are they the same directory or is $1 above it?
+covers() {
+    [ -n "$2" ] || return 1
+    local r="${2%/}"
+    same_path "$1" "$r" && return 0
+    [ "${#1}" -lt "${#r}" ] && [ "${r:${#1}:1}" = / ] && same_path "$1" "${r:0:${#1}}"
+}
+
 # Is an rm target one of the roots we refuse to delete recursively?
+BRACED_RE='^\$\{(HOME|PWD|CLAUDE_PROJECT_DIR)(%/|:?[-?=][^}]*)?\}(.*)$'
 is_root_target() {
     local t="$1"
+    # ${HOME:?} and ${HOME:-x} name the same directory as $HOME.
+    [[ $t =~ $BRACED_RE ]] && t="\$${BASH_REMATCH[1]}${BASH_REMATCH[3]}"
     case "$t" in ./?*) t="${t#./}" ;; esac
     while [ "${#t}" -gt 1 ] && [ "${t%/}" != "$t" ]; do t="${t%/}"; done     # */ is *
     while [[ $t == *'**'* ]]; do t="${t/\*\*/*}"; done                          # ** is * (zsh: recursive)
@@ -312,31 +290,53 @@ is_root_target() {
         '.*'|'.[!.]*'|'.[^.]*'|'..?*'|'.??*'|'.?*'|'{.,}*'|'{,.}*') return 0 ;;
         /|"~"|.|..|'$HOME'|'${HOME}'|'$PWD'|'${PWD}'|'$CLAUDE_PROJECT_DIR'|'${CLAUDE_PROJECT_DIR}'|'$(pwd)'|'`pwd`'|'$(git rev-parse --show-toplevel)') return 0 ;;
     esac
-    case "$t" in /*) ;; *) return 1 ;; esac
-    [ -n "${HOME:-}" ] && same_path "$t" "${HOME%/}" && return 0
-    [ -n "${CLAUDE_PROJECT_DIR:-}" ] && same_path "$t" "${CLAUDE_PROJECT_DIR%/}" && return 0
+    # Compare where the path leads, not how it is spelled: ../repo, /x/../repo, a cd earlier in the call.
+    expand_head "$t"; t="$EXPANDED"
+    # Another variable or a $( ) could be anything, and an empty word names nothing.
+    case "$t" in ''|*[\$\`]*) return 1 ;; esac
+    case "$t" in /*) ;; *) load_cwd ;; esac
+    fold "$VCWD" "$t"; t="$FOLDED"
+    [ -n "$t" ] || return 1
+    [ "$t" = / ] && return 0
+    covers "$t" "${HOME:-}" && return 0
+    covers "$t" "${CLAUDE_PROJECT_DIR:-}" && return 0
     if [ "$REPO_ROOT_DONE" = 0 ]; then
         REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || true); REPO_ROOT_DONE=1
     fi
-    [ -n "$REPO_ROOT" ] && same_path "$t" "$REPO_ROOT" && return 0
+    covers "$t" "$REPO_ROOT" && return 0
     return 1
+}
+
+# pm_operand J: sets PM_I to the index of a package manager's first operand at or after J in the
+# caller's `w`, past its options, their values and `workspace <name>`. `al` is the manager's name.
+pm_operand() {
+    PM_I=$1
+    while [ "$PM_I" -lt "${#w[@]}" ]; do
+        case "$al:${w[$PM_I]}" in
+            *:--filter|*:-F|*:-C|*:--dir|*:--cwd|*:--prefix|*:--workspace|npm:-w|yarn:workspace) PM_I=$((PM_I + 2)) ;;
+            *:-*) PM_I=$((PM_I + 1)) ;;
+            *) return 0 ;;
+        esac
+    done
 }
 
 check_segment() {   # $1 = one simple command (words joined by \037), $2 = recursion depth
     local seg="$1" depth="$2"
     local -a w
     IFS="$US" read -r -a w <<< "$seg"
-    local n=${#w[@]} i=0 j a cmd sub wj=0
+    local n=${#w[@]} i=0 j a cmd sub wp1="" wp2=""
 
     # Skip wrappers and env assignments to reach the real command. Options that take a value
     # consume it too, or `sudo -u root rm -rf /` would read `root` as the command and pass.
     #   shortv / longv  options whose value is the next word (long ones match by GNU-style prefix)
     #   strv / strl     options whose value IS a command line (env -S, npx -c): checked like bash -c
-    local wrap shortv longv strv strl o ol k2 c2 sv al
+    # pkgrun=1 once a package runner is seen: its operand may carry a version (supabase@latest).
+    local wrap shortv longv strv strl o ol k2 c2 sv al pkgrun=0
     while [ "$i" -lt "$n" ]; do
         a="${w[$i]}"
         if [[ $a =~ $ASSIGN_RE ]]; then i=$((i + 1)); continue; fi
         lc al "${a##*/}"
+        [ "$pkgrun" = 1 ] && al="${al%%@*}"
         # Shell grammar in front of the real command: `do git …`, `then …`, `{ …`, `! …`.
         case "$al" in
             if|then|else|elif|do|while|until|'!'|'{'|'}') i=$((i + 1)); continue ;;
@@ -346,17 +346,31 @@ check_segment() {   # $1 = one simple command (words joined by \037), $2 = recur
             [[ $a =~ $BARE_REDIR_RE ]] && i=$((i + 1))   # a bare operator's target is the next word
             i=$((i + 1)); continue
         fi
-        # npm / pnpm / yarn / bun exec|dlx|x run a command, the same way npx does.
-        if [[ $al =~ ^(npm|pnpm|yarn|bun)$ ]] && [[ ${w[$((i + 1))]:-} =~ ^(exec|dlx|x)$ ]]; then
-            # bun exec takes a shell SCRIPT, not a command: check its words as a command line.
-            if [ "$al" = bun ] && [ "${w[$((i + 1))]}" = exec ]; then
-                sv=""; for ((j = i + 2; j < n; j++)); do sv="$sv ${w[$j]}"; done
-                check_string "$sv" $((depth + 1)); return 0
+        # npm / pnpm / yarn / bun exec|dlx|x run a command, the same way npx does. Their own options
+        # may come first (pnpm --filter web exec …).
+        if [[ $al =~ ^(npm|pnpm|yarn|bun)$ ]]; then
+            pm_operand "$((i + 1))"
+            if [[ ${w[$PM_I]:-} =~ ^(exec|dlx|x)$ ]]; then
+                # bun exec takes a shell SCRIPT, not a command: check its words as a command line.
+                if [ "$al" = bun ] && [ "${w[$PM_I]}" = exec ]; then
+                    sv=""; for ((j = PM_I + 1; j < n; j++)); do sv="$sv ${w[$j]}"; done
+                    check_string "$sv" $((depth + 1)); return 0
+                fi
+                i=$PM_I; al=npx
+            else
+                # pnpm, yarn and bun also run a local binary by its bare name (pnpm supabase …), and
+                # `run` takes a script or binary name. Only names this gate has rules for matter;
+                # `rm` is left out because pnpm rm removes a dependency.
+                o="${w[$PM_I]:-}"; [ "$al" = npm ] && o=""
+                [[ ${w[$PM_I]:-} =~ ^(run|run-script)$ ]] && { pm_operand "$((PM_I + 1))"; o="${w[$PM_I]:-}"; }
+                if [[ $o =~ ^(supabase|git|docker|podman|kubectl|wp|psql|mysql|mariadb|sqlite3|bash|sh|zsh|dash)$ ]]; then
+                    i=$PM_I; continue
+                fi
             fi
-            i=$((i + 1)); al=npx
         fi
         case "$al" in
             sudo|doas|command|builtin|exec|time|nohup|nice|env|npx|bunx|timeout|stdbuf|ionice|chrt|setsid|caffeinate|watch)
+                case "$al" in npx|bunx) pkgrun=1 ;; esac
                 wrap="$al"; shortv=""; longv=""; strv=""; strl=""
                 case "$wrap" in
                     sudo) shortv="ugpCDrtUTR"; longv="--user|--group|--prompt|--close-from|--chdir|--role|--type|--other-user|--command-timeout|--chroot|--host" ;;
@@ -365,7 +379,7 @@ check_segment() {   # $1 = one simple command (words joined by \037), $2 = recur
                     nice) shortv="n"; longv="--adjustment" ;;
                     time) shortv="fo"; longv="--format|--output" ;;
                     exec) shortv="a" ;;
-                    npx|bunx) shortv="p"; longv="--package"; strv="c"; strl="--call" ;;
+                    npx|bunx) shortv="pw"; longv="--package|--workspace"; strv="c"; strl="--call" ;;
                     timeout) shortv="sk"; longv="--signal|--kill-after" ;;
                     stdbuf) shortv="ioe"; longv="--input|--output|--error" ;;
                     ionice) shortv="cnpPu"; longv="--class|--classdata|--pid|--pgid|--uid" ;;
@@ -419,6 +433,7 @@ check_segment() {   # $1 = one simple command (words joined by \037), $2 = recur
     [ "$i" -ge "$n" ] && return 0
     # Lowercased: macOS file systems are case-insensitive, so `GIT reset --hard` runs git.
     lc cmd "${w[$i]##*/}"
+    [ "$pkgrun" = 1 ] && cmd="${cmd%%@*}"
     # git run by another command (xargs git commit --no-verify, find … -exec git … --no-verify).
     if [ "$cmd" != git ]; then
         local sawgit=0
@@ -431,6 +446,19 @@ check_segment() {   # $1 = one simple command (words joined by \037), $2 = recur
     fi
 
     case "$cmd" in
+        # Follow the directory, so a later relative rm target is read from where the shell will be.
+        # A target that needs the shell ($VAR, cd -) leaves it unknown.
+        cd|pushd|popd)
+            load_cwd
+            j=$((i + 1))
+            while [[ ${w[$j]:-} == -?* ]]; do j=$((j + 1)); done
+            if [ "$cmd" = popd ] || [ "${w[$j]:-}" = - ]; then VCWD=""
+            else
+                a="${w[$j]:-}"
+                if [ "$j" -ge "$n" ] || [[ $a =~ $REDIR_RE ]]; then a="~"; fi
+                expand_head "$a"
+                case "$EXPANDED" in *[\$\`]*) VCWD="" ;; *) fold "$VCWD" "$EXPANDED"; VCWD="$FOLDED" ;; esac
+            fi ;;
         su)
             for ((j = i + 1; j < n; j++)); do
                 case "${w[$j]}" in
@@ -449,6 +477,7 @@ check_segment() {   # $1 = one simple command (words joined by \037), $2 = recur
             check_string "$rest" $((depth + 1)) ;;
         rm)
             local rec=0 endopts=0 hit=""
+            local -a targets=()
             for ((j = i + 1; j < n; j++)); do
                 a="${w[$j]}"
                 if [ "$endopts" = 0 ]; then
@@ -458,8 +487,12 @@ check_segment() {   # $1 = one simple command (words joined by \037), $2 = recur
                         -*) [[ $a == *[rR]* ]] && rec=1; continue ;;
                     esac
                 fi
-                [ -z "$hit" ] && is_root_target "$a" && hit="$a"
+                targets+=("$a")
             done
+            # Only a recursive rm resolves its targets: that reads the payload again and runs git.
+            if [ "$rec" = 1 ]; then
+                for a in ${targets[@]+"${targets[@]}"}; do is_root_target "$a" && { hit="$a"; break; }; done
+            fi
             [ "$rec" = 1 ] && [ -n "$hit" ] && block "recursive rm of '$hit', a root, home or repo directory" \
                 "name the exact directory to remove (rm -rf ./dist, rm -rf node_modules). To start over in a repo, git stash push -u -m \"...\" keeps it recoverable."
             ;;
@@ -661,11 +694,14 @@ check_segment() {   # $1 = one simple command (words joined by \037), $2 = recur
                 "plain supabase db reset resets the LOCAL stack only. For a remote, write a migration and supabase db push, or use a Supabase branch."
             ;;
         wp)
-            # Global flags and @aliases may come first: wp --allow-root db reset, wp @staging db drop.
-            wj=$((i + 1))
-            while [ "$wj" -lt "$n" ] && [[ ${w[$wj]} == --* || ${w[$wj]} == @* ]]; do wj=$((wj + 1)); done
-            if [ "${w[$wj]:-}" = "db" ] && [[ ${w[$((wj + 1))]:-} =~ ^(drop|reset)$ ]]; then
-                block "wp db ${w[$((wj + 1))]} deletes the WordPress database" \
+            # WP-CLI reads --flags and @aliases anywhere, so only the first two other words count:
+            # wp --allow-root db reset, wp @staging db drop, wp db --yes reset.
+            for ((j = i + 1; j < n; j++)); do
+                case "${w[$j]}" in --*|@*) continue ;; esac
+                if [ -z "$wp1" ]; then wp1="${w[$j]}"; else wp2="${w[$j]}"; break; fi
+            done
+            if [ "$wp1" = "db" ] && [[ $wp2 =~ ^(drop|reset)$ ]]; then
+                block "wp db $wp2 deletes the WordPress database" \
                     "wp db export backup.sql first, and do it on staging, not the live site."
             fi ;;
     esac
@@ -676,7 +712,7 @@ check_segment() {   # $1 = one simple command (words joined by \037), $2 = recur
     local sql=0
     case "$cmd" in
         psql|mysql|mariadb|sqlite3) sql=1 ;;
-        wp) [ "${w[$wj]:-}" = "db" ] && [ "${w[$((wj + 1))]:-}" = "query" ] && sql=1 ;;
+        wp) [ "$wp1" = "db" ] && [ "$wp2" = "query" ] && sql=1 ;;
         docker|podman|kubectl)
             # Only the command run inside exec/run counts. The first word after their options is the
             # container, image or pod (`docker run -d mysql`, `docker logs mysql` name things, not
@@ -719,23 +755,30 @@ check_string() {   # $1 = command text, $2 = recursion depth
     # Fail CLOSED on depth: silently allowing would let four layers of bash -c hide anything.
     [ "${2:-0}" -gt 3 ] && block "command nested more than 3 levels deep (bash -c / eval / env -S) cannot be checked" \
         "run the inner command directly, so it can be read."
-    local segs line text="$1" SEGS SEGWORDS="" SEG_SQL=""
+    local segs segs2="" line text="$1" SEGS SEGWORDS="" SEG_SQL="" cwd0="$VCWD"
     # No word-based early exit here, unlike the top level: a nested string can hold just the SQL
     # client (`echo 'DROP TABLE t' | bash -c 'psql db'`), and the DROP check needs to see it.
     # A newline inside quotes reaches here as \036; a nested shell needs it back to see its own
     # line continuations (bash -c 'g\<newline>it …').
     case "$text" in *$'\036'*) text=$(printf '%s' "$text" | tr '\036' '\n') ;; esac
-    segs=$(printf '%s\n' "$text" | awk "$TOKENIZER")
+    segs=$(printf '%s\n' "$text" | awk -f "$TOKENIZER")
     # A heredoc inside $( ) can end at `EOF)` in bash but not in zsh: check both readings.
-    case "$text" in *'$('*'<<'*) segs="$segs"$'\n'"$(printf '%s\n' "$text" | awk -v ZR=1 "$TOKENIZER")" ;; esac
+    case "$text" in *'$('*'<<'*) segs2=$(printf '%s\n' "$text" | awk -v ZR=1 -f "$TOKENIZER") ;; esac
     # Every command's de-quoted words, for the SQL check: `echo 'DR''OP TABLE x' | psql` only reads
     # as DROP once the quotes are gone, and the SQL sits in the segment BEFORE the client. Built
     # lazily (tr, never ${var//…}: quadratic in bash 3.2) and only when a SQL client is present.
     # bash scopes `local` dynamically, so check_segment sees this string's copies.
-    SEGS="$segs"
+    SEGS="$segs"$'\n'"$segs2"
     while IFS= read -r line; do
         [ -n "$line" ] && check_segment "$line" "${2:-0}"
     done <<< "$segs"
+    if [ -n "$segs2" ] && [ "$segs2" != "$segs" ]; then
+        VCWD="$cwd0"   # the second reading starts from the same directory as the first
+        while IFS= read -r line; do
+            [ -n "$line" ] && check_segment "$line" "${2:-0}"
+        done <<< "$segs2"
+    fi
+    [ "${2:-0}" -gt 0 ] && VCWD="$cwd0"   # a nested shell's cd ends with it
     return 0
 }
 

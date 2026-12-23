@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Refuses a commit whose staged files name a client. Enable once per clone:
+# Refuses a commit whose staged files hold a credential or name a client. Enable once per clone:
 #   git config core.hooksPath .githooks
 # This public repo holds no denylist, because unsalted hashes of names can be guessed. The scanner reads
 # it from $CKLPH_IDENTIFIER_DENYLIST or from a cklph-marketplace-private checkout beside this one, and
@@ -7,11 +7,18 @@
 # Skip in an emergency with `git commit --no-verify`.
 set -uo pipefail
 repo=$(git rev-parse --show-toplevel)
+bad=0
+bash "$repo/scripts/scan-credentials.sh" --staged
+case $? in
+  0) ;;
+  1) echo "pre-commit: remove the credentials above from the staged files, then revoke any that are real."; bad=1 ;;
+  *) echo "pre-commit: credential scan did not run. See scripts/scan-credentials.sh --help."; bad=1 ;;
+esac
 python3 "$repo/scripts/scan_identifiers.py" --staged
 rc=$?
 case $rc in
-  0) exit 0 ;;
-  1) echo "pre-commit: the staged files above name a client. Genericize them, then commit again." ;;
-  *) echo "pre-commit: client name scan did not run (exit $rc). See scripts/scan_identifiers.py --help." ;;
+  0) ;;
+  1) echo "pre-commit: the staged files above name a client. Genericize them, then commit again."; bad=1 ;;
+  *) echo "pre-commit: client name scan did not run (exit $rc). See scripts/scan_identifiers.py --help."; bad=1 ;;
 esac
-exit 1
+exit $bad

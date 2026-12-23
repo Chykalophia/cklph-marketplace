@@ -5,6 +5,34 @@ Format: [Keep a Changelog](https://keepachangelog.com); versioning follows [SemV
 Moved here from the repo root on 2026-10-27; marketplace and repo-level events (repo rename, sibling
 plugins, the marketplace manifest) live in the root CHANGELOG.
 
+## [0.22.0] - 2026-12-23
+
+### Changed
+- `pre-commit-gate` checks what the commit will hold. `git add … && git commit`, `commit -a`,
+  `commit <path>` and similar are replayed into a temporary index, without running the shell text or
+  touching the real index. When that is not possible it blocks and asks for staging in its own call.
+- `destructive-command-gate` answers the `CKLPH_ALLOW_DESTRUCTIVE=1 ` prefix with "ask", so Claude Code
+  puts the call to the user. In a `-p` run, where nobody can answer, the call is denied.
+- `nextjs-quality-check` runs only in Next.js projects, and its suggestions reach Claude.
+- `learn` saves a lesson from a PR comment only from a trusted author and after the user approves the text.
+- The usage log names the project folder (`CLAUDE_PROJECT_DIR`) instead of the current subfolder.
+
+### Fixed
+- `pre-commit-gate`: commits run from a subfolder, renamed files, partly staged files, and a SKILL.md it
+  could not open were passed unchecked. Commits after shell keywords, in `{ }`, behind `sudo`, `time` or
+  `env`, in `bash -c` or `eval` were not seen. Commits in two folders in one call are refused. A race
+  could drop `--no-warn-ignored` and block a good commit. Falls back to `python3` when `jq` is missing.
+- `destructive-command-gate`: catches version-pinned runners (`npx supabase@latest …`), `pnpm supabase`,
+  flags between `wp db` and `drop`, commands after a heredoc that never closes or whose delimiter is
+  followed by a tab, and `rm -r` on a root or its parent spelled another way (`../repo`, `${HOME:?}`,
+  after a `cd`).
+- `security-check`: also finds Anthropic, OpenAI, Stripe, GitHub, Slack and Google keys, quoted JSON
+  keys, bare values in an env file git does not ignore, and secrets in notebooks.
+- `security-check` and `nextjs-quality-check` say when they could not run.
+- `nextjs-quality-check`: `homepage.tsx` is not a page, and a re-exported default counts.
+- `goal-start.sh`: two starts could both take over the same stale lock.
+- `refine` command: `argument-hint` was invalid YAML.
+
 ## [0.21.0] - 2026-12-22
 
 ### Added

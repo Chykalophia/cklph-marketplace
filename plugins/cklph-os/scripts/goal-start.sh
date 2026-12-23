@@ -91,7 +91,17 @@ STATE=".claude/ralph-loop.local.md"
 LOCK=".claude/ralph-loop.goal.lock"
 if ! mkdir "$LOCK" 2>/dev/null; then
     if [[ -n "$(find "$LOCK" -maxdepth 0 -mmin +1 2>/dev/null)" ]]; then
-        rmdir "$LOCK" 2>/dev/null || true
+        # Rename, then look again: two starters can both see the old lock, and only the rename says
+        # which one holds it. If the slower one renamed the lock the faster one has just taken, it
+        # puts a lock back and gives way.
+        STALE="$LOCK.stale.$$"
+        if mv "$LOCK" "$STALE" 2>/dev/null; then
+            FRESH=""
+            [[ -n "$(find "$STALE" -maxdepth 0 -mmin +1 2>/dev/null)" ]] || FRESH=1
+            [[ -z "$FRESH" ]] || mkdir "$LOCK" 2>/dev/null || true
+            rmdir "$STALE" 2>/dev/null || true
+            [[ -z "$FRESH" ]] || { echo "goal: another goal is starting in this directory; try again" >&2; exit 1; }
+        fi
         mkdir "$LOCK" 2>/dev/null || { echo "goal: another goal is starting in this directory; try again" >&2; exit 1; }
     else
         echo "goal: another goal is starting in this directory; try again" >&2

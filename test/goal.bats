@@ -222,3 +222,17 @@ GOAL"
   [ "$status" -eq 0 ]
   [ ! -d .claude/ralph-loop.goal.lock ]
 }
+
+@test "goal: a stale lock another start has just taken over is left to it (exit 1)" {
+  mkdir .claude/ralph-loop.goal.lock "$T/slow"
+  touch -t 202001010000 .claude/ralph-loop.goal.lock
+  # The other start takes the lock between this one's age check and its takeover: the first find
+  # answers "old", then the lock becomes new.
+  printf '#!/bin/bash\n%s "$@"\n[ -e "%s/once" ] || { : > "%s/once"; touch .claude/ralph-loop.goal.lock; }\n' "$(command -v find)" "$T/slow" "$T/slow" > "$T/slow/find"
+  chmod +x "$T/slow/find"
+  PATH="$T/slow:$PATH" run bash "$G" "task"
+  [ "$status" -eq 1 ]
+  has "another goal is starting"
+  [ -d .claude/ralph-loop.goal.lock ]
+  [ ! -f "$T/args" ]
+}
