@@ -60,9 +60,16 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
-      # Without ImageMagick the cklph-figma annotation tests skip.
+      # The cklph-figma image tests skip without a `magick` command. Ubuntu 24.04 packages ImageMagick 6, which
+      # takes the same arguments under two other names.
       - name: Install ImageMagick
-        run: sudo apt-get update && sudo apt-get install -y imagemagick
+        run: |
+          sudo apt-get update && sudo apt-get install -y imagemagick
+          # shellcheck disable=SC2016  # the script text must not expand here
+          command -v magick || {
+            printf '%s\n' '#!/bin/sh' 'if [ "$1" = montage ]; then shift; exec montage "$@"; fi' 'exec convert "$@"' | sudo tee /usr/local/bin/magick > /dev/null
+            sudo chmod +x /usr/local/bin/magick
+          }
       - name: cklph-wp (cwp, fake ssh)
         run: bash plugins/cklph-wp/tests/cwp.test.sh
       - name: cklph-youtube (get_transcript.py, offline)
@@ -79,7 +86,10 @@ jobs:
       - name: cklph-audit (scanner wrappers against fake scanners, engine flow)
         run: node --test plugins/cklph-audit/tests/*.test.mjs
       - name: cklph-figma (contrast.mjs, figma-audit.mjs)
-        run: node --test plugins/cklph-figma/tests/*.test.mjs
+        run: |
+          set -o pipefail
+          node --test --test-reporter=tap plugins/cklph-figma/tests/*.test.mjs | tee "$RUNNER_TEMP/figma.tap"
+          grep -qx '# skipped 0' "$RUNNER_TEMP/figma.tap" || { echo 'tests were skipped'; exit 1; }
       - name: cklph-visual-qa (lint-filter.mjs, copy-lint.mjs)
         run: node --test plugins/cklph-visual-qa/tests/*.test.mjs
       - name: cklph-nextjs dependency-cruiser reference (each rule fires on a fixture)
