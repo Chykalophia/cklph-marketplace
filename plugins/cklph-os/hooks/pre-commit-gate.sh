@@ -221,7 +221,7 @@ git_command() {
                     *) args+=("$a") ;;
                 esac
             done
-            [ "$all" = 1 ] && queue_add -u :/
+            [ "$all" = 1 ] && queue_add -u
             [ ${#args[@]} -gt 0 ] && queue_add -- "${args[@]}"
             found_commit ;;
         *) changes_index "$sub" ${w[@]+"${w[@]:$i}"} && cannot "git $sub in the same call" ;;

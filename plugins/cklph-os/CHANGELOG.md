@@ -23,6 +23,7 @@ plugins, the marketplace manifest) live in the root CHANGELOG.
 - The usage log names the project folder (`CLAUDE_PROJECT_DIR`) instead of the current subfolder.
 
 ### Fixed
+- `pre-commit-gate`: with git 2.56, `git commit -a` in a repo with no tracked files is not blocked by mistake.
 - `pre-commit-gate`: commits run from a subfolder, renamed files, partly staged files, and a SKILL.md it
   could not open were passed unchecked. Commits after shell keywords, in `{ }`, behind `sudo`, `time` or
   `env`, in `bash -c` or `eval` were not seen. Commits in two folders in one call are refused. A race
