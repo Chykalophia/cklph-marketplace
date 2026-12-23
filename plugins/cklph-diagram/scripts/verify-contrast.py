@@ -4,7 +4,8 @@
   python3 scripts/verify-contrast.py            every shipped page
   python3 scripts/verify-contrast.py FILE...    only these pages
 
-Each page is drawn at 1440px. Every visible text node, in HTML and in SVG, is
+Each page is drawn at 1440px and at 375px, because text in a drawing that shrinks to
+fit a phone can drop below the large-text size. Every visible text node, in HTML and in SVG, is
 compared with the colours painted behind it: 4.5:1, or 3:1 for large text. The
 measurement is the one check.py uses, so its limits apply here too: it does not
 follow filters (so blurred text is measured as if it were sharp), masks or blend
@@ -28,7 +29,6 @@ import browser_check  # noqa: E402
 ASSETS = ROOT / "skills/diagram/assets"
 GALLERY = ROOT / "gallery"
 LAB = GALLERY / "lab/diagram-lab.html"
-WIDTH = 1440
 # Each worker is a whole browser. More than this starves a small CI runner.
 WORKERS = 2
 # Pages with a script of their own. Any other page may run only the motion controller.
@@ -55,12 +55,14 @@ def findings(chrome: str, path: Path) -> list[str]:
     out = []
     try:
         for name, html in variants(path):
-            result = browser_check.measure(chrome, html, WIDTH, page_scripts=path in SCRIPTED)
-            if not result["read"]:
-                out.append(f"{name}: no visible text was found, so nothing was measured")
-            for node in result["faint"]:
-                ratio = f"{node['ratio']:.2f}:1" if node["known"] else "unmeasurable"
-                out.append(f"{name}: \"{node['s']}\" {ratio}, needs {node['need']}:1")
+            for width in browser_check.WIDTHS:
+                where = f"{name} @{width}px"
+                result = browser_check.measure(chrome, html, width, page_scripts=path in SCRIPTED)
+                if not result["read"]:
+                    out.append(f"{where}: no visible text was found, so nothing was measured")
+                for node in result["faint"]:
+                    ratio = f"{node['ratio']:.2f}:1" if node["known"] else "unmeasurable"
+                    out.append(f"{where}: \"{node['s']}\" {ratio}, needs {node['need']}:1")
     except (OSError, RuntimeError, ValueError) as exc:
         out.append(f"{path.name}: not measured: {exc}")
     return out
@@ -80,7 +82,7 @@ def main(argv: list[str]) -> int:
     bad = [line for lines in results for line in lines]
     for line in bad:
         print(f"FAIL {line}")
-    print(f"{len(paths)} page(s) measured, {len(bad)} finding(s)")
+    print(f"{len(paths)} page(s) checked, {len(bad)} finding(s)")
     return 1 if bad else 0
 
 

@@ -90,9 +90,6 @@ def png_size(path: Path) -> tuple[int, int]:
 
 def render_png(svg: str, out: Path, scale: float, extra_css: str = "") -> Path:
     """Rasterize a standalone SVG at its own size × scale, in headless Chrome."""
-    chrome = browser_check.find_chrome()
-    if not chrome:
-        raise SystemExit("PNG export needs Chrome (set $CHROME)")
     w, h = view_box(svg)
     sized = re.sub(r"<svg\b", f'<svg width="{w}" height="{h}"', svg.split("?>", 1)[-1], count=1)
     page = (f"<!DOCTYPE html><html><head><meta charset='utf-8'><style>"
@@ -101,6 +98,9 @@ def render_png(svg: str, out: Path, scale: float, extra_css: str = "") -> Path:
     errors = self_check.safety_errors(page, exported=True)
     if errors:
         raise SystemExit(f"{out.name}: the drawing fails the safety check: {'; '.join(errors[:3])}")
+    chrome = browser_check.find_chrome()
+    if not chrome:
+        raise SystemExit("PNG export needs Chrome (set $CHROME)")
     with tempfile.TemporaryDirectory() as tmp:
         shot = Path(tmp) / "shot.png"
         why = ""

@@ -81,8 +81,8 @@ WHAT THIS DOES NOT CHECK, deliberately:
 - **What the values mean.** Share, density or count, and how the bins were cut -
   that is the source line's job, and prose is not parsed. Every check here is
   internal consistency between the markup and the drawing.
-- **The tone ramp.** No gate checks fill and stroke opacity;
-  this gate only pairs the accent with its stroke weight.
+- **The tone ramp.** This gate does not check fill and stroke opacity;
+  it only pairs the accent with its stroke weight.
 
 SCOPE: this contract binds `data-bins` on a `<path>`, which no other chart in
 this repo declares. `data-series` (slopegraph), `data-ranks` (bump) and

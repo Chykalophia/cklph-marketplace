@@ -291,9 +291,10 @@ website, is not ours to do.
 C1–C9 are written and enforced on new output, but the inherited `type-*.md`
 references and the pre-baked `assets/example-*.html` files still carry upstream's
 conventions (7–9px labels, `series-*` tokens, single-skin hexes). Their text
-contrast does meet AA: `verify-contrast.py` measures every shipped page, the
-gallery included, in Chrome
-and `verify.sh` fails on a regression.
+contrast is held at AA as far as `verify-contrast.py` can measure it: it opens every
+shipped page, the gallery included, in Chrome at 1440px and 375px, and `verify.sh`
+fails on a regression. It does not see filters, masks or blend modes, it skips
+`aria-hidden` text in an SVG, and `ALLOW_NO_BROWSER=1` skips the measurement.
 
 Measured, not estimated — `lint-a11y.py assets/example-*.html --brand cklph`,
 after the upstream sync (it was 100 files at the original fork):

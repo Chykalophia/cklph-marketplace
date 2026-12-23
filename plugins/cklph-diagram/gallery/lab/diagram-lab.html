@@ -72,9 +72,9 @@ header p{margin:4px 0 0;color:var(--muted);max-width:68ch}
 .bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--panel);border:1px solid var(--line);
   border-radius:10px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
-.ctl{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.ctl{display:flex;max-width:100%;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
 .ctl b{font-weight:600;color:var(--fg);text-transform:uppercase;letter-spacing:.06em;font-size:10.5px}
-.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:7px;overflow:hidden}
 .seg button{font:inherit;font-size:12px;background:transparent;color:var(--fg);border:0;padding:4px 9px;cursor:pointer}
 .seg button+button{border-left:1px solid var(--line)}
 .seg button[aria-pressed="true"]{background:var(--acc-soft);color:var(--acc-ink);font-weight:600}
@@ -96,6 +96,8 @@ button:focus-visible,input:focus-visible,.cv:focus-visible{outline:2px solid var
 .pf{border-top:1px solid var(--grid);padding:8px 16px;font-size:12px;color:var(--muted);display:flex;gap:16px;flex-wrap:wrap}
 .pf i{font-style:normal;color:var(--fg);font-variant-numeric:tabular-nums}
 @media (max-width:820px){.grid{grid-template-columns:minmax(0,1fr)}.cv svg{min-width:520px}}
+/* Wrapped on a phone, the toolbar is too tall to stay over the drawings. */
+@media (max-width:600px){.bar{position:static}}
 
 /* grounds */
 [data-ground="grid"] .win{background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:20px 20px}

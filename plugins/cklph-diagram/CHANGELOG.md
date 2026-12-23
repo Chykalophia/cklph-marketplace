@@ -23,8 +23,10 @@ this forked from.
 - `export_svg.py` never lifts an SVG, a style or a font link out of a comment or an
   attribute.
 - `page_guard.py` opens every page in Chrome inside a sandboxed frame with a content
-  security policy: no page script, no request except Google Fonts, no local file.
-  It holds even when the safety rules miss something.
+  security policy: no request except Google Fonts, no local file, and no page script
+  but the motion controller. It holds even when the safety rules miss something. The
+  repository's own contrast gate also runs the scripts of two pages it ships, the style
+  lab and the example index.
 - The browser check takes its result only from its own script, so a page cannot
   report a pass for itself.
 - `install.sh --bundle` packs tracked files and the four shipped brands only. A
@@ -35,10 +37,11 @@ this forked from.
 
 ### Added
 
-- The browser check measures the contrast of all visible text against the colours
+- The browser check measures the contrast of visible text against the colours
   painted behind it, so faded text, paper on paper and text on a node are caught.
+  Text marked `aria-hidden` inside an SVG is exempt.
 - `scripts/verify-contrast.py`, run by `verify.sh`, measures every shipped
-  page, all of `gallery/` included.
+  page, all of `gallery/` included, at 1440px and at 375px.
 - `scripts/test-lint.py` and `scripts/test-extractors.py`.
 - A commands table in the README.
 
@@ -52,6 +55,10 @@ this forked from.
   is now `#6e6f73`.
 - The scroller around a diagram takes keyboard focus and has a name. Pages made
   with an earlier scaffold fail A8 until `scaffold.py` runs on them again.
+- The arrow keys scroll a wide animated diagram while its scroller has focus, instead
+  of changing the step. The motion controller changed, so an animated page made
+  earlier fails `self_check.py` until its controller is replaced: run `scaffold.py --motion`
+  on it again, or copy the script from `template-motion.html`.
 - `check.py` measures a true 375px page and checks the whole drawn route.
 - The docs say what the scripts check and that a person reviews the rest.
 - The README and `SKILL.md` say plainly that the shipped examples do not yet meet
@@ -69,6 +76,11 @@ this forked from.
 - Text contrast in 12 gallery pages, fixed in their build scripts. The caption of
   Dark Node UI ran off its canvas, the sparklines of Annotated Report covered their
   labels, and Depth of Field now names its blurred nodes in the prose.
+- The `5/5` badge of the queue example on a phone, and the style lab toolbar, which ran
+  off a phone screen.
+- Soft lines and arrowheads in the examples use the same soft colour as the text.
+- PNG export checks a drawing for safety before it looks for Chrome, so the tests pass
+  with `ALLOW_NO_BROWSER=1` on a machine without Chrome.
 - The full examples put cards at heading level 2, and a keyboard can reach their
   scrollers.
 - The gallery index scrolls on a short window instead of hiding the preview.

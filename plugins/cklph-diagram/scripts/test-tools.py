@@ -10,8 +10,10 @@ Each case asserts what the tool produced or refused, not that a code path ran.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import importlib.util
+import io
 import json
 import re
 import shutil
@@ -399,6 +401,59 @@ def test_contrast_gate_covers_every_page() -> None:
     case("the contrast gate measures every page in the gallery and the assets", bool(pages) and not missed,
          f"{len(missed)} left out: {missed[:3]}")
 
+    # Text that is large at 1440px and small on a phone needs the higher ratio there.
+    seen = []
+
+    def measure(chrome, html, width, page_scripts=False):
+        seen.append(width)
+        if width == 375:
+            return {"read": 1, "faint": [{"s": "5/5", "ratio": 3.66, "known": True, "need": 4.5}]}
+        return {"read": 1, "faint": []}
+
+    checker = vc.browser_check
+    real = checker.measure, checker.find_chrome
+    checker.measure, checker.find_chrome = measure, lambda: "chrome"
+    said = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(said):
+            code = vc.main([str(vc.ASSETS / "template.html")])
+    finally:
+        checker.measure, checker.find_chrome = real
+    case("the contrast gate fails on text that is too faint only on a phone",
+         code == 1 and sorted(seen) == [375, 1440] and "@375px" in said.getvalue(), f"{code} {seen} {said.getvalue()}")
+
+
+def test_soft_colour() -> None:
+    """One page, one soft colour: strokes and arrowheads must not keep a paler one than the text."""
+    stale = [p.name for p in sorted((SCRIPTS.parent / "assets").glob("example-*.html"))
+             if re.search(r"(?<!--side-stroke:)#(?:7a8399|8e98ac)\b", p.read_text(encoding="utf-8"))]
+    case("the shipped examples draw soft lines in the soft colour of their text", not stale, stale[:3])
+
+
+def test_scroller_keys() -> None:
+    """A focused scroller keeps its arrow keys while there is something to scroll to."""
+    import browser_check
+    import page_guard
+    import self_check
+
+    probe = """
+    const root = document.querySelector('[data-motion-root]'), box = root.querySelector('.diagram-container, .diagram-wrap');
+    const press = (on, key) => {
+      const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      on.dispatchEvent(e);
+      return [e.defaultPrevented, +root.dataset.stepCurrent];
+    };
+    press(root, 'Home');
+    report({ box: press(box, 'ArrowRight'), root: press(root, 'ArrowRight') });
+    """
+    chrome = browser_check.find_chrome()
+    for page in ("template-motion.html", "example-queue-animated.html"):
+        html = (SCRIPTS.parent / "assets" / page).read_text(encoding="utf-8")
+        for width, want in ((375, {"box": [False, 0], "root": [True, 1]}), (1440, {"box": [True, 1], "root": [True, 2]})):
+            got, err = page_guard.evaluate(chrome, html, probe, width=width, height=900, window=(1440, 900), timeout=60,
+                                           allow=self_check.controller_hashes(html))
+            case(f"arrow keys on the scroller of {page} at {width}px", got == want, f"{got} {err[-200:]}")
+
 
 def main() -> int:
     with tempfile.TemporaryDirectory() as t:
@@ -413,10 +468,12 @@ def main() -> int:
         test_svg_css()
         test_export_comments()
         test_contrast_gate_covers_every_page()
+        test_soft_colour()
         test_dotted_names(tmp)
         test_failed_chrome(tmp)
         if not STATIC:
             test_export(tmp)
+            test_scroller_keys()
     print(f"\n{'all cases pass' if not failures else f'{len(failures)} case(s) failed'}")
     return 1 if failures else 0
 

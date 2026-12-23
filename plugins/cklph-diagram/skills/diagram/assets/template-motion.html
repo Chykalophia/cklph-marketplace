@@ -430,6 +430,9 @@
             return;
           }
           if (!(event.key in keys)) return;
+          // A focused scroller needs its arrow keys to show the rest of a wide diagram.
+          if (event.key.startsWith('Arrow') && event.target.matches('.diagram-container, .diagram-wrap')
+            && event.target.scrollWidth > event.target.clientWidth) return;
           event.preventDefault();
           pause(false);
           render(keys[event.key], true);
