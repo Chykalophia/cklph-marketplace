@@ -5,7 +5,9 @@ This file says how a change reaches `main`.
 
 ## Every change
 1. Work on a branch. Nothing is committed straight to `main`.
-2. Turn on the client-name guard once per clone: `git config core.hooksPath .githooks`.
+2. Turn on the client-name and credential guards once per clone: `git config core.hooksPath .githooks`. The
+   name guard needs the private denylist, and refuses every commit without it. No access to the private repo?
+   Leave the hooks off, and a maintainer runs the scan before merging.
 3. A change to a plugin bumps `version` in its `plugin.json` and adds the matching `CHANGELOG.md` entry.
    A lockfile change counts when the plugin installs from it. Copy a changed `description` to
    `.claude-plugin/marketplace.json` word for word.

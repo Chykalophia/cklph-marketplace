@@ -11,7 +11,8 @@ Format: [Keep a Changelog](https://keepachangelog.com).
 - `scripts/check_catalog.py`, run in CI: fails on invalid frontmatter, a version with no CHANGELOG entry,
   a catalog description that drifted, or an unlisted plugin.
 - Dependabot for GitHub Actions and npm.
-- `scripts/scan-credentials.sh`, run by the pre-commit hook and in CI: refuses known key formats.
+- `scripts/scan-credentials.sh`, run by the git hooks and in CI: refuses known key formats.
+- `commit-msg` and `pre-push` hooks: scan messages, and every commit being pushed, for client names and credentials.
 
 ### Changed
 - CI runs with a read-only token, actions pinned to commit SHAs, a time limit on every job, and cancels

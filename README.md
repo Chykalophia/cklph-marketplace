@@ -160,9 +160,9 @@ cklph-marketplace/
 │   │   └── hooks/                    # pre-commit-gate · nextjs-quality-check · security-check · destructive-command-gate · gateguard · skill-usage-log · reply-shape-context
 │   ├── cklph-nextjs/                 # Next.js + Supabase house style (17 skills)
 │   └── …                             # one directory per plugin in marketplace.json
-├── scripts/scan_identifiers.py       # client-name guard (the pre-commit hook runs it)
+├── scripts/scan_identifiers.py       # client-name guard (the git hooks run it)
 ├── scripts/check_catalog.py          # manifests, versions and frontmatter (CI runs it)
-├── .githooks/pre-commit              # opt-in: git config core.hooksPath .githooks
+├── .githooks/                        # pre-commit · commit-msg · pre-push, opt-in: git config core.hooksPath .githooks
 ├── templates/                        # AGENTS.md · CLAUDE.md · STATE.md starters
 ├── test/                             # bats tests for the hooks
 ├── STANDARD.md                       # the spec everything follows
@@ -193,9 +193,11 @@ client denylist. The denylist is not here: hashes of names can be guessed, so it
 marketplace. The scanner reads it from `$CKLPH_IDENTIFIER_DENYLIST`, or from a
 `cklph-marketplace-private` checkout next to this one, and fails closed (exit 2) when it finds neither.
 
-The same hook runs `scripts/scan-credentials.sh`, which refuses a commit that holds a known key format. CI runs it on every tracked file.
+`scripts/scan-credentials.sh` refuses known key formats. CI runs it on every tracked file.
 
-Turn on the pre-commit hook once per clone. It scans exactly what you staged:
+Three hooks run both scans: `pre-commit` on what you staged, `commit-msg` on the message, and `pre-push` on every
+commit the remote does not have yet, so a name that a later commit removed is still caught. Turn them on once per
+clone. They are a safety net: `--no-verify` skips them.
 
 ```bash
 git config core.hooksPath .githooks
