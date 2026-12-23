@@ -104,6 +104,11 @@ want "PERSIST=45 accepted" "$?" 0
 want "PERSIST=45 passed to ssh as ControlPersist=45" "$(grep -o 'ControlPersist=[0-9]*' "$LOG" | sort -u)" "ControlPersist=45"
 run_cwp 1 down >/dev/null 2>&1
 
+# The watchdog closes the master by itself, so its socket path must reach it as data.
+EXTRA_ENV="CKLPH_WP_MAXLIFE=1 CKLPH_WP_CM=cm';touch\${IFS}RAN;'" run_cwp 1 up >/dev/null 2>&1
+sleep 2
+want "a quote in the socket path is not run by the watchdog" "$([ -e "$TMP/proj/RAN" ] && echo ran || echo none)" none
+
 echo "== meta keys"
 for k in _elementor_data my.key ns:key a-b; do
     run_cwp unset meta-read 12 "$k" >/dev/null 2>&1
