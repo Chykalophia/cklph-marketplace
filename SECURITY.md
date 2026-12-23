@@ -11,7 +11,8 @@ Include the plugin and its version, what an attacker controls, the steps to repr
 Never include real client data or working credentials.
 
 ## Supported versions
-Only the newest version of each plugin gets fixes. Update with `claude plugin marketplace update cklph`.
+Only the newest version of each plugin gets fixes. Update with `claude plugin marketplace update cklph`,
+then `claude plugin update <name>@cklph`, and restart Claude Code.
 
 ## Scope
 In scope: anything these plugins run on your machine (hooks, scripts, the `vuln-intel-ext` server), what
