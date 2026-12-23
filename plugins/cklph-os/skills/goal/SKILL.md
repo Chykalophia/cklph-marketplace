@@ -32,12 +32,14 @@ The same text comes back every round without this conversation, so it must stand
 ## 3. Start
 From the session's working directory, never after a `cd` (Ralph's state file lives there). Pass
 the prompt on stdin through a quoted heredoc, never inside double quotes: the shell would run a
-backticked check and expand `$` before Ralph saw the text.
+backticked check and expand `$` before Ralph saw the text. The closing line must not appear on a
+line of its own in the prompt, or the shell ends the prompt there and runs the rest as commands;
+keep this delimiter, or pick another if the prompt contains it.
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/scripts/goal-start.sh" [--max-iterations N] <<'GOAL'
+"${CLAUDE_PLUGIN_ROOT}/scripts/goal-start.sh" [--max-iterations N] <<'CKLPH_GOAL_PROMPT_END'
 <loop prompt>
-GOAL
+CKLPH_GOAL_PROMPT_END
 ```
 
 Use the user's number if they gave one; otherwise leave the default 20 (ask for 40 to 50 on a large
