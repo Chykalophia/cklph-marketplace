@@ -87,3 +87,11 @@ test('a missing current screenshot is a finding, never a silent pass', () => {
     assert.match(miss.message, /current screenshot/i);
   }
 });
+
+test('a canonical that points somewhere else is a regression; a new H1 count is only a change', () => {
+  const page = (o) => ({ url: 'u', status: 200, analytics: {}, h1Count: 1, canonical: 'https://a.test/', ...o });
+  const run = (cur) => evaluate(page(), page(cur), { config: {} });
+  assert.equal(run({ canonical: 'https://b.test/' }).find((x) => x.id === 'SE2').status, 'regressed');
+  assert.equal(run({ h1Count: 2 }).find((x) => x.id === 'SE3').status, 'changed');
+  assert.equal(run({ h1Count: 0 }).find((x) => x.id === 'SE3').status, 'regressed');
+});

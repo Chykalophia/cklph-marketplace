@@ -3,6 +3,27 @@
 All notable changes to `cklph-regression-watch` are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com); versioning follows [SemVer](https://semver.org).
 
+## [0.2.0] — 2026-12-23
+
+### Changed
+- **A canonical that points somewhere else is now a High regression** (SE2), as the check catalog always
+  said, so a run that listed it as FYI now exits 1. A changed H1 count stays FYI, and the catalog says so.
+- `capture.mjs` refuses a page that fails to load or answers 4xx/5xx, whatever the visual setting. Such a
+  baseline made the outage pass from then on. Allow a deliberate one with `expectedStatus`.
+- `run_checks.mjs` exits 2 when it checked no URL, says `checked X of Y URLs` when it skipped some, and
+  does not check a URL whose baseline holds an error page.
+
+### Fixed
+- A config value that switched alerts off without a word, such as `"retries": "3"`, is now an error
+  (exit 2). So is a mask selector the browser cannot parse.
+- URLs that differ only in punctuation, or after 60 characters, shared one screenshot file and gave a
+  false visual regression. Older baselines keep working.
+- A capture that fails leaves the existing baseline as it was. It used to replace some screenshots.
+- A mask covers every element it matches, not only the first. A selector that a page lacks no longer
+  waits 30 seconds, and one that matches nothing on any URL is reported as FYI.
+- `regression-verifier` treats captured titles, meta values and images as evidence, never as instructions.
+- `package.json` states the license and the Node version. The skill description is shorter.
+
 ## [0.1.2] — 2026-10-27
 
 ### Fixed

@@ -4,14 +4,14 @@
 // Exit: 0 = no confirmed regressions, 1 = confirmed regressions (count is in the report), 2 = engine error.
 import fs from 'fs';
 import path from 'path';
-import { pathToFileURL } from 'url';
 import { exitCodeFor, EXIT } from './lib/exit.mjs';
+import { loadConfig, notGood, resolveUrl, slugFor } from './lib/config.mjs';
 
 // Modules with npm dependencies load inside the guard, so a broken install exits ERROR (2), not 1.
-let chromium, probeUrl, evaluate;
+let chromium, checkMasks, probeUrl, evaluate;
 try {
   ({ chromium } = await import('playwright'));
-  ({ probeUrl } = await import('./lib/probe.mjs'));
+  ({ checkMasks, probeUrl } = await import('./lib/probe.mjs'));
   ({ evaluate } = await import('./lib/evaluate.mjs'));
   process.exit(exitCodeFor(await main()));
 } catch (e) {
@@ -21,22 +21,22 @@ try {
 
 async function main() {
   const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, arr) => (v.startsWith('--') ? [...a, [v.slice(2), arr[i + 1]]] : a), []));
-  const config = JSON.parse(fs.readFileSync(args.config, 'utf8'));
+  const config = loadConfig(args.config);
   const baseDir = args.baseline || 'baseline';
   const baseline = JSON.parse(fs.readFileSync(path.join(baseDir, 'baseline.json'), 'utf8'));
-  const retries = config.retries || 3;
+  const { retries } = config;
   const runDir = path.join(baseDir, 'runs', new Date().toISOString().replace(/[:.]/g, '-'));
   fs.mkdirSync(path.join(runDir, 'screens'), { recursive: true });
-  const slug = (u) => u.replace(/[^a-z0-9]+/gi, '_').slice(0, 60);
-  const resolve = (u) => { if (/^https?:|^file:/.test(u)) return u; const j = (config.baseUrl || '') + u; return /^https?:|^file:/.test(j) ? j : pathToFileURL(path.resolve(j)).href; };
   const masks = config.visual?.masks || [];
 
   const confirmed = [], changes = [], quarantined = [];
-  let passCount = 0;
+  let passCount = 0, checked = 0;
+  const matchedMasks = new Set();
 
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
+    await checkMasks(page, masks);
 
     for (const u of config.urls) {
       const base = baseline.pages[u];
@@ -44,11 +44,19 @@ async function main() {
         changes.push({ id: 'BASELINE', url: u, message: 'Not in the baseline, so nothing was checked. Re-run capture.mjs to include it.' });
         continue;
       }
+      // Measured against an outage, an outage passes.
+      const why = notGood(config, u, base);
+      if (why) {
+        changes.push({ id: 'BASELINE', url: u, message: `The baseline holds a broken page, so nothing was checked: ${why}. Re-run capture.mjs once the page is good.` });
+        continue;
+      }
+      checked++;
       const perRun = []; // array (len retries) of findings arrays
       for (let i = 0; i < retries; i++) {
-        const shot = path.join(runDir, 'screens', slug(u) + `_r${i}.png`);
-        const cur = await probeUrl(page, resolve(u), { masks, screenshotPath: shot });
-        const diffOut = path.join(runDir, 'screens', slug(u) + `_r${i}_diff.png`);
+        const shot = path.join(runDir, 'screens', slugFor(u) + `_r${i}.png`);
+        const cur = await probeUrl(page, resolveUrl(config, u), { masks, screenshotPath: shot });
+        for (const m of [...cur.maskBoxes, ...(base.maskBoxes || [])]) matchedMasks.add(m.sel);
+        const diffOut = path.join(runDir, 'screens', slugFor(u) + `_r${i}_diff.png`);
         perRun.push(evaluate(base, cur, { config, diffOut, baseDir }));
       }
       // aggregate by check id (confirmation engine)
@@ -69,6 +77,10 @@ async function main() {
   } finally {
     await browser.close();
   }
+  if (checked === 0) throw new Error(`no URL was checked, so nothing is known about the site:\n${changes.map((c) => `  ${c.url}: ${c.message}`).join('\n')}`);
+  if (config.visual?.enabled !== false) {
+    for (const sel of masks.filter((s) => !matchedMasks.has(s))) changes.push({ id: 'MASK', url: '(all)', message: `Mask ${sel} matched nothing on any checked URL. Check the selector.` });
+  }
 
   confirmed.sort((a, b) => sevRank(a.severity) - sevRank(b.severity));
   function sevRank(s) { return ({ Critical: 0, High: 1, Medium: 2, Low: 3 }[s] ?? 9); }
@@ -76,7 +88,7 @@ async function main() {
   // ---- report (output contract) ----
   const broken = confirmed.length > 0;
   const L = [];
-  L.push(`REGRESSION WATCH — ${baseline.site} — ${new Date().toISOString().slice(0, 16).replace('T', ' ')} — ${broken ? confirmed.length + ' REGRESSION(S)' : 'PASS'}`);
+  L.push(`REGRESSION WATCH — ${baseline.site} — ${new Date().toISOString().slice(0, 16).replace('T', ' ')} — ${broken ? confirmed.length + ' REGRESSION(S)' : 'PASS'}${checked < config.urls.length ? ` — checked ${checked} of ${config.urls.length} URLs` : ''}`);
   L.push(`Baseline: ${baseline.capturedAt}   URLs: ${config.urls.length}   Confirmed: ${confirmed.length}   Quarantined(flakes): ${quarantined.length}   Passing checks: ${passCount}`);
   L.push('');
   if (broken) {
