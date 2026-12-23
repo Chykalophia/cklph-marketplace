@@ -2,7 +2,7 @@
 # Start a Ralph loop for the goal skill with fixed defaults.
 #
 # Usage: goal-start.sh [--max-iterations N] PROMPT...
-#        goal-start.sh [--max-iterations N] <<'END'    (prompt on stdin, kept literal)
+#        goal-start.sh [--max-iterations N] <<'CKLPH_GOAL_PROMPT_END'   (stdin, literal; pick another end line if the prompt has it)
 #
 # Runs the official ralph-loop plugin's setup script with --completion-promise DONE and
 # --max-iterations N (default 20). Run it from the session's working directory: Ralph's Stop
