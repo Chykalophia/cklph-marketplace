@@ -11,7 +11,7 @@
 set -uo pipefail
 HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 # shellcheck source=lib/untrusted-target.sh
-. "$HERE/lib/untrusted-target.sh" || { echo "variant-sweep.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
+. "$HERE/lib/untrusted-target.sh" || { printf '[]\n'; echo "variant-sweep.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 guard_target "${1:-.}"
 
 ROOT="${1:-.}"
@@ -19,8 +19,7 @@ SEED="${2:-}"
 
 if [ ! -e "$ROOT" ]; then echo "variant-sweep.sh: root not found: $ROOT, nothing scanned." >&2; printf '[]\n'; exit 0; fi
 if [ -z "$SEED" ]; then echo "variant-sweep.sh: no seed pattern given, nothing scanned." >&2; printf '[]\n'; exit 0; fi
-MAX="${VARIANT_SWEEP_MAX:-300}"
-case "$MAX" in ''|*[!0-9]*|0) echo "variant-sweep.sh: VARIANT_SWEEP_MAX='$MAX' is not a positive whole number, using 300." >&2; MAX=300 ;; esac
+MAX="$(positive_env variant-sweep.sh VARIANT_SWEEP_MAX 300)"
 
 SEEDFILE=""
 if [ -f "$SEED" ]; then SEEDFILE="$SEED"; SEEDTEXT="$(cat "$SEED" 2>/dev/null || true)"; else SEEDTEXT="$SEED"; fi

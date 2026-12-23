@@ -11,7 +11,7 @@
 set -uo pipefail
 HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 # shellcheck source=lib/untrusted-target.sh
-. "$HERE/lib/untrusted-target.sh" || { echo "docsdrift.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
+. "$HERE/lib/untrusted-target.sh" || { printf '[]\n'; echo "docsdrift.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 guard_target "${1:-.}"
 
 ROOT="${1:-.}"
@@ -22,7 +22,7 @@ ENTRIES=""
 
 json_escape() {
   local s="$1"
-  s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$'\t'/\\t}"
+  s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$'\t'/\\t}"; s="${s//[[:cntrl:]]/ }"
   printf '%s' "$s"
 }
 

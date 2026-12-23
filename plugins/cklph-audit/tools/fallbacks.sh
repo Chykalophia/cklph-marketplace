@@ -14,14 +14,14 @@
 set -uo pipefail
 HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 # shellcheck source=lib/untrusted-target.sh
-. "$HERE/lib/untrusted-target.sh" || { echo "fallbacks.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
+. "$HERE/lib/untrusted-target.sh" || { printf '[]\n'; echo "fallbacks.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 guard_target "${1:-.}"
 
 ROOT="${1:-.}"
 [ "$ROOT" != "/" ] && ROOT="${ROOT%/}"
 [ $# -gt 0 ] && shift
 HAVE_GLOBS=$#
-MAX="${FALLBACKS_MAX:-500}"
+MAX="$(positive_env fallbacks.sh FALLBACKS_MAX 500)"
 
 if [ ! -e "$ROOT" ]; then echo "fallbacks.sh: root not found: $ROOT, nothing scanned." >&2; printf '[]\n'; exit 0; fi
 

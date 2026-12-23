@@ -47,10 +47,10 @@ if command -v semgrep >/dev/null 2>&1; then
     "$TARGET" > "$REPORT" 2> "$WORK/semgrep.err"
   RC=$?
   if [ ! -s "$REPORT" ]; then
-    echo "supplychain.sh: semgrep failed (exit $RC, no output): $(head -c 300 "$WORK/semgrep.err") — zero semgrep-ci findings means the scan did not run, not that CI is clean." >&2
+    echo "supplychain.sh: semgrep failed (exit $RC, no output): $(error_text < "$WORK/semgrep.err") — zero semgrep-ci findings means the scan did not run, not that CI is clean." >&2
   else
     # 0 = ran, 1 = findings with --error; anything else is a failure even when JSON was written
-    [ "$RC" -le 1 ] || echo "supplychain.sh: semgrep exited $RC but wrote output: $(head -c 300 "$WORK/semgrep.err") — semgrep-ci findings may be incomplete." >&2
+    [ "$RC" -le 1 ] || echo "supplychain.sh: semgrep exited $RC but wrote output: $(error_text < "$WORK/semgrep.err") — semgrep-ci findings may be incomplete." >&2
     node -e '
       let r;
       try { r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); }

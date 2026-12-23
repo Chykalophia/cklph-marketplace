@@ -126,3 +126,45 @@ test('every wrapper that prints findings sends them through the filter', () => {
   for (const f of fs.readdirSync(TOOLS).filter(n => n.endsWith('.sh') && !NONE[n]))
     assert.match(fs.readFileSync(path.join(TOOLS, f), 'utf8'), /\| redact_out\b/, `${f} never calls redact_out`);
 });
+
+test('no wrapper prints a secret from the error output of a scanner', t => {
+  const s = sandbox(t);
+  s.put('package.json', '{}');
+  const boom = `echo "${'x'.repeat(290)} ${AWS}" >&2; exit 3`;
+  for (const n of ['semgrep', 'gitleaks', 'npx', 'jscpd']) s.stub(n, `case "$*" in *--help*) exit 0;; esac\n${boom}`);
+  for (const [tool, args] of [['sast.sh', [s.repo]], ['secrets.sh', [s.repo]], ['deadcode.sh', ['--trust-repo-tools', s.repo]], ['layering.sh', ['--trust-repo-tools', s.repo]], ['dry.sh', [s.repo]]]) {
+    const r = s.run(tool, args);
+    assert.match(r.stderr, /xxxx \[REDACTED/, `${tool}: ${r.stderr}`);
+    assert.ok(!r.stderr.includes('AKIA'), `${tool} printed a secret, or the start of one`);
+  }
+  const raw = fs.readdirSync(TOOLS).filter(f => f.endsWith('.sh') && /echo "[^\n]*\$\(head -c/.test(fs.readFileSync(path.join(TOOLS, f), 'utf8')));
+  assert.deepEqual(raw, [], 'every message quotes a scanner through error_text');
+});
+
+test('the tags of the trusted tools belong to the audited repo, not to the folder they start in', t => {
+  const s = sandbox(t);
+  s.put('package.json', '{}');
+  s.put('a.ts', 'x\n');
+  s.put('tsconfig.json', '{}');
+  const want = s.redact(['filter', s.repo], AWS).stdout;
+  assert.match(want, TAG);
+  const knip = `{"issues":[{"file":"a.ts","exports":[{"name":"${AWS}","line":1}]}]}`;
+  const cruise = `{"modules":[{"source":"a.ts","dependencies":[{"resolved":"${AWS}","rules":[{"name":"r"}]}]}]}`;
+  const eslint = `[{"filePath":"a.ts","messages":[{"ruleId":"@typescript-eslint/no-floating-promises","line":1,"message":"${AWS}"}]}]`;
+  s.stub('npx', `case "$*" in *knip*) echo '${knip}';; *depcruise*) echo '${cruise}';; *print-config*) echo '{"rules":{"@typescript-eslint/no-floating-promises":[2]}}';; *eslint*) echo '${eslint}';; esac`);
+  for (const tool of ['deadcode.sh', 'layering.sh', 'await.sh']) {
+    const r = s.run(tool, ['--trust-repo-tools', s.repo]);
+    assert.ok(r.stdout.includes(want), `${tool}: ${r.stdout}${r.stderr}`);
+  }
+});
+
+test('without node, docsdrift.sh hides its tokens', t => {
+  const s = sandbox(t);
+  s.put('README.md', `see \`x/${AWS}\`\n`);
+  const bin = path.join(s.base, 'nonode');
+  fs.mkdirSync(bin);
+  for (const p of ['git', 'grep', 'sed', 'tr', 'cat']) fs.symlinkSync(spawnSync('/bin/sh', ['-c', `command -v ${p}`], { encoding: 'utf8' }).stdout.trim(), path.join(bin, p));
+  const r = s.run('docsdrift.sh', [s.repo, path.join(s.repo, 'README.md')], { PATH: bin });
+  assert.ok(!r.stdout.includes(AWS), r.stdout);
+  assert.equal(JSON.parse(r.stdout)[0].line, 1, 'the finding itself stays');
+});

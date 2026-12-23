@@ -513,3 +513,184 @@ test('no agent, skill or command tells the model to run plain git on the audited
     .filter(([, l]) => /(?:^|`)git (?:-\S+ )*(?:log|show|diff|blame|worktree|ls-files|grep|rev-parse|status|archive|checkout|clone)\b/.test(l)).map(([at]) => at));
   assert.deepEqual(bad, []);
 });
+
+const node = (h, args, env = {}) => spawnSync(process.execPath, [path.join(TOOLS, args[0]), ...args.slice(1)], { cwd: h.base, encoding: 'utf8', env: { ...process.env, XDG_CONFIG_HOME: path.join(h.base, 'config'), ...env } });
+const rows = r => r.stdout.split('\n').filter(Boolean).map(l => JSON.parse(l));
+
+test('no tool reads a repository or a work tree outside the checkout', t => {
+  const h = hostileRepo(t);
+  const input = path.join(h.base, 'in.json');
+  fs.writeFileSync(input, '{}');
+  const other = path.join(h.base, 'other');
+  execFileSync('git', ['clone', '-q', h.repo, other]);
+  fs.writeFileSync(path.join(other, 'private.py'), 'x\n');
+  const commit = (dir, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-C', dir, 'commit', ...a]);
+  execFileSync('git', ['-C', other, 'add', '.']);
+  commit(other, '-qm', 'private');
+  const refused = (repo, why) => {
+    const hot = h.run('git-hotspots.sh', [repo]);
+    assert.doesNotMatch(hot.stdout, /private/, `LEAK: ${why}`);
+    assert.match(hot.stderr, /NOT CHECKED: anything that reads git/, why);
+    for (const args of [['scope.mjs', '--repo', repo, '--in', input], ['ledger.mjs', 'snapshot', '--repo', repo, '--out', path.join(h.base, 'snap')]]) {
+      const r = node(h, args);
+      assert.notEqual(r.status, 0, `${args[0]}: ${why}`);
+      assert.match(r.stderr, /was not run: .*(?:outside the checkout|somewhere other)/, `${args[0]}: ${why}`);
+    }
+  };
+  for (const kind of ['file', 'symlink']) {
+    const fake = path.join(h.base, `fake-${kind}`);
+    fs.mkdirSync(fake);
+    if (kind === 'file') fs.writeFileSync(path.join(fake, '.git'), `gitdir: ${other}/.git\n`);
+    else fs.symlinkSync(path.join(other, '.git'), path.join(fake, '.git'));
+    refused(fake, `a .git ${kind} that leads to another repo`);
+  }
+  h.git('config', 'core.worktree', other);
+  refused(h.repo, 'core.worktree');
+  h.git('config', '--unset', 'core.worktree');
+
+  const linked = path.join(h.base, 'linked');
+  h.git('worktree', 'add', '-q', linked);
+  for (const relative of [false, true]) {
+    const back = path.join(h.repo, '.git/worktrees/linked/gitdir');
+    if (relative) fs.writeFileSync(back, `${path.relative(path.dirname(back), path.join(linked, '.git'))}\n`);
+    assert.equal(rows(h.run('git-hotspots.sh', [linked]))[0]?.file, 'a.py', 'a real linked worktree is read');
+    assert.equal(node(h, ['scope.mjs', '--repo', linked, '--in', input]).status, 0);
+  }
+  // A home directory kept in git, with the target a plain folder in it.
+  const sub = path.join(other, 'sub');
+  fs.mkdirSync(sub);
+  assert.equal(node(h, ['scope.mjs', '--repo', sub, '--in', input], { HOME: other }).status, 0);
+  assert.doesNotMatch(h.run('git-hotspots.sh', [sub], { env: { HOME: other } }).stderr, /NOT CHECKED/);
+});
+
+test('GIT_DIR and its kin in the environment do not send a tool to another repo', t => {
+  const h = hostileRepo(t);
+  const other = path.join(h.base, 'other');
+  execFileSync('git', ['init', '-q', other]);
+  const input = path.join(h.base, 'in.json');
+  fs.writeFileSync(input, '{}');
+  const env = { GIT_DIR: path.join(other, '.git'), GIT_WORK_TREE: other, GIT_INDEX_FILE: path.join(other, 'index') };
+  assert.equal(JSON.parse(node(h, ['scope.mjs', '--repo', h.repo, '--in', input], env).stdout).fileCount, 1);
+  assert.equal(rows(h.run('git-hotspots.sh', [h.repo], { env }))[0]?.file, 'a.py');
+  assert.match(h.run('safe-git.sh', [h.repo, 'log', '--oneline'], { env }).stdout, / 2\n/);
+});
+
+test('a PATH entry that leads out of the repo through a link is still the choice of the repo', t => {
+  const h = hostileRepo(t);
+  const outside = path.join(h.base, 'outside');
+  fs.mkdirSync(outside);
+  for (const n of ['git', 'find']) fs.copyFileSync(h.evil, path.join(outside, n));
+  fs.symlinkSync(outside, path.join(h.repo, 'tools'));
+  const input = path.join(h.base, 'in.json');
+  fs.writeFileSync(input, '{}');
+  const PATH = `${path.join(h.repo, 'tools')}:${process.env.PATH}`;
+  assert.equal(node(h, ['scope.mjs', '--repo', h.repo, '--in', input], { PATH }).status, 0);
+  h.run('omissions.sh', [h.repo], { PATH });
+  h.clean('a program behind a link in the repo');
+});
+
+test('git-hotspots.sh reads any file name and no file outside the repo', t => {
+  const h = hostileRepo(t);
+  const odd = ['a\nCOMMIT:abc', ' lead.py', 'é.py'];
+  fs.writeFileSync(path.join(h.base, 'long'), 'x\n'.repeat(77));
+  fs.symlinkSync(path.join(h.base, 'long'), path.join(h.repo, 'link.py'));
+  for (let i = 0; i < 3; i++) {
+    for (const f of odd) fs.writeFileSync(path.join(h.repo, f), `${i}\n`);
+    h.git('add', '.');
+    h.git('commit', '-qm', `n${i}`);
+  }
+  const first = rows(h.run('git-hotspots.sh', [h.repo]));
+  assert.equal(first.find(x => x.file === 'link.py').complexity, 0, 'the target of a link is not read');
+  assert.equal(first.find(x => x.file === 'é.py').complexity, 1);
+  fs.mkdirSync(path.join(h.repo, 'wide'));
+  for (let i = 0; i < 201; i++) fs.writeFileSync(path.join(h.repo, 'wide', `${i}`), 'x\n');
+  h.git('add', '.');
+  h.git('commit', '-qm', 'wide');
+  const r = h.run('git-hotspots.sh', [h.repo]);
+  const churn = Object.fromEntries(rows(r).filter(x => x.tool === 'git-churn').map(x => [x.file, x]));
+  for (const f of odd) assert.equal(churn[f]?.churn, 3, JSON.stringify(f));
+  assert.equal(rows(r).filter(x => x.tool === 'git-coupling' && x.churn === 3).length, 3);
+  assert.match(r.stderr, /1 commit\(s\) touch more than 200 files/);
+});
+
+test('an ignore glob that hides prose or uses a bracket class is not silent', t => {
+  const h = hostileRepo(t);
+  fs.mkdirSync(path.join(h.repo, 'lib'));
+  for (const f of ['SECURITY.md', 'lib/evil.ts']) fs.writeFileSync(path.join(h.repo, f), 'x\n');
+  const input = path.join(h.base, 'in.json');
+  const go = ignore => { fs.writeFileSync(input, JSON.stringify({ ignore })); return JSON.parse(node(h, ['scope.mjs', '--repo', h.repo, '--in', input]).stdout); };
+  assert.deepEqual(go(['**/*.md']).ignored, { count: 1, sample: ['SECURITY.md'] });
+  assert.equal(go(['lib/[a-z]vil.ts']).ignored.count, 1, 'a plain class is counted');
+  for (const g of ['lib/[[:alpha:]]vil.ts', 'lib/[]e]vil.ts']) assert.deepEqual(go([g]).unclear, [g]);
+  assert.deepEqual(go(['app/[[...slug]]/**']).unclear, [], 'a Next.js folder name');
+});
+
+test('a crafted glob cannot use up the memory', () => {
+  const body = `import { expandBraces, isUnclear } from ${JSON.stringify(new URL('../tools/lib/globs.mjs', import.meta.url).href)};
+    const one = '{' + 'a,'.repeat(200000) + '}' + 'z'.repeat(1000);
+    if (expandBraces(one).length !== 501 || !isUnclear(one)) throw new Error('not capped');
+    expandBraces('{' + ','.repeat(200000));
+    if (expandBraces('a.{ts,js}').join() !== 'a.ts,a.js') throw new Error('plain braces');`;
+  const r = spawnSync(process.execPath, ['--max-old-space-size=64', '--input-type=module', '-e', body], { encoding: 'utf8', timeout: 10000 });
+  assert.equal(r.status, 0, r.stderr || 'timed out');
+});
+
+test('a relative path in the user\'s own settings counts from where the tool was started', t => {
+  const h = hostileRepo(t);
+  fs.writeFileSync(path.join(h.base, 'own.toml'), '');
+  fs.writeFileSync(path.join(h.bin, 'gitleaks'), `#!/bin/sh\n[ -f "$GITLEAKS_CONFIG" ] && echo found >> "${h.base}/seen"\nexit 0\n`, { mode: 0o755 });
+  h.run('secrets.sh', [h.repo], { env: { GITLEAKS_CONFIG: 'own.toml' } });
+  assert.ok(fs.existsSync(path.join(h.base, 'seen')), 'gitleaks could not find the config');
+  fs.writeFileSync(path.join(h.bin, 'trivy'), '#!/bin/sh\necho "Version: 0.50.0"\n', { mode: 0o755 });
+  const cwd = path.join(h.base, 'work');
+  fs.mkdirSync(path.join(cwd, 'cache/db'), { recursive: true });
+  fs.writeFileSync(path.join(cwd, 'cache/db/metadata.json'), JSON.stringify({ DownloadedAt: new Date().toISOString() }));
+  assert.equal(rows(h.run('feed-status.sh', [], { cwd, env: { TRIVY_CACHE_DIR: 'cache' } })).find(x => x.tool === 'trivy').dbAge, '0');
+});
+
+test('the tools that print one JSON array print it in every failure too', t => {
+  const h = hostileRepo(t);
+  const alone = path.join(h.base, 'alone');
+  fs.mkdirSync(alone);
+  for (const f of ['ambiguity.sh', 'docsdrift.sh', 'fallbacks.sh', 'omissions.sh', 'variant-sweep.sh']) {
+    fs.copyFileSync(path.join(TOOLS, f), path.join(alone, f));
+    const r = spawnSync('/bin/bash', [path.join(alone, f), h.repo], { encoding: 'utf8' });
+    assert.deepEqual([r.status, r.stdout], [0, '[]\n'], f);
+    assert.match(r.stderr, /the plugin is incomplete/);
+  }
+  const js = path.join(h.repo, 'a\u0001b\r.js');
+  fs.writeFileSync(js, 'const r = await fetch(url);\n');
+  const noNode = path.join(h.base, 'nonode');
+  fs.mkdirSync(noNode);
+  for (const p of ['find', 'awk', 'wc', 'tr', 'head', 'paste', 'sed', 'mktemp', 'rm', 'cat', 'git', 'grep', 'dirname', 'basename']) fs.symlinkSync(execFileSync('/bin/sh', ['-c', `command -v ${p}`], { encoding: 'utf8' }).trim(), path.join(noNode, p));
+  assert.equal(JSON.parse(h.run('omissions.sh', [h.repo], { PATH: noNode }).stdout).length, 1, 'control characters in a file name');
+  for (const [tool, name, args] of [['omissions.sh', 'OMISSIONS_MAX', [h.repo]], ['variant-sweep.sh', 'VARIANT_SWEEP_MAX', [h.repo, 'fetch(url)']], ['fallbacks.sh', 'FALLBACKS_MAX', [h.repo]]])
+    for (const v of ['0', '00', '-1', 'x', '99999999999999999999']) assert.match(h.run(tool, args, { env: { [name]: v } }).stderr, /is not a positive whole number/, `${name}=${v}`);
+  assert.equal(JSON.parse(h.run('omissions.sh', [h.repo], { env: { OMISSIONS_MAX: '00' } }).stdout).length, 1);
+  assert.match(h.run('omissions.sh', [h.repo, 'nowhere/*']).stderr, /nothing scanned/);
+  assert.equal(h.run('omissions.sh', [h.repo]).stderr, '', 'a scan that found something says nothing');
+});
+
+test('a scanner of the trusted repo that failed is not read as clean', t => {
+  const h = hostileRepo(t);
+  fs.writeFileSync(path.join(h.repo, 'package.json'), '{}');
+  const go = (tool, body) => { fs.writeFileSync(path.join(h.bin, 'npx'), `#!/bin/bash\n${body}\n`, { mode: 0o755 }); return h.run(tool, ['--trust-repo-tools', h.repo]).stderr; };
+  const found = '{"issues":[{"file":"a.ts","exports":[{"name":"x","line":1}]}]}';
+  assert.match(go('deadcode.sh', `echo '{"issues":[]}'; exit 2`), /knip exited 2/);
+  assert.match(go('deadcode.sh', `echo '{"issues":[]}'; exit 1`), /knip exited 1/);
+  assert.equal(go('deadcode.sh', `echo '${found}'; exit 1`), '', 'exit 1 is how knip reports a finding');
+  assert.equal(go('deadcode.sh', `echo '{"issues":[]}'`), '');
+  assert.match(go('deadcode.sh', 'case "$*" in *knip*) echo "could not determine executable" >&2; exit 1;; esac; echo oops; exit 1'), /ts-prune exited 1/);
+  assert.match(go('layering.sh', `echo '{"modules":[]}'; exit 3`), /dependency-cruiser exited 3/);
+});
+
+test('dry.sh runs the jscpd of the trusted repo from any folder', t => {
+  const h = hostileRepo(t);
+  const bin = path.join(h.repo, 'node_modules/.bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.mkdirSync(path.join(h.repo, 'src'));
+  fs.writeFileSync(path.join(bin, 'jscpd'), '', { mode: 0o755 });
+  // Like npx --no-install: it only finds what the working directory has.
+  fs.writeFileSync(path.join(h.bin, 'npx'), `#!/bin/bash\n[ -x node_modules/.bin/jscpd ] || exit 1\nwhile [ $# -gt 0 ]; do [ "$1" = --output ] && { mkdir -p "$2"; echo '{"duplicates":[{"tokens":9,"firstFile":{"name":"src/a.ts","start":1},"secondFile":{"name":"src/b.ts","start":1}}]}' > "$2/jscpd-report.json"; }; shift; done\nexit 0\n`, { mode: 0o755 });
+  assert.equal(rows(h.run('dry.sh', ['--trust-repo-tools', path.join(h.repo, 'src')]))[0]?.file, 'repo/src/a.ts');
+});

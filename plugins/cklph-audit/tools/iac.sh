@@ -33,10 +33,10 @@ enter_own_dir "$WORK" || { echo "iac.sh: cannot use $WORK, nothing scanned." >&2
 
 # partial <tool> <exit-code> <stderr-file>: a report exists, but the scanner says that it failed.
 partial() {
-  echo "iac.sh: $1 exited $2 but wrote a report: $(head -c 300 "$3") — its findings may be incomplete; zero $1 findings does not mean clean." >&2
+  echo "iac.sh: $1 exited $2 but wrote a report: $(error_text < "$3") — its findings may be incomplete; zero $1 findings does not mean clean." >&2
 }
 no_output() {
-  echo "iac.sh: $1 failed (exit $2, no output): $(head -c 300 "$3") — zero $1 findings means the scan did not run, not that the IaC is clean." >&2
+  echo "iac.sh: $1 failed (exit $2, no output): $(error_text < "$3") — zero $1 findings means the scan did not run, not that the IaC is clean." >&2
 }
 
 # A .checkov.yaml in the target can load Python checks from the target into checkov (external-checks-dir).

@@ -25,21 +25,13 @@ shift 2
 CKLPH_TRUSTED=0
 guard_target "$REPO"
 
-# git takes its work tree and its object store from files the repo controls. Either could point at
-# another folder of this user, whose files would then be printed.
+[ -z "$CKLPH_GIT_AWAY" ] || refuse "$CKLPH_GIT_AWAY"
 SRC="$(cd -- "$REPO" && pwd -P)" || refuse "cannot enter $REPO"
 TOP="$SRC"
 while [ ! -e "$TOP/.git" ] && [ "$TOP" != "" ]; do TOP="${TOP%/*}"; done
 [ -n "$TOP" ] || refuse "$REPO is not in a git checkout"
-[ "$(git -C "$SRC" rev-parse --show-toplevel 2>/dev/null)" = "$TOP" ] || refuse "git did not start, or the repo's git config puts the work tree somewhere other than $TOP"
-GITDIR="$(git -C "$SRC" rev-parse --absolute-git-dir)" && GITDIR="$(cd -- "$GITDIR" && pwd -P)" || refuse "no git directory for $REPO"
-case "$GITDIR/" in
-  "$CKLPH_TOP"/*)
-     COMMON="$(cd -- "$SRC" && cd -- "$(git rev-parse --git-common-dir)" && pwd -P)" || refuse "no git directory for $REPO"
-     case "$COMMON/" in "$CKLPH_TOP"/*) ;; *) refuse "the git directory borrows from $COMMON, outside the checkout" ;; esac ;;
-  *) # A linked worktree lives elsewhere, and its git directory names this checkout in return.
-     [ -f "$GITDIR/gitdir" ] && [ "$(cat "$GITDIR/gitdir")" = "$TOP/.git" ] || refuse "$TOP/.git points at $GITDIR, outside the checkout" ;;
-esac
+case "$TOP/" in "${CKLPH_TOP%/}"/*) ;; *) refuse "$REPO has no git checkout of its own, only the one of the home directory" ;; esac
+git -C "$SRC" rev-parse --show-toplevel >/dev/null 2>&1 || refuse "git did not start in $TOP"
 
 # A folder that git tracks but that is a symlink on disk leads the commands that read the work tree away.
 refuse_linked_folders() {

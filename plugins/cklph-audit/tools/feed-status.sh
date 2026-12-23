@@ -9,6 +9,7 @@ HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 . "$HERE/lib/untrusted-target.sh" || { echo "feed-status.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 # The scanners read config from the working directory even for --version, and that can be the audited repo.
 guard_target "$PWD"
+absolute_env_paths
 cd / || exit 0
 
 # The user cache dir the scanners use on THIS host: ~/Library/Caches on macOS, $XDG_CACHE_HOME or

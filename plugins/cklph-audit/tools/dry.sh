@@ -22,6 +22,12 @@ trap 'rm -rf "$WORK"' EXIT
 OUT="$WORK/jscpd"
 JSCPD=()
 # --no-install: never fetch an unpinned jscpd from the registry at audit time.
+if repo_tools_trusted; then
+  # npx and jscpd look in the working directory, and an audit can be started from anywhere.
+  DIR="$CKLPH_TARGET"
+  while [ "$DIR" != "$CKLPH_TOP" ] && [ -n "$DIR" ] && [ ! -e "$DIR/node_modules/.bin/jscpd" ]; do DIR="${DIR%/*}"; done
+  cd -- "${DIR:-/}" || exit 0
+fi
 if repo_tools_trusted && npx --no-install jscpd --version >/dev/null 2>&1; then
   JSCPD=(npx --no-install jscpd)
 elif command -v jscpd >/dev/null 2>&1; then
@@ -59,6 +65,6 @@ elif "${JSCPD[@]}" --silent --reporters json --output "$OUT" "$TARGET" >/dev/nul
       }' "$REPORT" "$PWD" "$ORIG" | redact_out 200
   fi
 else
-  echo "tool failed: jscpd exited non-zero on $TARGET: $(head -c 300 "$WORK/err"). Clones NOT CHECKED. Fallback: PMD-CPD." >&2
+  echo "tool failed: jscpd exited non-zero on $TARGET: $(error_text < "$WORK/err"). Clones NOT CHECKED. Fallback: PMD-CPD." >&2
 fi
 exit 0

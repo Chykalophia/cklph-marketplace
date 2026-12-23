@@ -18,6 +18,7 @@ if ! TARGET="$(cd -- "$ARG" 2>/dev/null && pwd)"; then
 fi
 
 if ! repo_tools_trusted; then needs_trust deadcode.sh "unused exports (knip loads the repo's own config files)"; exit 0; fi
+guard_target "$TARGET"
 
 if ! command -v npx >/dev/null 2>&1; then
   echo "tool not installed: npx (Node.js) — needed for knip/ts-prune." >&2
@@ -42,7 +43,7 @@ trap 'rm -f "$ERR"' EXIT
 # npx --no-install fails the same way for a missing tool and a crashed one: tell them apart by text.
 failed_or_missing() { # tool exit-code
   grep -qiE 'could not determine executable|canceled due to missing packages' "$ERR" && return 0
-  [ "$2" -eq 0 ] || echo "deadcode.sh: $1 failed (exit $2): $(head -c 300 "$ERR"). Its findings were NOT collected." >&2
+  [ "$2" -eq 0 ] || echo "deadcode.sh: $1 failed (exit $2): $(error_text < "$ERR"). Its findings were NOT collected." >&2
 }
 
 KNIP_JSON="$(npx --no-install knip --reporter json 2> "$ERR")"
@@ -50,13 +51,15 @@ KNIP_RC=$?
 if [ -n "$KNIP_JSON" ]; then
   node -e '
     const path = require("path");
-    const [pkg, target, orig] = [process.argv[1], process.argv[2], process.argv[3]];
+    const [pkg, target, orig, rc] = process.argv.slice(1);
     const inTarget = (f) => { const a = path.resolve(pkg, f || ""); return a === target || a.startsWith(target + path.sep); };
     const rel = (f) => path.relative(orig, path.resolve(pkg, f || "")) || ".";
     let r;
     try { r = JSON.parse(require("fs").readFileSync(0, "utf8")); }
     catch (e) { process.stderr.write("deadcode.sh: knip output is not valid JSON (" + e.message + ") — knip findings NOT collected.\n"); process.exit(0); }
     if (!r || !Array.isArray(r.issues)) { process.stderr.write("deadcode.sh: knip output has no issues array (unexpected shape). knip findings NOT collected.\n"); process.exit(0); }
+    // Exit 1 is how knip says that it found something.
+    if (Number(rc) > 1 || (rc === "1" && !r.issues.length && !r.files?.length)) process.stderr.write("deadcode.sh: knip exited " + rc + " but wrote a report. Its findings may be incomplete, and none does not mean clean.\n");
     for (const issue of r.issues) {
       if (!inTarget(issue.file)) continue;
       for (const ex of (issue.exports || [])) {
@@ -66,7 +69,7 @@ if [ -n "$KNIP_JSON" ]; then
           rationale: "Unused export — reviewer must confirm it is not referenced dynamically / via a string key"
         }) + "\n");
       }
-    }' "$PKG" "$TARGET" "$ORIG" <<<"$KNIP_JSON" | redact_out
+    }' "$PKG" "$TARGET" "$ORIG" "$KNIP_RC" <<<"$KNIP_JSON" | redact_out
   exit 0
 fi
 
@@ -78,17 +81,20 @@ TSPRUNE_RC=$?
 if [ -n "$TSPRUNE" ]; then
   node -e '
     const path = require("path");
-    const [pkg, target, orig] = [process.argv[1], process.argv[2], process.argv[3]];
+    const [pkg, target, orig, rc] = process.argv.slice(1);
+    let read = 0;
     const inTarget = (f) => { const a = path.resolve(pkg, f || ""); return a === target || a.startsWith(target + path.sep); };
     const rel = (f) => path.relative(orig, path.resolve(pkg, f || "")) || ".";
     for (const ln of require("fs").readFileSync(0,"utf8").split("\n")) {
       const m = ln.match(/^(.+?):(\d+)\s+-\s+(.+)$/);
+      if (m) read++;
       if (m && inTarget(m[1])) process.stdout.write(JSON.stringify({
         tool: "ts-prune", rule: "dead-export", severity: "low",
         file: rel(m[1]), line: Number(m[2]), symbol: m[3],
         rationale: "Possibly-unused export — confirm not dynamically referenced"
       }) + "\n");
-    }' "$PKG" "$TARGET" "$ORIG" <<<"$TSPRUNE" | redact_out
+    }
+    if (Number(rc) > 1 || (rc === "1" && !read)) process.stderr.write("deadcode.sh: ts-prune exited " + rc + ". Its findings may be incomplete, and none does not mean clean.\n");' "$PKG" "$TARGET" "$ORIG" "$TSPRUNE_RC" <<<"$TSPRUNE" | redact_out
   exit 0
 fi
 

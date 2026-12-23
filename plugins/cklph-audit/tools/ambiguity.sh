@@ -12,7 +12,7 @@
 set -uo pipefail
 HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 # shellcheck source=lib/untrusted-target.sh
-. "$HERE/lib/untrusted-target.sh" || { echo "ambiguity.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
+. "$HERE/lib/untrusted-target.sh" || { printf '[]\n'; echo "ambiguity.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 guard_target "${2:-.}"
 
 MODE="${1:-}"
