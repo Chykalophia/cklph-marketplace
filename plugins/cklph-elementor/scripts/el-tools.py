@@ -80,6 +80,9 @@ def widgets(p):
         print(f"  {n:3}  {wt}")
     return 0
 
+# Element types that render any widget placed inside them. The e- types are Elementor 4's.
+CONTAINERS = ("container", "column", "e-flexbox", "e-div-block", "e-grid")
+
 def add_style(inp, outp, target_id, css):
     """Inject a hidden html widget carrying a <style>. The html-widget <style> is the RELIABLE
     CSS channel — per-element custom_css works for WIDGETS but NOT containers; an html-widget
@@ -119,7 +122,7 @@ def add_style(inp, outp, target_id, css):
         target = next((n for n in _walk(d) if n.get("id") == target_id[4:]), None)
         if target is None:
             print(f"target {target_id} not found"); return 1
-    if target.get("elType") not in ("container", "column"):
+    if target.get("elType") not in CONTAINERS:
         # Elementor builds a section's children as columns and never renders a widget's children
         print(f"target {target.get('id')} is a {target.get('elType')}, and Elementor would not render a style "
               f"widget inside it; wrote nothing. Use '@id:<elementId>' of a container or column."); return 1

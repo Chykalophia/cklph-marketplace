@@ -91,12 +91,12 @@ export function saveScanRecord(rec) {
       (snapshot_id, since, scanned_at, new_count, modified_count, withdrawn_count, worst_severity, vulns_json)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(rec.snapshot_id, rec.since, rec.scanned_at, rec.new_count, rec.modified_count, rec.withdrawn_count, rec.worst_severity, rec.vulns_json);
 }
-/** The last scan, or with `ofSnapshot` the last one that covered a saved snapshot. */
-export function getLatestScan(ofSnapshot = false) {
+/** The last scan, or with `snapshotId` the last one of that saved snapshot. */
+export function getLatestScan(snapshotId) {
     const d = getDb();
     const row = d
-        .prepare(`SELECT * FROM scan_history ${ofSnapshot ? "WHERE snapshot_id IS NOT NULL" : ""} ORDER BY id DESC LIMIT 1`)
-        .get();
+        .prepare(`SELECT * FROM scan_history WHERE @id IS NULL OR snapshot_id = @id ORDER BY id DESC LIMIT 1`)
+        .get({ id: snapshotId ?? null });
     if (!row)
         return null;
     return {

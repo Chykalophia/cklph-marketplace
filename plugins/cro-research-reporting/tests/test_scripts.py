@@ -486,7 +486,7 @@ class CitationFetchTests(unittest.TestCase):
             def do_GET(handler):
                 hits.append(handler.path)
                 to = self.routes.get(handler.path)
-                handler.send_response(302 if to else 200)
+                handler.send_response(302 if to is not None else 200)
                 if to:
                     handler.send_header("Location", to)
                 handler.send_header("Content-Length", "2")
@@ -504,12 +504,15 @@ class CitationFetchTests(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}
         self.enterPatch(mock.patch.dict(os.environ, env, clear=True))
         # public.test stands for a public site: its address is routed to the server above.
-        self.dns = {"public.test": [self.PUBLIC], "inner.test": ["10.0.0.5"], "mixed.test": [self.PUBLIC, "::1"]}
+        self.dns = {"public.test": [self.PUBLIC], "inner.test": ["10.0.0.5"], "mixed.test": [self.PUBLIC, "::1"],
+                    "anything.example": [self.PUBLIC], "xn--kln-sna.test": [self.PUBLIC], "gone.test": None}
         real_lookup, real_connect = socket.getaddrinfo, socket.create_connection
         self.connected = []
 
         def lookup(host, port, *a, **k):
             if host in self.dns:
+                if self.dns[host] is None:
+                    raise socket.gaierror(-2, "Name or service not known")
                 return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port)) for ip in self.dns[host]]
             return real_lookup(host, port, *a, **k)
 
@@ -535,9 +538,24 @@ class CitationFetchTests(unittest.TestCase):
 
     def test_private_addresses_are_refused_and_never_contacted(self):
         for host in ["127.0.0.1", "localhost", "localhost.", "a.localhost", "127.1", "2130706433", "[::1]",
-                     "[::ffff:127.0.0.1]", "169.254.169.254", "192.168.0.1", "0.0.0.0", "inner.test", "mixed.test"]:
+                     "[::ffff:127.0.0.1]", "169.254.169.254", "192.168.0.1", "0.0.0.0", "inner.test", "mixed.test",
+                     "%6cocalhost", "%31%32%37.0.0.1", "168.63.129.16", "[64:ff9b::a00:1]", "[64:ff9b::7f00:1]",
+                     "[64:ff9b:1::1]", "[::7f00:1]", "[2002:a00:1::]", "[fec0::1]"]:
             self.assertTrue(self.refused(f"http://{host}:{self.port}/admin"), host)
         self.assertEqual((self.hits, self.connected), ([], []))
+
+    def test_a_translated_public_address_is_allowed(self):
+        for ip in ["8.8.8.8", "::ffff:8.8.8.8", "64:ff9b::808:808", "2606:4700::1111"]:
+            check_citations.require_public(ip, ip)
+
+    def test_a_redirect_that_leads_nowhere_is_dead(self):
+        self.routes.update({"/loop": "http://public.test/loop", "/file": "file:///etc/passwd", "/none": ""})
+        for path in ["/loop", "/file", "/none"]:
+            self.assertEqual(check_citations.classify(check_citations.fetch("http://public.test" + path)), "dead", path)
+
+    def test_non_ascii_urls_are_encoded(self):
+        res = check_citations.fetch("http://k\u00f6ln.test/wiki/K\u00f6ln%20a?q=\u00fc&b=1#\u00e9")
+        self.assertEqual((res["status"], self.hits), (200, ["/wiki/K%C3%B6ln%20a?q=%C3%BC&b=1"]))
 
     def test_a_redirect_to_a_private_address_is_refused(self):
         for i, target in enumerate([f"http://127.0.0.1:{self.port}/admin", "http://inner.test/admin"]):
@@ -551,9 +569,17 @@ class CitationFetchTests(unittest.TestCase):
         os.environ["http_proxy"] = f"http://127.0.0.1:{self.port}"
         self.assertEqual(check_citations.fetch("http://anything.example/p")["status"], 200)
         self.assertEqual(self.hits, ["http://anything.example/p"])
-        for host in ["127.1", "localhost", "169.254.169.254"]:
-            self.assertTrue(self.refused(f"http://{host}/"), host)
+        os.environ["https_proxy"] = os.environ["http_proxy"]
+        for host in ["127.1", "localhost", "169.254.169.254", "inner.test", "mixed.test", "%31%32%37.0.0.1",
+                     "%6cocalhost", "%69nner.test"]:
+            for scheme in ["http", "https"]:
+                self.assertTrue(self.refused(f"{scheme}://{host}/"), f"{scheme} {host}")
         self.assertEqual(len(self.hits), 1)
+
+    def test_behind_a_proxy_a_name_that_does_not_resolve_here_is_not_checked(self):
+        os.environ["http_proxy"] = f"http://127.0.0.1:{self.port}"
+        res = check_citations.fetch("http://gone.test/secret")
+        self.assertEqual((check_citations.classify(res), self.hits), (check_citations.NOT_CHECKED, []))
 
 
 class CitationResultTests(unittest.TestCase):
@@ -580,6 +606,14 @@ class CitationResultTests(unittest.TestCase):
     def test_a_refused_link_fails_and_a_blocked_one_does_not(self):
         self.assertEqual(self.run_report([{"status": None, "refused": True, "error": "x"}]), (1, 1))
         self.assertEqual(self.run_report([{"status": 403}]), (0, 1))
+        self.assertEqual(self.run_report([{"status": 403}], "https://a.example/,5\n"), (0, 1))
+
+    def test_a_link_that_was_not_checked_fails(self):
+        unknown = {"status": None, "not_checked": True, "error": "x"}
+        self.assertEqual(self.run_report([unknown, unknown]), (1, 2))
+
+    def test_a_claim_on_a_page_without_text_fails(self):
+        self.assertEqual(self.run_report([{"status": 200}], "https://a.example/,5\n"), (1, 1))
 
     def test_urls_are_read_up_to_their_own_end(self):
         for text, want in {
@@ -590,6 +624,8 @@ class CitationResultTests(unittest.TestCase):
             "**[a](https://x.io/a_(b))**": ["https://x.io/a_(b)"],
             '[a](https://x.io/a "title") [b](<https://x.io/b>)': ["https://x.io/a", "https://x.io/b"],
             '<a href="https://x.io/a?b=1&amp;c=2">x</a>': ["https://x.io/a?b=1&c=2"],
+            '<a href="https://x.io/?a=1&region=us&copy=2&amp;b=3&#38;c=4&regionx;">x</a>':
+                ["https://x.io/?a=1&region=us&copy=2&b=3&c=4&regionx;"],
             "https://x.io/2 then [a](https://x.io/1)": ["https://x.io/2", "https://x.io/1"],
         }.items():
             self.assertEqual(check_citations.extract_urls(text), want, text)

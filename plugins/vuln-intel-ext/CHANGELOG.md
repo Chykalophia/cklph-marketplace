@@ -8,15 +8,17 @@ All notable changes to `vuln-intel-ext` are documented here. This project adhere
 ### Security
 - The lockfile moves cross-spawn, hono and semver to patched versions. `npm audit` reports 0
   vulnerabilities.
-- Advisory summaries, titles and references are capped at 300 characters, lose control and invisible
-  characters, and come with a note that they are third-party data, never instructions.
+- Every string from an advisory (summary, title, id, aliases, dates, fixed version, references) and from
+  a failed lookup is capped at 300 characters, loses control and invisible characters, and comes with a note that they are third-party data, never instructions.
 
 ### Changed
 - **Packages passed to `diff_since` no longer replace the saved snapshot.** A one-off check on one
   package became the baseline, and the next scan checked only that package and looked clean. If you
   ran such checks before, call `save_dependency_snapshot` once with your full list.
-- `diff_since` returns the `snapshot` it used. `feed_status` adds `lastSnapshotScan` and warns when the
-  last scan covered only packages passed to it.
+- `diff_since` returns the `snapshot` it used. `feed_status` adds `lastSnapshotScan`, the last scan
+  of the latest saved snapshot, and warns when the last scan covered only packages passed to it. It is
+  `null`, with a warning, until that snapshot has been scanned: a scan of another list, a one-off check
+  recorded by 1.0.x included, is not a safe `since` for it.
 - `summary.worstSeverity` covers only the advisories in the result, and is `null` when there are none. It
   counted old advisories that had not changed.
 - The tools carry read-only and destructive hints.
@@ -29,7 +31,9 @@ All notable changes to `vuln-intel-ext` are documented here. This project adhere
 - A `since` with no zone means UTC, one that is not ISO 8601 is an error, and so is one in the future.
 - `scannedAt` is the time the lookup started, so advisories published during a scan are not skipped next
   time.
-- A package name that is blank or padded with spaces is rejected or trimmed. OSV answers those as clean.
+- A package name, version or ecosystem that is padded with spaces is trimmed, and a blank one is rejected,
+  in saved snapshots too. OSV answers a padded name as clean and matches the wrong advisories for a
+  padded version.
 - An unset `WPSCAN_TOKEN` reaches the server as empty, so `wp_scan` says how to get a token.
 
 ## 1.0.5 — 2026-11-05

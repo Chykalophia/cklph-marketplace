@@ -12,14 +12,21 @@ Format: [Keep a Changelog](https://keepachangelog.com); versioning follows [SemV
   else. Export other variables, `CKLPH_WP_CM` included, in your shell.
 - A host that starts with `-` is rejected: ssh reads it as an option. The watchdog gets its values as
   arguments instead of spliced into a command string.
+- **The project file cannot redirect or loosen your connection.** A `CKLPH_WP_HOST` in `./.cklph-wp` that
+  differs from the exported one exits 2. `CKLPH_WP_PERSIST` and `CKLPH_WP_MAXLIFE` from the file can only
+  lower the limits (90s and 600s, or what you exported). An exported `CKLPH_WP_MUX` wins over the file.
 
 ### Added
-- `meta-read --json` and `meta-write --json` round-trip array (serialized) meta.
+- `meta-read --json` and `meta-write --json` read and write array (serialized) meta. An array that holds
+  PHP objects is refused, because JSON would turn them into arrays. Whole-number floats come back as
+  integers (`1.0` becomes `1`).
+- `meta-write --allow-empty`, for when you do want to blank a value.
 
 ### Fixed
 - **`meta-write` could blank a page and exit 0.** A payload the gateway dropped was written as an empty
   value. The server now checks the byte count before it writes, reads the value back, and `cwp` exits 2
-  unless the server confirms.
+  unless the server confirms. An empty or whitespace-only local file is refused without `--allow-empty`,
+  and `meta-read --json` exits 2 instead of saving an empty file.
 - Plain `meta-read` printed a PHP dump for an array, and `meta-write` then replaced the array with that
   text. Both now stop and name `--json`.
 - `put` says the file is missing when the remote size check fails, instead of exiting with no message.

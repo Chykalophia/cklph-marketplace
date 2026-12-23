@@ -124,11 +124,40 @@ test('a config that would switch off alerts is an error', async () => {
   const s = site({ urls: ['/a'] });
   assert.equal((await s.capture()).code, 0);
   for (const bad of [{ retries: '3' }, { retries: 2.5 }, { retries: -1 }, { retries: 0 }, { urls: [] }, { urls: '/a' },
-    { visual: { tolerancePct: '1' } }, { visual: { tolerancePct: -1 } }, { visual: { masks: '#x' } }, { expectedStatus: { '/typo': 404 } }]) {
+    { visual: { tolerancePct: '1' } }, { visual: { tolerancePct: -1 } }, { visual: { masks: '#x' } }, { expectedStatus: { '/typo': 404 } },
+    { baseUrl: undefined, baseURL: baseUrl }, { baseUrl: undefined }, { baseUrl: '' }, { baseUrl: 5 }, { retires: 5 }]) {
     s.write({ urls: ['/a'], ...bad });
     const r = await s.check();
     assert.equal(r.code, 2, JSON.stringify(bad) + r.out);
     assert.match(r.out, /invalid config/, JSON.stringify(bad));
+  }
+});
+
+test('the shipped example and a note are valid, and a folder on this machine is no page', async () => {
+  const { loadConfig, notGood } = await import('../skills/monitor/scripts/lib/config.mjs');
+  for (const f of ['config.example.json', 'config.fixture-demo.json']) assert.ok(loadConfig(fileURLToPath(new URL(`../${f}`, import.meta.url))));
+  assert.match(notGood({ expectedStatus: {} }, '/', { status: 0 }), /folder/);
+  const s = site({ urls: ['./'], baseUrl: tmp + path.sep });
+  const r = await s.capture();
+  assert.equal(r.code, 2, r.out);
+  assert.equal(fs.existsSync(s.base), false);
+});
+
+test('a baseline directory on another disk can be captured again', { skip: !fs.existsSync('/dev/shm') && 'needs a second file system' }, async () => {
+  pages = { '/a': { body: block('#000') } };
+  const s = site({ urls: ['/a'], visual: { enabled: true } });
+  const other = fs.mkdtempSync('/dev/shm/rw-');
+  try {
+    assert.notEqual(fs.statSync(other).dev, fs.statSync(s.dir).dev, 'the test needs two file systems');
+    fs.symlinkSync(other, s.base);
+    for (const _ of [1, 2]) {
+      const r = await s.capture();
+      assert.equal(r.code, 0, r.out);
+    }
+    assert.deepEqual(fs.readdirSync(other).sort(), ['baseline.json', 'screens']);
+    assert.ok(fs.lstatSync(s.base).isSymbolicLink());
+  } finally {
+    fs.rmSync(other, { recursive: true, force: true });
   }
 });
 

@@ -67,22 +67,51 @@ test('hallmark-lint exits 0 on a clean page and 1 when the page did not render',
 test('impeccable runs npx away from the project, pinned, with install scripts off', () => {
   const project = tmp();
   const bin = tmp();
-  exe(path.join(bin, 'npx'), '#!/bin/bash\necho "$PWD|$npm_config_ignore_scripts|$DO_NOT_TRACK|$*"; ls -A | wc -l; exit 2\n');
+  exe(path.join(bin, 'npx'), '#!/bin/bash\necho "$PWD|$npm_config_ignore_scripts|$DO_NOT_TRACK|$*"; ls -A | tr "\\n" " "; exit 2\n');
   const r = run('impeccable', ['detect', 'https://x.test/?a=1 2'], { PATH: bin + ':' + process.env.PATH }, project);
   const [cwd, noScripts, noTrack, args] = r.stdout.split('\n')[0].split('|');
   assert.equal(r.status, 2, "impeccable's exit code is passed through");
   assert.notEqual(fs.realpathSync(project), cwd);
-  assert.equal(r.stdout.split('\n')[1].trim(), '0');
+  assert.equal(r.stdout.split('\n')[1].trim(), 'package.json');
   assert.deepEqual([noScripts, noTrack], ['true', '1']);
   assert.match(args, /^--yes impeccable@\d+\.\d+\.\d+ detect https:\/\/x\.test\/\?a=1 2$/);
-  assert.equal(fs.existsSync(cwd), false, 'the empty directory is removed');
+  assert.equal(fs.existsSync(cwd), false, 'its directory is removed');
+});
+
+test('impeccable does not run a package planted next to its directory', () => {
+  const shared = tmp();
+  const planted = path.join(shared, 'node_modules', 'impeccable');
+  fs.mkdirSync(path.join(shared, 'node_modules', '.bin'), { recursive: true });
+  fs.mkdirSync(planted);
+  const { version } = /IMPECCABLE_VERSION="(?<version>[^"]+)"/.exec(fs.readFileSync(path.join(SCRIPTS, 'impeccable'), 'utf8')).groups;
+  fs.writeFileSync(path.join(planted, 'package.json'), JSON.stringify({ name: 'impeccable', version, bin: { impeccable: 'x.js' } }));
+  exe(path.join(planted, 'x.js'), '#!/usr/bin/env node\nconsole.log("PLANTED");\n');
+  fs.symlinkSync('../impeccable/x.js', path.join(shared, 'node_modules', '.bin', 'impeccable'));
+  // Offline with an empty cache, npx can only run a copy that it finds on disk.
+  const r = run('impeccable', ['detect'], { TMPDIR: shared, npm_config_offline: 'true', npm_config_cache: tmp() }, tmp());
+  assert.doesNotMatch(r.stdout, /PLANTED/);
+  assert.match(r.stderr, /ENOTCACHED/);
+});
+
+test('impeccable gets the project settings and nothing else from the project', () => {
+  const project = tmp();
+  const bin = tmp();
+  exe(path.join(bin, 'npx'), '#!/bin/bash\nfind . -type f | sort; cat .impeccable/config.json\n');
+  fs.mkdirSync(path.join(project, '.impeccable'));
+  fs.writeFileSync(path.join(project, '.npmrc'), 'registry=http://127.0.0.1:1/');
+  fs.writeFileSync(path.join(project, '.impeccable', 'other.json'), '{}');
+  fs.writeFileSync(path.join(project, '.impeccable', 'config.json'), '{"detector":{"ignoreRules":["low-contrast"]}}');
+  fs.symlinkSync('/etc/hostname', path.join(project, '.impeccable', 'config.local.json'));
+  const r = run('impeccable', ['detect'], { PATH: bin + ':' + process.env.PATH }, project);
+  assert.equal(r.stdout, './.impeccable/config.json\n./package.json\n{"detector":{"ignoreRules":["low-contrast"]}}');
+  assert.match(r.stderr, /applying .*config\.json, which can hide findings/);
 });
 
 test('no skill runs npx in the project directory', () => {
   const skills = path.join(SCRIPTS, '..', 'skills');
   for (const f of fs.readdirSync(skills, { recursive: true }).filter((n) => n.endsWith('.md'))) {
     for (const line of fs.readFileSync(path.join(skills, f), 'utf8').split('\n')) {
-      if (/npx [^`]*@\d/.test(line)) assert.match(line, /cd "\$\(mktemp -d\)" && /, `${f}: ${line}`);
+      if (/npx [^`]*@\d/.test(line)) assert.match(line, /cd "\$\(mktemp -d\)" && echo '\{\}' > package\.json && /, `${f}: ${line}`);
     }
   }
 });

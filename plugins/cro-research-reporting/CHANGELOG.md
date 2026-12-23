@@ -8,13 +8,19 @@ Format: [Keep a Changelog](https://keepachangelog.com); versioning follows [SemV
 ### Security
 - `check_citations.py` refuses a link that leads to a loopback, private or other non-public address,
   directly or through a redirect. A cited page could send the checker to a service on your own network.
+  Encoded host names and IPv6 forms that carry a private IPv4 address are covered. With a proxy set, names
+  are also looked up locally: a private answer is refused, and a name that does not resolve locally is
+  "not checked", which fails the run, and never goes to the proxy. A name that is public on your machine but
+  private for the proxy cannot be caught.
 
 ### Changed
 - **`check_citations.py` exits 1 for a link it cannot reach**, after one retry, and for a figure whose
-  source cannot be reached. An invented domain used to pass. "Blocked" pages still do not fail the run.
+  source cannot be reached or read. A redirect that loops or leads nowhere is dead. An invented domain used to pass. "Blocked" pages still do not fail the run.
   The exit codes are in `--help`.
 
 ### Fixed
+- `check_citations.py` no longer fails valid URLs that hold `&region=` or `&copy=` (read as `®` and `©`) or
+  non-ASCII characters.
 - `check_citations.py` reads bold, code-quoted and adjacent Markdown links up to their real end.
 - **Legal facts in the checkout and accessibility reference.** The European Accessibility Act names no
   WCAG level, and its June 2030 date does not cover existing websites in general. The entry now cites the

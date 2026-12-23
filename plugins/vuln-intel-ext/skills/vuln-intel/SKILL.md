@@ -75,7 +75,7 @@ Check if the OSV API is reachable and when your last scan ran.
 
 **Output:**
 - `lastScan`: Timestamp, counts, worst severity of your most recent `diff_since` call.
-- `lastSnapshotScan`: The same for the last scan of a saved snapshot. Use its timestamp as `since` for the next one.
+- `lastSnapshotScan`: The same for the last scan of the latest saved snapshot. Use its timestamp as `since` for the next one. `null` when that snapshot has not been scanned: use an older `since` (a baseline scan), because earlier scans may not have covered its packages.
 - `sources`: OSV reachability + latency.
 - `warnings`: Staleness warnings.
 
@@ -103,6 +103,7 @@ Look up WordPress core, plugin, or theme vulnerabilities via the WPScan API.
 1. **First time:** Call `save_dependency_snapshot` with your full dependency list.
 2. **Baseline scan:** Call `diff_since` with a timestamp far enough back to catch everything (e.g. `"2020-01-01T00:00:00Z"`). This establishes your initial vulnerability picture.
 3. **On schedule (weekly/monthly):** Call `feed_status` to check freshness, then `diff_since` with `lastSnapshotScan.timestamp`. Only new/modified/withdrawn advisories come back.
+   After you save a new snapshot, `lastSnapshotScan` is `null`: run step 2 again for it.
 4. **For WordPress sites:** Call `wp_scan` for each plugin, theme, and the core version.
 5. **For detailed CVE info:** Use `cve-mcp` tools (`nvd_get`, `epss_score`, `kev_check`) to enrich any CVE IDs found by `diff_since`.
 

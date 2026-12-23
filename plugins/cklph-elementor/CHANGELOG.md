@@ -7,7 +7,8 @@ Format: [Keep a Changelog](https://keepachangelog.com); versioning follows [SemV
 
 ### Fixed
 - `el-tools add-style` refuses a section or a widget as the target. Elementor never renders a style widget
-  there, yet the tool reported success. Target a container or a column.
+  there, yet the tool reported success. Target a container (Elementor 4's `e-flexbox`, `e-div-block`
+  and `e-grid` included) or a column.
 - `el-tools tree` reads `"settings": []`, which PHP writes for an element with no settings.
 
 ## [0.1.2] — 2026-10-27

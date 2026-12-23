@@ -89,17 +89,19 @@ an "excused" list that shows the reason, so the report stays honest about what w
   element without excusing the rule everywhere.
 - Add an entry only with a reason the client or Peter agreed to, and say so in the PR. A long list is
   a house style, which belongs in the site's `DESIGN.md` (see `cklph-figma:design-md`).
-- impeccable's own `.impeccable/config.json` `ignoreRules` still works, but it hides findings with no
-  reason. Prefer the shared file.
+- impeccable's own `.impeccable/config.json` `ignoreRules` works when you run the script from the
+  project's root, and the script says so on stderr. It hides findings with no reason, so prefer the
+  shared file.
 
 ## The DESIGN.md drift check
 
-If the repo has a `DESIGN.md` (see `cklph-figma:design-md`), impeccable reads its frontmatter tokens
-and flags live values outside them: `design-system-color`, `design-system-font`,
-`design-system-radius` and `design-system-font-size`. On a WordPress or Elementor site this is a
-free check that the page still uses the Kit. Expect hits from third-party plugin CSS (forms,
-sliders, cookie banners): excuse those in the exceptions file with the plugin named and a `match`,
-and fix the ones in theme or Elementor CSS.
+This check covers local files, not live pages: impeccable 4.10.0 skips it for an `http(s)` URL. Give it
+the absolute path of a file in the repo. It finds the `DESIGN.md` (see `cklph-figma:design-md`) in that
+file's repo, reads the frontmatter tokens and flags values outside them: `design-system-color`,
+`design-system-font`, `design-system-radius` and `design-system-font-size`. For a live WordPress or
+Elementor page, use the census in `cklph-figma:design-md` to check that it still uses the Kit.
+Expect hits from third-party plugin CSS (forms, sliders, cookie banners): excuse those in the
+exceptions file with the plugin named and a `match`, and fix the ones in theme or Elementor CSS.
 
 It also reads the prose: a pattern the "Do's and Don'ts" section allows on purpose stops impeccable's
 matching slop finding (Hallmark doesn't read it, so keep the exceptions file as the one record).
@@ -135,7 +137,7 @@ Known false positives:
 On a preview URL, fail the job on exit 2. impeccable's `--github` flag posts annotations, but
 bypasses the exceptions file, so run the filter for the gate and `--github` only for annotations.
 `--sarif` (for GitHub code scanning) bypasses it the same way:
-`(cd "$(mktemp -d)" && npm_config_ignore_scripts=true npx --yes impeccable@4.10.0 detect --sarif <url>) > impeccable.sarif || test $? -eq 2`, uploaded with
+`(cd "$(mktemp -d)" && echo '{}' > package.json && npm_config_ignore_scripts=true npx --yes impeccable@4.10.0 detect --sarif <url>) > impeccable.sarif || test $? -eq 2`, uploaded with
 `github/codeql-action/upload-sarif` (`category: impeccable`).
 
 For one element in source you control, an inline `impeccable-disable` comment also works, but has

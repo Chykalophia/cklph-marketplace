@@ -15,20 +15,25 @@ It checks:
   python3 check_citations.py report.html
   python3 check_citations.py report.html --claims claims.csv --json
 
-Exit codes: 0 nothing failed, 1 a link is dead, unreachable or refused, a figure was not found, or a
-footnote is broken, 2 bad arguments. "Blocked" pages (401, 403, 429) are listed but do not fail the run.
+Exit codes: 0 nothing failed, 1 a link is dead, unreachable, refused or not checked, a figure was not
+confirmed, or a footnote is broken, 2 bad arguments. "Blocked" pages (401, 403, 429) are listed but do not
+fail the run. A redirect that loops or leads nowhere counts as dead.
 A URL that leads to a private, loopback or other non-public address, directly or through a redirect, is
-refused and never fetched.
+refused and never fetched. With a proxy set, the proxy looks names up itself, so this script looks them up
+too: a name that is private here is refused, and one that does not resolve here is "not checked" and never
+sent to the proxy. A name that is public here but private for the proxy cannot be caught.
 """
 import argparse
 import concurrent.futures as cf
 import csv
 import html as htmlmod
+import html.entities
 import http.client
 import ipaddress
 import json
 import re
 import socket
+import string
 import sys
 import urllib.error
 import urllib.parse
@@ -49,6 +54,21 @@ def markdown_target_end(text, start):
             return i
         depth += (c == "(") - (c == ")")
     return len(text)
+
+
+def unescape_url(url):
+    """Decode entities that end in ";". html.unescape also reads "&region=" as "®ion="."""
+    def decode(m):
+        return htmlmod.unescape(m.group()) if m.group(1)[0] == "#" else html.entities.html5.get(m.group(1), m.group())
+    return re.sub(r"&(#\d+;|#[xX][0-9a-fA-F]+;|\w+;)", decode, url)
+
+
+def ascii_url(url):
+    """The form that goes on the wire: an IDNA host, and percent-encoded non-ASCII in the path and query."""
+    p = urllib.parse.urlsplit(url)
+    host = p.netloc if p.netloc.isascii() else p.netloc.encode("idna").decode("ascii")
+    path, query = (urllib.parse.quote(s, safe=string.punctuation) for s in (p.path, p.query))
+    return urllib.parse.urlunsplit((p.scheme, host, path, query, ""))
 
 
 def extract_urls(text):
@@ -76,7 +96,7 @@ def extract_urls(text):
         found.append((m.start(), u))
     urls = []
     for _, u in sorted(found):
-        u = htmlmod.unescape(u).strip()
+        u = unescape_url(u).strip()
         if u not in urls and "fonts.googleapis" not in u and "fonts.gstatic" not in u:
             urls.append(u)
     return urls
@@ -86,10 +106,21 @@ class Refused(Exception):
     """The URL leads to an address that is not on the public internet."""
 
 
+class NotChecked(Exception):
+    """A proxy is set and the name does not resolve here, so nobody can tell where the URL leads."""
+
+
+NAT64 = ipaddress.ip_network("64:ff9b::/96")
+# Not public, though ipaddress calls some of them global: IPv4-compatible, site-local and local NAT64
+# addresses, and the address where Azure serves its own virtual machines.
+NOT_PUBLIC = [ipaddress.ip_network(n) for n in ("::/96", "fec0::/10", "64:ff9b:1::/48", "168.63.129.16/32")]
+
+
 def require_public(address, host):
     ip = ipaddress.ip_address(address.split("%")[0])
-    ip = getattr(ip, "ipv4_mapped", None) or ip
-    if not ip.is_global or ip.is_multicast:
+    if ip.version == 6:  # judge the IPv4 address that the packet ends up at
+        ip = ip.ipv4_mapped or ip.sixtofour or (ipaddress.ip_address(int(ip) & 0xFFFFFFFF) if ip in NAT64 else ip)
+    if not ip.is_global or ip.is_multicast or any(ip in n for n in NOT_PUBLIC):
         raise Refused(f"{host} is not a public address ({ip})")
 
 
@@ -120,8 +151,23 @@ class PublicHTTPS(http.client.HTTPSConnection):
         self._create_connection = connect_public
 
 
+def url_host(req):
+    # urllib decodes "%6cocalhost" before it connects, so the checks must see the decoded name too.
+    return urllib.parse.unquote(urllib.parse.urlsplit(req.full_url).hostname or "").rstrip(".")
+
+
 def proxied(req):
-    return bool(req.has_proxy() or getattr(req, "_tunnel_host", None))
+    """True if the request goes to a proxy, after a local lookup says that its target is public."""
+    if not (req.has_proxy() or getattr(req, "_tunnel_host", None)):
+        return False
+    host = url_host(req)
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError) as e:
+        raise NotChecked(f"{host} does not resolve on this machine, so it was not sent to the proxy") from e
+    for info in infos:
+        require_public(info[4][0], host)
+    return True
 
 
 class HTTPHandler(urllib.request.HTTPHandler):
@@ -136,10 +182,10 @@ class HTTPSHandler(urllib.request.HTTPSHandler):
 
 
 class LocalNameGuard(urllib.request.BaseHandler):
-    """Runs on every hop. A proxy resolves names itself, so only the name can be judged here."""
+    """Runs on every hop, before any lookup."""
 
     def http_request(self, req):
-        host = (urllib.parse.urlsplit(req.full_url).hostname or "").rstrip(".")
+        host = url_host(req)
         if host == "localhost" or host.endswith(".localhost"):
             raise Refused(f"{host} is this machine")
         try:
@@ -165,7 +211,7 @@ def opener():
 
 def fetch(url, timeout=20, want_body=False):
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,*/*"})
+        req = urllib.request.Request(ascii_url(url), headers={"User-Agent": UA, "Accept": "text/html,*/*"})
         with opener().open(req, timeout=timeout) as r:
             body = r.read(3_000_000).decode("utf-8", "replace") if want_body else ""
             return {"status": r.status, "final_url": r.geturl(), "body": body}
@@ -173,6 +219,8 @@ def fetch(url, timeout=20, want_body=False):
         return {"status": e.code, "final_url": url, "body": ""}
     except Refused as e:
         return {"status": None, "refused": True, "error": str(e), "final_url": url, "body": ""}
+    except NotChecked as e:
+        return {"status": None, "not_checked": True, "error": str(e), "final_url": url, "body": ""}
     except Exception as e:  # DNS, TLS, timeout
         return {"status": None, "error": f"{type(e).__name__}: {str(e)[:120]}", "final_url": url, "body": ""}
 
@@ -180,19 +228,26 @@ def fetch(url, timeout=20, want_body=False):
 def fetch_with_retry(url, timeout, want_body):
     """One timeout should not fail a report, so an unreachable URL gets a second try."""
     res = fetch(url, timeout, want_body)
-    return fetch(url, timeout, want_body) if classify(res) == "error" else res
+    return fetch(url, timeout, want_body) if classify(res) in ("error", NOT_CHECKED) else res
+
+
+REFUSED = "refused (not a public address)"
+NOT_CHECKED = "not checked (behind a proxy, and the name does not resolve here)"
+BLOCKED = "blocked (check by hand)"
 
 
 def classify(res):
     if res.get("refused"):
-        return "refused (not a public address)"
+        return REFUSED
+    if res.get("not_checked"):
+        return NOT_CHECKED
     s = res.get("status")
     if s is None:
         return "error"
-    if 200 <= s < 400:
+    if 200 <= s < 300:  # a redirect is followed, so a 3xx here is one that leads nowhere
         return "ok"
     if s in (401, 403, 429, 999):
-        return "blocked (check by hand)"
+        return BLOCKED
     return "dead"
 
 
@@ -300,9 +355,8 @@ def main(argv=None):
         print("\nBlocked pages and 'not found' numbers need a human or WebFetch look: the figure may sit "
               "in a PDF, a table image or behind a paywall. Never keep a figure you could not confirm "
               "without labelling it unverified.")
-    unusable = ("dead", "error", "refused (not a public address)")
-    failed = ([l for l in links if l["result"] in unusable]
-              or [c for c in claim_rows if c["found"] is False or c["result"] in unusable]
+    failed = ([l for l in bad if l["result"] != BLOCKED]
+              or [c for c in failed_claims if c["result"] != BLOCKED]
               or (foot and any(foot.values())))
     sys.exit(1 if failed else 0)
 
