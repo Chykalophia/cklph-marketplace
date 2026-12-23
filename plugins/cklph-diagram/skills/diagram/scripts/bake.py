@@ -141,7 +141,7 @@ def svg_head(i: int, info: dict, line: str) -> str:
         f"{sc}[data-line-tilt]{{transform:perspective(1100px) rotateX(30deg) rotateZ(-4deg);transform-origin:50% 55%}}",
         "@keyframes cklph-packet{from{stroke-dashoffset:126}to{stroke-dashoffset:0}}",
         f'{sc}:not([data-motion-mode="loop"]) [data-line-overlay][data-motion-decorative]{{display:none}}',
-        f"@media (prefers-reduced-motion:reduce){{{sc} [data-line-overlay][data-motion-decorative]{{display:none}}}}",
+        f"@media (prefers-reduced-motion:reduce){{{sc} [data-line-overlay][data-motion-decorative]{{display:none;animation:none!important}}}}",
     ]
 
     def shadow(fid: str, parts: list[tuple[float, float, float, str, float]]) -> str:

@@ -72,6 +72,10 @@ DEFECTS = [
     ("a named colour in a background shorthand", "A2", css("body { background: url('x') whitesmoke }")),
     ("a named colour in a border", "A2", css("h1 { border: 1px solid tan }")),
     ("a color-mix() with a literal", "A2", css("h1 { color: color-mix(in srgb, var(--ink), white) }")),
+    ("black in a mix that the baker did not draw", "A2",
+     in_svg('<path d="M0 0H9" style="fill: color-mix(in srgb, var(--ink) 72%, black)"/>')),
+    ("a baked face that mixes in another colour", "A2",
+     in_svg('<path data-line-overlay="" d="M0 0H9" style="fill: color-mix(in srgb, var(--ink) 72%, red)"/>')),
     ("no lang", "A9", swap('<html lang="en"', "<html")),
     ("an empty lang", "A9", swap('<html lang="en"', '<html lang=""')),
     ("no page title", "A9", re.sub(r"<title>[^<]*</title>", "", PAGE, count=1)),
@@ -106,6 +110,7 @@ CLEAN = [
     ("currentColor, gradients and mixes of tokens",
      in_svg('<linearGradient id="g"><stop stop-color="var(--accent)"/></linearGradient><rect width="9" height="9" '
             'fill="url(#g)" stroke="currentColor" style="stroke: color-mix(in srgb, var(--ink) 40%, transparent)"/>')),
+    ("a baked side face", in_svg('<path data-line-overlay="" d="M0 0H9" style="fill: color-mix(in srgb, var(--ink) 72%, black)"/>')),
     ("a colour word in a label", swap(">POST</text>", ">Gold tier</text>")),
     ("a hex value in a comment", swap("<h1", "<!-- was #cccccc --><h1")),
     ("an animation the guard turns off",

@@ -143,7 +143,11 @@ class Page(HTMLParser):
                 self.colors += [("fill", v) for v in values if v.strip()]
         self.colors += [(k, v) for k, v in a.items() if k in COLOR_PROPS]
         if a.get("style"):
-            self.inline_css.append(a["style"])
+            style = a["style"]
+            if tag == "path" and "data-line-overlay" in a:
+                # bake.py draws a side face as a brand token darkened with black.
+                style = re.sub(r"(color-mix\(in srgb, (?:var\(--[\w-]+\)|#[0-9a-fA-F]{3,8}) \d+%), black\)", r"\1, transparent)", style)
+            self.inline_css.append(style)
         if "diagram-container" in a.get("class", "").split():
             self.scrollers.append(a)
         if tag in ("text", "tspan", "textpath") and a.get("aria-hidden") != "true":
