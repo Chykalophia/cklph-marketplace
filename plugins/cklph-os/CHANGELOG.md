@@ -12,20 +12,22 @@ plugins, the marketplace manifest) live in the root CHANGELOG.
   nobody has to remember the flags. It pins a pass/fail check first (asking, with a recommendation
   from `package.json` scripts, when the user gave none) and refuses to start without one, writes a
   loop prompt that stands alone, and starts the loop with completion phrase `DONE` and a cap of 20
-  rounds (`--max-iterations N` overrides it).
-  - `scripts/goal-start.sh` finds `ralph-loop` through the plugin registry, so a Ralph update does not
-    break it. It refuses when Ralph is missing or disabled (its Stop hook would never run) and when
-    another session's loop owns the directory's state file, which it would otherwise overwrite.
-  - 13 tests in `test/goal.bats`. Each guard was checked by breaking it: the cap, the phrase, the
-    disabled check, the session guard both ways, cap validation and stale registry entries.
+  rounds (`--max-iterations N` overrides it). At the cap it reports the goal as not done.
+  - `scripts/goal-start.sh` takes the prompt on stdin through a quoted heredoc, so backticks and `$`
+    in the check reach Ralph literally. It finds `ralph-loop@claude-plugins-official` through the
+    plugin registry (user scope, or project scope for this directory), so a Ralph update does not
+    break it. It refuses when Ralph is missing, or not enabled once managed, local, project and
+    user settings are resolved in that order (unset everywhere is off), since a disabled Stop hook
+    never runs. It refuses when the directory's state file belongs to another session or has no
+    session id, and holds a lock from that check until Ralph has written the file.
+  - 20 tests in `test/goal.bats`. Each guard was checked by breaking it.
+  - The skill prints the completion phrase after the last passing check, makes one more tool call
+    that does not run the check, then prints it again: the proof run found that Ralph's Stop hook
+    can read the transcript before the final message is written.
   - Wired into `start-here`'s routing table and `build` (a lone chore with a check skips the waves).
-  - Proof in `docs/proof/goal/2026-12-22.md`: an end-to-end loop in a scratch repo (Ralph blocked an
-    early stop, fed the prompt back, and the check passed in round 2). The trigger test passes 3/5:
-    chore prompts often start the work instead of loading the skill, so the typed command is the
-    supported entry point.
-  - The proof run found that Ralph's Stop hook can read the transcript before the final message is
-    written, so a phrase only in the last message was missed. The skill prints it before a last run
-    of the check and again at the end.
+  - Proof in `docs/proof/goal/2026-12-22.md`: an end-to-end loop in a scratch repo that ended in 3
+    rounds. The trigger test passes 4/5 (each fire prompt fired in at least one run); the typed
+    command is the supported entry point.
 
 ## [0.20.0] - 2026-12-22
 

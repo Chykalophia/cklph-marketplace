@@ -1,9 +1,12 @@
 # goal — trigger tests
 
-Run: `bash plugins/cklph-os/skills/authoring/run-trigger-tests.sh plugins/cklph-os cklph-os:goal plugins/cklph-os/skills/goal/trigger-tests.md`
+Run: `TRIGGER_BUDGET_USD=1.5 bash plugins/cklph-os/skills/authoring/run-trigger-tests.sh plugins/cklph-os cklph-os:goal plugins/cklph-os/skills/goal/trigger-tests.md`
 
-- fire: Fix every TypeScript error in this repo and keep going until npx tsc --noEmit is clean. Don't stop to check in with me.
+The default $0.50 budget can run out after the skill loads, while it starts on the chore; the
+runner records that as an error, not a fire.
+
 - fire: Goal: get npm test passing. Don't stop until it's green.
-- fire: Clear all the ESLint errors and keep at it until npm run lint passes. No check-ins needed, just finish it.
+- fire: While you're in here, also clear out every tsc error. Keep at it until npx tsc --noEmit is clean, I'm heading out for the afternoon.
+- fire: There are 140 ESLint errors and I don't want to babysit this. Make npm run lint pass.
 - miss: Why does npm test fail on the auth suite? Just explain it, don't change anything.
 - miss: I have a fuzzy idea for a client status portal. Help me sharpen it before we write a spec.
