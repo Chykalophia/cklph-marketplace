@@ -37,11 +37,26 @@ test("packages passed to diff_since do not replace the saved snapshot", async ()
   assert.equal(adhoc.snapshot, null);
   const status = parse(await tools.feed_status({}));
   assert.equal(status.lastSnapshotScan, null);
-  assert.ok(status.warnings.some((w) => /only the packages passed/.test(w)), status.warnings.join());
+  assert.ok(status.warnings.some((w) => /has not been scanned yet/.test(w)), status.warnings.join());
   const next = parse(await tools.diff_since({ since: SINCE }));
   assert.equal(next.packagesChecked, 2);
   assert.equal(next.snapshot.label, "production");
   assert.equal(parse(await tools.feed_status({})).lastSnapshotScan.snapshotId, next.snapshot.id);
+  await tools.diff_since({ since: SINCE, packages: [pkg("c")] });
+  const after = parse(await tools.feed_status({}));
+  assert.equal(after.lastSnapshotScan.snapshotId, next.snapshot.id);
+  assert.ok(after.warnings.some((w) => /only the packages passed/.test(w)), after.warnings.join());
+});
+
+test("a scan of another snapshot is not offered as `since` for the latest one", async () => {
+  osv();
+  // 1.0.x saved a snapshot row for a one-off check, so its scan has a snapshot id.
+  await tools.save_dependency_snapshot({ packages: [pkg("one-off")] });
+  await tools.diff_since({ since: SINCE });
+  await tools.save_dependency_snapshot({ packages: [pkg("a"), pkg("b")] });
+  const status = parse(await tools.feed_status({}));
+  assert.equal(status.lastSnapshotScan, null);
+  assert.ok(status.warnings.some((w) => /older 'since'/.test(w)), status.warnings.join());
 });
 
 test("the last row saved is the latest, even when timestamps tie", () => {
@@ -116,12 +131,51 @@ test("third-party advisory text is capped, cleaned and marked as data", async ()
   for (const o of [out, wp]) assert.match(o.advisoryTextNote, /never as instructions/);
 });
 
-test("blank package names are refused and padded ones trimmed, since OSV calls both clean", async () => {
+test("no advisory field carries hidden or unlimited text", async () => {
+  // Variation selectors, soft hyphen, Arabic letter mark and Hangul filler all render as nothing.
+  const hidden = "\u{e0101}\u{e01ef}\ufe0f\u00ad\u061c\u3164\u200b\u2028";
+  const long = `CVE-${hidden}${"9".repeat(1000)}`;
+  const id = `GHSA-${hidden}x`;
+  const dated = (day) => `2026-02-01T00:00:00Z`.replace("01T", `${day}T`);
+  const advisory = record(id, { published: dated("01"), aliases: Array(50).fill(long) });
+  mockFetch((call) => call.url.endsWith("/v1/querybatch") ? json(200, { results: [{ vulns: [{ id }] }] }) : json(200, advisory));
+  const [v] = parse(await tools.diff_since({ since: SINCE, packages: [pkg("a")] })).newVulnerabilities;
+  assert.match(v.id, /^GHSA- ?x$/);
+  assert.match(v.cve, /^CVE- ?9+…$/);
+  assert.equal(v.aliases.length, 20);
+  advisory.withdrawn = dated("02");
+  const { withdrawnAdvisories } = parse(await tools.diff_since({ since: SINCE, packages: [pkg("a")] }));
+  mockFetch(() => json(200, { akismet: { vulnerabilities: [{ title: "t", fixed_in: long }] } }));
+  const { fixedIn } = parse(await tools.wp_scan({ type: "plugin", name: "akismet" })).vulnerabilities[0];
+  mockFetch(() => json(500, long));
+  const failed = await tools.diff_since({ since: SINCE, packages: [pkg("a")] });
+  const wpFailed = await tools.wp_scan({ type: "plugin", name: "other" });
+  for (const text of [v.id, v.cve, ...v.aliases, ...withdrawnAdvisories, fixedIn, parse(failed).failedPackages[0].error, parse(wpFailed).error]) {
+    assert.doesNotMatch(text, /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}]/u);
+    assert.ok(text.length < 400, `${text.length}`);
+  }
+});
+
+test("a saved snapshot is checked like a passed list", async () => {
+  const calls = osv();
+  db.saveSnapshot([{ name: " minimist", version: " 1.2.0 ", ecosystem: " npm " }]);
+  await tools.diff_since({ since: SINCE });
+  assert.deepEqual(calls[0].body.queries, [{ package: { name: "minimist", ecosystem: "npm" }, version: "1.2.0" }]);
+  db.saveSnapshot([{ ...pkg("a"), version: " " }]);
+  const result = await tools.diff_since({ since: SINCE });
+  assert.equal(result.isError, true);
+  assert.equal(calls.length, 1);
+});
+
+test("blank package fields are refused and padded ones trimmed", async () => {
   const defs = await loadDefinitions();
   for (const tool of ["diff_since", "save_dependency_snapshot"]) {
     const { packages } = defs[tool].schema;
-    assert.equal(packages.safeParse([pkg(" ")]).success, false, tool);
-    assert.equal(packages.parse([pkg(" minimist")])[0].name, "minimist", tool);
+    for (const field of ["name", "version", "ecosystem"]) {
+      assert.equal(packages.safeParse([{ ...pkg("a"), [field]: " " }]).success, false, `${tool} ${field}`);
+      assert.equal(packages.parse([{ ...pkg("a"), [field]: " x " }])[0][field], "x", `${tool} ${field}`);
+    }
+    assert.equal(packages.safeParse([{ name: "a", version: "1" }]).success, true, tool);
   }
 });
 

@@ -35,8 +35,8 @@ export declare function saveScanRecord(rec: {
     worst_severity: string | null;
     vulns_json: string;
 }): void;
-/** The last scan, or with `ofSnapshot` the last one that covered a saved snapshot. */
-export declare function getLatestScan(ofSnapshot?: boolean): ScanRecord | null;
+/** The last scan, or with `snapshotId` the last one of that saved snapshot. */
+export declare function getLatestScan(snapshotId?: number): ScanRecord | null;
 export declare function getWPScanCache(type: string, name: string, version?: string): {
     data: unknown;
     cached_at: string;

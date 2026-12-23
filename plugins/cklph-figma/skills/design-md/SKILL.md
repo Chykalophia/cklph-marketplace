@@ -38,11 +38,12 @@ gets its own file too. Put sections you skip under `omitted:` with a reason.
 
 ```bash
 f="$PWD/DESIGN.md"
-(cd "$(mktemp -d)" && npm_config_ignore_scripts=true npx --yes @google/design.md@0.4.0 lint "$f")
+(cd "$(mktemp -d)" && echo '{}' > package.json && npm_config_ignore_scripts=true npx --yes @google/design.md@0.4.0 lint "$f")
 ```
 
-Run it from an empty directory, as shown. `npx` prefers a copy in the project's `node_modules` that
-claims the pinned version, so a hostile checkout could run its own code.
+Run it from its own directory, as shown. `npx` prefers a copy in the project's `node_modules` that
+claims the pinned version, so a hostile checkout could run its own code. The `package.json` stops
+npm from looking in the parent folder, which on Linux is a `/tmp` that every local user can write to.
 
 Pin the version and never vendor it. Errors (a `{colors.x}` that does not resolve, a duplicate
 key) must be fixed. "Defined but never referenced" warnings are noise for a full palette.
@@ -126,7 +127,7 @@ Re-run steps 4 to 6, the census included, whenever the source tokens change. To 
 
 ```bash
 old="$PWD/DESIGN.old.md"; new="$PWD/DESIGN.md"
-(cd "$(mktemp -d)" && npm_config_ignore_scripts=true npx --yes @google/design.md@0.4.0 diff "$old" "$new")
+(cd "$(mktemp -d)" && echo '{}' > package.json && npm_config_ignore_scripts=true npx --yes @google/design.md@0.4.0 diff "$old" "$new")
 ```
 
 A pre-commit hook in the client repo can run the lint and the contrast check together.

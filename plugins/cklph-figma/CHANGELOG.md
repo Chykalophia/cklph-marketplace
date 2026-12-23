@@ -6,8 +6,9 @@ Format: [Keep a Changelog](https://keepachangelog.com); versioning follows [SemV
 ## [0.6.3] - 2026-12-23
 
 ### Security
-- `design-md` runs the design.md linter from an empty directory. `npx` prefers a copy in the project's
-  `node_modules` that claims the pinned version, so a hostile checkout could run its own code.
+- `design-md` runs the design.md linter from its own directory. `npx` prefers a copy in the project's
+  `node_modules` that claims the pinned version, so a hostile checkout could run its own code. The
+  directory gets a `package.json`, so npm does not pick up a copy planted in the shared `/tmp` either.
 
 ### Fixed
 - `contrast` and `census` read an empty color part, such as `rgb(,,)`, as 0 and so as black. It is now
