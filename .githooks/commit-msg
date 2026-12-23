@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Refuses a commit whose message, author or committer holds a credential or names a client. Enable once per clone:
+#   git config core.hooksPath .githooks
+# The same file is in both cklph marketplaces: change both.
+# Skip in an emergency with `git commit --no-verify`. The pre-push hook then still reads the message.
+set -uo pipefail
+repo=$(git rev-parse --show-toplevel) || exit 1
+msg=$(mktemp) || exit 1
+trap 'rm -f "$msg"' EXIT
+# git drops its comment lines, and with `commit -v` the diff below the scissors line. Those can name what
+# the commit removes. A comment line git keeps is read by pre-push.
+sed '/^. -\{8,\} >8 -\{8,\}$/,$d' "$1" | git stripspace --strip-comments > "$msg" || exit 1
+bad=0
+bash "$repo/scripts/scan-credentials.sh" --message "$msg" || { echo "commit-msg: the message holds a credential, or the credential scan did not run."; bad=1; }
+python3 "$repo/scripts/scan_identifiers.py" --message "$msg" || { echo "commit-msg: the message, author or committer names a client, or the name scan did not run."; bad=1; }
+exit $bad

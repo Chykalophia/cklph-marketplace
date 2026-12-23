@@ -8,7 +8,8 @@
 #   rm -r / rm -rf          against /, ~, $HOME, ., .., *, $PWD, the repo root (also with /*),
 #                           and .* globs, which take .git (also under a root: ~/.*, /.*). Targets
 #                           are compared by where they lead, so ../repo, /x/../repo, ${HOME:?}, a
-#                           literal cd earlier in the call and any folder above a root count too
+#                           literal cd earlier in the call and any folder above a root count too.
+#                           The repo's .git is a root as well
 #   git push --force / -f   and +refspec pushes. --force-with-lease alone is allowed.
 #   git push --mirror       overwrites AND deletes remote refs to match local
 #   git push --prune        deletes remote branches that have no local counterpart
@@ -59,9 +60,9 @@
 #     no real tool accepts the same way everywhere (`sudo -h host`).
 #   - Commands fed to a shell on stdin: `echo '…' | bash`, `bash <<< '…'`, `bash <<'EOF'`.
 #   - Brace-expanded command names ({git,reset,--hard}); `coproc`; `{fd}>file` redirections; git
-#     aliases defined inline (`git -c alias.n="reset --hard" n`); ANSI-C strings with an escaped
-#     quote ($'don\'t') desynchronise quoting for the rest of the call; `docker run` options that
-#     take a value but are not in the gate's list may be read as the image; `sudo -h host`.
+#     aliases defined inline (`git -c alias.n="reset --hard" n`); names spelled with ANSI-C escapes
+#     ($'\x72m'); `docker run` options that take a value but are not in the gate's list may be read
+#     as the image; `sudo -h host`.
 #   - rm glob spellings beyond those above ({*,.*}, ?*, */*, **/*); chmod modes copied from
 #     another class (o=u); SQL hidden by comments other than /* */; npm command abbreviations
 #     (`npm publ`).
@@ -69,8 +70,9 @@
 #     `git -c core.hooksPath=…`.
 #   - rm against other important paths (/etc, ~/.ssh, a sibling repo). Only the roots above. A cd
 #     inside ( ) is read as if it lasted, and symlinks are not followed.
-#   - Other destructive git: branch -D, stash drop/clear, push --delete, checkout -f,
-#     update-ref, filter-branch. Other data loss: docker compose down -v, kubectl delete,
+#   - Other destructive git: branch -D, stash drop/clear, push --delete, checkout -f, switch
+#     --discard-changes, update-ref, filter-branch, and rm of single files or folders inside .git.
+#     Publishing through another tool (npx changeset publish, lerna publish, semantic-release). Other data loss: docker compose down -v, kubectl delete,
 #     dropdb, DELETE without WHERE, hooks skipped via HUSKY=0 or core.hooksPath.
 #   - Non-Bash tools (Write/Edit can still overwrite files; MCP tools can still run SQL).
 #   It catches the common accidental forms. The prose rule in security-hardening and AGENTS.md
@@ -82,7 +84,8 @@
 #   The command is then tokenized quote-aware (awk): quoted text stays inside its word, so
 #   `echo "git reset --hard"` and `grep "DROP TABLE" migrations/` are not commands and pass.
 #   Heredoc bodies are skipped for command detection; one that never closes is read as commands.
-#   The tokenizer is lib/shell-tokenizer.awk; if that file is missing the gate BLOCKS.
+#   The tokenizer is lib/shell-tokenizer.awk. The gate BLOCKS if that file is missing, if awk fails,
+#   and if the text ends inside an open quote or $( ), where a command can hide.
 #   bash 3.2 compatible. Speed: ~25-50 ms for a normal call; ~0.4 s for a 58 KB one; ~3 s for 2000
 #   chained commands. Not linear in every shape: each bash -c / eval / env -S string costs one more
 #   tokenizer run (~5 ms), so 1000 of them in one call take several seconds; one word of 100 KB+ or
@@ -144,7 +147,7 @@ if [ ! -r "$TOKENIZER" ]; then
     exit 2
 fi
 
-US=$'\037'
+US=$'\037'; GS=$'\035'
 REDIR_RE='^[0-9]*[<>]'; BARE_REDIR_RE='^[0-9]*[<>]+[&|]?$'; SHELL_C_RE='^-[A-Za-z]*c[A-Za-z]*$'; ASSIGN_RE='^[A-Za-z_][A-Za-z0-9_]*\+?='
 REPO_ROOT=""; REPO_ROOT_DONE=0
 SQLRE='(^|[^a-z_])(drop([[:space:]]|/\*[^*]*\*/)+(table|database|schema)|truncate)([^a-z_(]|$)'
@@ -303,7 +306,8 @@ is_root_target() {
     if [ "$REPO_ROOT_DONE" = 0 ]; then
         REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || true); REPO_ROOT_DONE=1
     fi
-    covers "$t" "$REPO_ROOT" && return 0
+    # .git holds every commit that is not pushed yet.
+    [ -n "$REPO_ROOT" ] && covers "$t" "$REPO_ROOT/.git" && return 0
     return 1
 }
 
@@ -493,7 +497,7 @@ check_segment() {   # $1 = one simple command (words joined by \037), $2 = recur
             if [ "$rec" = 1 ]; then
                 for a in ${targets[@]+"${targets[@]}"}; do is_root_target "$a" && { hit="$a"; break; }; done
             fi
-            [ "$rec" = 1 ] && [ -n "$hit" ] && block "recursive rm of '$hit', a root, home or repo directory" \
+            [ "$rec" = 1 ] && [ -n "$hit" ] && block "recursive rm of '$hit', a root, home, repo or .git directory" \
                 "name the exact directory to remove (rm -rf ./dist, rm -rf node_modules). To start over in a repo, git stash push -u -m \"...\" keeps it recoverable."
             ;;
         git)
@@ -586,7 +590,7 @@ check_segment() {   # $1 = one simple command (words joined by \037), $2 = recur
                 commit) [ "$nflag" = 1 ] && block "git commit -n skips the repo's git hooks" \
                     "fix what the hook reports and commit normally. If the hook itself is broken, say so and ask the user." ;;
             esac ;;
-        docker|podman|kubectl)
+        docker|podman|kubectl|docker-compose|podman-compose)
             # --entrypoint sh makes the image's arguments a shell's: docker run --entrypoint sh img -c "…".
             local ep=""
             for ((j = i + 1; j < n; j++)); do
@@ -713,7 +717,7 @@ check_segment() {   # $1 = one simple command (words joined by \037), $2 = recur
     case "$cmd" in
         psql|mysql|mariadb|sqlite3) sql=1 ;;
         wp) [ "$wp1" = "db" ] && [ "$wp2" = "query" ] && sql=1 ;;
-        docker|podman|kubectl)
+        docker|podman|kubectl|docker-compose|podman-compose)
             # Only the command run inside exec/run counts. The first word after their options is the
             # container, image or pod (`docker run -d mysql`, `docker logs mysql` name things, not
             # clients); options that take a value skip it (`--name mysql`).
@@ -751,11 +755,15 @@ check_segment() {   # $1 = one simple command (words joined by \037), $2 = recur
     return 0
 }
 
+unread() {   # the tokenizer's last line is missing
+    echo "destructive-command-gate: BLOCKED: awk failed, so this command could not be checked. Check that awk works, and reinstall the cklph-os plugin if it does." >&2
+    exit 2
+}
 check_string() {   # $1 = command text, $2 = recursion depth
     # Fail CLOSED on depth: silently allowing would let four layers of bash -c hide anything.
     [ "${2:-0}" -gt 3 ] && block "command nested more than 3 levels deep (bash -c / eval / env -S) cannot be checked" \
         "run the inner command directly, so it can be read."
-    local segs segs2="" line text="$1" SEGS SEGWORDS="" SEG_SQL="" cwd0="$VCWD"
+    local ended="" segs segs2="" line text="$1" SEGS SEGWORDS="" SEG_SQL="" cwd0="$VCWD" zr=0
     # No word-based early exit here, unlike the top level: a nested string can hold just the SQL
     # client (`echo 'DROP TABLE t' | bash -c 'psql db'`), and the DROP check needs to see it.
     # A newline inside quotes reaches here as \036; a nested shell needs it back to see its own
@@ -763,20 +771,28 @@ check_string() {   # $1 = command text, $2 = recursion depth
     case "$text" in *$'\036'*) text=$(printf '%s' "$text" | tr '\036' '\n') ;; esac
     segs=$(printf '%s\n' "$text" | awk -f "$TOKENIZER")
     # A heredoc inside $( ) can end at `EOF)` in bash but not in zsh: check both readings.
-    case "$text" in *'$('*'<<'*) segs2=$(printf '%s\n' "$text" | awk -v ZR=1 -f "$TOKENIZER") ;; esac
+    case "$text" in *'$('*'<<'*) zr=1; segs2=$(printf '%s\n' "$text" | awk -v ZR=1 -f "$TOKENIZER") ;; esac
     # Every command's de-quoted words, for the SQL check: `echo 'DR''OP TABLE x' | psql` only reads
     # as DROP once the quotes are gone, and the SQL sits in the segment BEFORE the client. Built
     # lazily (tr, never ${var//…}: quadratic in bash 3.2) and only when a SQL client is present.
     # bash scopes `local` dynamically, so check_segment sees this string's copies.
     SEGS="$segs"$'\n'"$segs2"
     while IFS= read -r line; do
-        [ -n "$line" ] && check_segment "$line" "${2:-0}"
+        case "$line" in ''|"$GS$GS"*) ended="$line" ;; *) check_segment "$line" "${2:-0}" ;; esac
     done <<< "$segs"
-    if [ -n "$segs2" ] && [ "$segs2" != "$segs" ]; then
+    case "$ended" in
+        "$GS${GS}END") ;;
+        "$GS${GS}OPEN") block "it ends inside an open quote or \$( ), so what follows that point cannot be read" \
+            "close the quote or \$( ). If it is closed, put that part in a script file or a call of its own." ;;
+        *) unread ;;
+    esac
+    if [ "$zr" = 1 ] && [ "$segs2" != "$segs" ]; then
         VCWD="$cwd0"   # the second reading starts from the same directory as the first
+        ended=""
         while IFS= read -r line; do
-            [ -n "$line" ] && check_segment "$line" "${2:-0}"
+            case "$line" in ''|"$GS$GS"*) ended="$line" ;; *) check_segment "$line" "${2:-0}" ;; esac
         done <<< "$segs2"
+        [ -n "$ended" ] || unread
     fi
     [ "${2:-0}" -gt 0 ] && VCWD="$cwd0"   # a nested shell's cd ends with it
     return 0
