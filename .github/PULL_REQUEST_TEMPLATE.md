@@ -9,5 +9,5 @@
 ## Checklist
 - [ ] `version` and `CHANGELOG.md` bumped for every plugin changed
 - [ ] No client names, credentials or personal data
-- [ ] Hooks, shell, network, CI or `scripts/` changed: red-team review result included
+- [ ] Hooks, anything that runs a shell or talks to a network, `.github/` or `scripts/` changed: red-team review result included
 - [ ] Pages, diagrams or documents changed: checked against WCAG 2.2 AA

@@ -11,7 +11,7 @@ Status: **v1 engine, verified working.** The spec is `skills/monitor/SKILL.md` (
 Then install the engine's dependencies. Run these from the plugin's own directory: `plugins/cklph-regression-watch/` in a clone of this repo, or the
 installed copy under `~/.claude/plugins/` (`claude plugin list` shows it).
 ```bash
-npm install          # installs Playwright + pixelmatch + pngjs
+npm ci               # installs Playwright + pixelmatch + pngjs
 npx playwright install chromium
 ```
 

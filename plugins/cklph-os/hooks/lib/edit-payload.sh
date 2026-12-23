@@ -2,7 +2,7 @@
 # Shared by the PostToolUse edit hooks (source it, do not run it).
 #
 # edited_file NAME ARGS...: reads the hook payload on stdin and sets FILE_PATH to the edited file
-# (file_path, or notebook_path for a notebook). The payload is read with jq, else python3 (stdlib
+# (file_path, notebook_path for a notebook, or the first path inside a MultiEdit's edits). The payload is read with jq, else python3 (stdlib
 # json). With neither, the hook cannot know which file to check, so it says so once per session
 # through additionalContext, the PostToolUse output Claude sees. Falls back to $CLAUDE_TOOL_FILE_PATH,
 # then to the first of ARGS.
@@ -12,13 +12,14 @@ edited_file() {
     input=$(cat 2>/dev/null || true)
     FILE_PATH=""
     if command -v jq >/dev/null 2>&1; then
-        FILE_PATH=$(printf '%s' "$input" | jq -r '.tool_input | (.file_path // .notebook_path // empty) | strings' 2>/dev/null) || FILE_PATH=""
+        FILE_PATH=$(printf '%s' "$input" | jq -r '.tool_input | (.file_path // .notebook_path // .edits[0]?.file_path // empty) | strings' 2>/dev/null) || FILE_PATH=""
     elif command -v python3 >/dev/null 2>&1; then
         FILE_PATH=$(printf '%s' "$input" | python3 -I -c '
 import json, sys
 try:
     t = json.load(sys.stdin).get("tool_input") or {}
-    p = t.get("file_path") or t.get("notebook_path") or ""
+    first = (t.get("edits") or [{}])[0]
+    p = t.get("file_path") or t.get("notebook_path") or first.get("file_path") or ""
     sys.stdout.write(p if isinstance(p, str) else "")
 except Exception:
     pass

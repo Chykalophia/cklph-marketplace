@@ -4,9 +4,9 @@
 #
 #   bash scripts/scan-credentials.sh            scan every tracked file in the working tree
 #   bash scripts/scan-credentials.sh --staged   scan the index: what the next commit holds
-#   bash scripts/scan-credentials.sh --message FILE   scan a commit message
-#   bash scripts/scan-credentials.sh --push REMOTE    scan the messages and files of every commit REMOTE
-#                                                     does not have yet. Reads git's pre-push lines on stdin
+#   bash scripts/scan-credentials.sh --message FILE   scan a commit message, its author and committer
+#   bash scripts/scan-credentials.sh --push REMOTE    scan the names, identities, messages and files of every
+#                                                     commit REMOTE does not have yet. Reads git's pre-push lines on stdin
 #   bash scripts/scan-credentials.sh --help
 #
 # Prints file:line only, because printing the match would copy the secret into a CI log.
@@ -59,6 +59,7 @@ push() {
   while read -r _ref oid ref old; do
     [ -n "$old" ] || stop "a pre-push line was not understood"
     [[ $oid =~ $zero ]] && continue   # deletes the remote ref
+    text "a pushed name" "a branch or tag name" <<< "$ref"
     if [ "$(git cat-file -t "$oid")" = tag ]; then
       out=$(git cat-file tag "$oid") || stop "git cat-file failed"
       text "$ref" "a tag message (tag:line)" <<< "$out"
@@ -68,8 +69,8 @@ push() {
     commits=$(git rev-list "$oid" --not --remotes="$1" ${old:+"$old"}) || stop "git rev-list failed"
     [ -n "$commits" ] || continue
     while IFS= read -r sha; do
-      out=$(git show -s --format=%B "$sha") || stop "git show failed"
-      text "${sha:0:12}" "a commit message (commit:line)" <<< "$out"
+      out=$(git show -s --format='%an <%ae>%n%cn <%ce>%n%B' "$sha") || stop "git show failed"
+      text "${sha:0:12}" "a commit's author, committer or message (commit:line)" <<< "$out"
     done <<< "$commits"
     list=$(mktemp) || stop "mktemp failed"
     git diff-tree --stdin -r -m --root --no-renames --raw -z <<< "$commits" > "$list" || { rm -f "$list"; stop "git diff-tree failed"; }
@@ -87,7 +88,11 @@ push() {
   done
 }
 case "${1:-}" in
-  --message) [ -r "$2" ] || stop "$2 is not readable"; text message "the commit message (message:line)" < "$2" ;;
+  --message)
+    [ -r "$2" ] || stop "$2 is not readable"
+    text message "the commit message (message:line)" < "$2"
+    ident=$(git var GIT_AUTHOR_IDENT && git var GIT_COMMITTER_IDENT) || stop "git var failed"
+    text identity "the author or committer (identity:line)" <<< "$ident" ;;
   --push) push "$2" ;;
   *)
     args=(-naoE --no-color)

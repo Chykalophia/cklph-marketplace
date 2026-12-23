@@ -924,6 +924,12 @@ fake_key() { printf '%s%s' "$1" "$(printf 'aB3%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 1
   has "NotebookEdit"
 }
 
+@test "security-check: reads a path given only inside a MultiEdit's edits" {
+  printf 'key = "%s"\n' "$(fake_key ghp_)" > "$TMP/m.txt"
+  run bash "$HOOKS/security-check.sh" <<< "{\"tool_name\":\"MultiEdit\",\"tool_input\":{\"edits\":[{\"file_path\":\"$TMP/m.txt\"}]}}"
+  has "GitHub token detected (line 1)"
+}
+
 @test "security-check: a bare value in an env file counts only while git does not ignore the file" {
   git -C "$TMP" init -q
   printf 'NAME=x\nSTRIPE_SECRET=%s\n' "$(fake_key Z)" | tee "$TMP/.env.local" > "$TMP/.env.example"
@@ -931,6 +937,9 @@ fake_key() { printf '%s%s' "$1" "$(printf 'aB3%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 1
   has "env file git does not ignore detected (line 2)"
   run bash "$HOOKS/security-check.sh" <<< "$(write_payload "$TMP/.env.example")"
   hasnt "detected"
+  printf 'api_key=%s\nAPP_TOKEN=$2b$10$abcdefgh\nAPP_SECRET=ab$cdefghi\nA_TOKEN=$OTHER_TOKEN\nB_TOKEN=${OTHER_TOKEN}\n' "$(fake_key Z)" > "$TMP/.env.local"
+  run bash "$HOOKS/security-check.sh" <<< "$(write_payload "$TMP/.env.local")"
+  has "env file git does not ignore detected (line 1 2 3)"
   printf '.env.local\n' > "$TMP/.gitignore"
   run bash "$HOOKS/security-check.sh" <<< "$(write_payload "$TMP/.env.local")"
   hasnt "detected"
@@ -943,8 +952,10 @@ fake_key() { printf '%s%s' "$1" "$(printf 'aB3%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 1
   CLAUDE_PROJECT_DIR='/a/my"repo' bash "$HOOKS/skill-usage-log.sh" <<< "{\"cwd\":\"/a/my/packages/web\",$tail"
   CLAUDE_PROJECT_DIR='C:\work\winrepo' bash "$HOOKS/skill-usage-log.sh" <<< "{\"cwd\":\"/x\",$tail"
   env -u CLAUDE_PROJECT_DIR bash "$HOOKS/skill-usage-log.sh" <<< "{\"cwd\":\"C:\\\\\\\\work\\\\\\\\cwdrepo\",$tail"
+  CLAUDE_PROJECT_DIR='C:\work\endrepo\' bash "$HOOKS/skill-usage-log.sh" <<< "{\"cwd\":\"/x\",$tail"
+  CLAUDE_PROJECT_DIR='/a/slashrepo/' bash "$HOOKS/skill-usage-log.sh" <<< "{\"cwd\":\"/x\",$tail"
   run python3 -c 'import json,sys; print([json.loads(l)["repo"] for l in open(sys.argv[1])])' "$TMP/usage/skills.jsonl"
-  has "['my\"repo', 'winrepo', 'cwdrepo']"
+  has "['my\"repo', 'winrepo', 'cwdrepo', 'endrepo', 'slashrepo']"
 }
 
 @test "commands: frontmatter values that start with [ are quoted, so they stay YAML strings" {

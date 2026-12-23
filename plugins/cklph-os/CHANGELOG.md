@@ -23,6 +23,9 @@ plugins, the marketplace manifest) live in the root CHANGELOG.
 - The usage log names the project folder (`CLAUDE_PROJECT_DIR`) instead of the current subfolder.
 
 ### Fixed
+- `/cklph-os:goal` no longer takes over an old start lock, which could let two loops start. It says how to remove one.
+- `security-check` finds lowercase keys and values holding `$` in an env file, and reads a path given only inside a
+  `MultiEdit`'s edits. The usage log names a project whose path ends in a slash.
 - `pre-commit-gate`: with git 2.56, `git commit -a` in a repo with no tracked files is not blocked by mistake.
 - `pre-commit-gate`: commits run from a subfolder, renamed files, partly staged files, and a SKILL.md it
   could not open were passed unchecked. Commits after shell keywords, in `{ }`, behind `sudo`, `time` or

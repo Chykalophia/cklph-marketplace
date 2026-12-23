@@ -31,7 +31,9 @@
     # backslash is part of the name. Safe on JSON-escaped text: neither cut can split an escape there.
     basename_of() {
         local win='^([A-Za-z]:|\\\\)'
-        REPO="${1##*/}"
+        REPO="$1"
+        while [[ $REPO == ?*/ || ( $REPO =~ $win && $REPO == *\\ ) ]]; do REPO="${REPO%?}"; done
+        REPO="${REPO##*/}"
         [[ $1 =~ $win ]] && REPO="${REPO##*\\}"
     }
 

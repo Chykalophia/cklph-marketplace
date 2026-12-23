@@ -58,7 +58,8 @@ case "${FILE_PATH##*/}" in
     *.example|*.sample|*.template|*.dist) ;;
     .env|.env.*|*.env)
         if ! (cd "${FILE_PATH%/*}" 2>/dev/null; git check-ignore -q "${FILE_PATH##*/}" 2>/dev/null); then
-            check - '^[[:space:]]*(export[[:space:]]+)?[A-Z0-9_]*(API_?KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY)[A-Z0-9_]*=[^[:space:]"$<'"']{8,}" "value in an env file git does not ignore"
+            # A value that starts with $ is a reference to another variable, unless a digit follows ($2b$10$...).
+            check i '^[[:space:]]*(export[[:space:]]+)?[A-Z0-9_]*(API_?KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY)[A-Z0-9_]*=([^[:space:]"$<'"'][^[:space:]\"'<]{7,}|\\\$[0-9][^[:space:]\"'<]{6,})" "value in an env file git does not ignore"
         fi ;;
 esac
 

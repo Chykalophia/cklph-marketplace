@@ -44,6 +44,8 @@ refused() {  # refused <text>: the push fails, says <text>, and the remote does 
 @test "commit-msg: refuses an author or committer that names a client" {
   run commit --author "Quorvex Tamblin <x@example.com>" -m ok; [ "$status" -ne 0 ]
   run git -C "$R" -c user.email=me@quorvextamblin.com commit -q --allow-empty -m ok; [ "$status" -ne 0 ]
+  run commit --author "$(fake_key ghp_) <x@example.com>" -m ok; [ "$status" -ne 0 ]
+  has "identity:1"; hasnt "aB3aB3"
 }
 
 @test "commit-msg: ignores the diff git shows below the scissors line" {
@@ -73,8 +75,11 @@ refused() {  # refused <text>: the push fails, says <text>, and the remote does 
 }
 
 @test "pre-push: refuses a credential in a message or a file, without printing it" {
-  unchecked -m "$(fake_key ghp_)"; refused "a commit message"; hasnt "aB3aB3"
+  unchecked -m "$(fake_key ghp_)"; refused "a commit's author, committer or message"; hasnt "aB3aB3"
   git -C "$R" reset -q --hard HEAD~1
+  unchecked --author "$(fake_key ghp_) <x@example.com>" -m ok; refused "a commit's author"; hasnt "aB3aB3"
+  git -C "$R" reset -q --hard HEAD~1
+  git -C "$R" branch "$(fake_key ghp_)"; refused "a branch or tag name" "$(fake_key ghp_)"
   fake_key ghp_ > "$R/a b.txt"; git -C "$R" add -A; unchecked -m ok; refused "a b.txt in "; hasnt "aB3aB3"
 }
 
