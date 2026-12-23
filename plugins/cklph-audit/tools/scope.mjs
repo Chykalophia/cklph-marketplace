@@ -34,8 +34,9 @@ export const TEMPLATE_IGNORE = ['**/__tests__/**', '**/*.generated.ts', 'types/d
 export const MAX_FILES = 1000;
 
 const SOURCE = /(?:\.(?:[cm]?[jt]sx?|py|pyw|go|rb|erb|java|jsp|kt|kts|groovy|gradle|php|cs|cshtml|razor|fs|vb|rs|c|cc|cpp|h|hpp|m|mm|swift|scala|clj|dart|lua|pl|pm|r|ex|exs|erl|sol|sh|bash|zsh|ps1|bat|cmd|sql|prisma|graphql|gql|proto|vue|svelte|astro|html?|ejs|hbs|twig|liquid|jinja2?|j2|ya?ml|tf|hcl)|(?:^|\/)(?:Dockerfile[^/]*|Jenkinsfile|Makefile|Procfile|Rakefile|Gemfile))$/i;
-// An exclusion can also hide a config file or a key, which no unit is expected to claim.
-const SENSITIVE = /(?:\.(?:json|toml|ini|cfg|conf|properties|xml|pem|key|p12|pfx)|(?:^|\/)\.env[^/]*|(?:^|\/)\.[a-z]+rc)$/i;
+// An exclusion can also hide a config file, a key or the prose some lenses read. No unit is expected to
+// claim those.
+const SENSITIVE = /(?:\.(?:json|toml|ini|cfg|conf|properties|xml|pem|key|p12|pfx|mdx?|mdc)|(?:^|\/)\.env[^/]*|(?:^|\/)\.[a-z]+rc)$/i;
 const SAMPLE = 10;
 
 const asList = (v, what) => {

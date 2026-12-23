@@ -12,7 +12,7 @@
 set -uo pipefail
 HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 # shellcheck source=lib/untrusted-target.sh
-. "$HERE/lib/untrusted-target.sh" || { echo "omissions.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
+. "$HERE/lib/untrusted-target.sh" || { printf '[]\n'; echo "omissions.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 guard_target "${1:-.}"
 
 ROOT="${1:-.}"
@@ -20,8 +20,7 @@ ROOT="${1:-.}"
 HAVE_GLOBS=$#
 
 if [ ! -e "$ROOT" ]; then echo "omissions.sh: root not found: $ROOT, nothing scanned." >&2; printf '[]\n'; exit 0; fi
-MAX="${OMISSIONS_MAX:-500}"
-case "$MAX" in ''|*[!0-9]*|0) echo "omissions.sh: OMISSIONS_MAX='$MAX' is not a positive whole number, using 500." >&2; MAX=500 ;; esac
+MAX="$(positive_env omissions.sh OMISSIONS_MAX 500)"
 
 list_files() {
   find "$ROOT" \
@@ -46,7 +45,7 @@ function codeonly(s,   t, i, n, out) {   # strip comments so a reassuring commen
 function jesc(s) {
   gsub(/\\/, "\\\\", s)
   gsub(/"/, "\\\"", s)
-  gsub(/\t/, " ", s)
+  gsub(/[[:cntrl:]]/, " ", s)
   return s
 }
 function jfile(s,   p, t) {   # a file name can hold a line break: keep it, as JSON writes it
@@ -99,6 +98,7 @@ END {
 TMP="$(mktemp "${TMPDIR:-/tmp}/cklph-omissions.XXXXXX")" || { echo "omissions.sh: NOT CHECKED: no temporary file could be made, so nothing was scanned." >&2; printf '[]\n'; exit 0; }
 trap 'rm -f "$TMP"' EXIT
 
+SCANNED=0
 while IFS= read -r -d '' F; do
   [ -f "$F" ] && [ -r "$F" ] || continue
   REL="${F#"$ROOT"/}"; REL="${REL#./}"
@@ -112,8 +112,10 @@ while IFS= read -r -d '' F; do
       *) continue ;;
     esac
   fi
+  SCANNED=$((SCANNED + 1))
   REL="$REL" awk "$AWK_PROG" "$F" >> "$TMP" 2>/dev/null || true
 done < <(list_files)
+[ "$SCANNED" -gt 0 ] || echo "omissions.sh: no readable source file under $ROOT matches, nothing scanned." >&2
 
 TOTAL=$(wc -l < "$TMP" | tr -d ' ')
 if [ "$TOTAL" -gt "$MAX" ]; then

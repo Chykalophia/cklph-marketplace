@@ -31,7 +31,7 @@ gitleaks_pass() {
   gitleaks "$@" --no-banner --redact --report-format json --report-path "$report" >/dev/null 2> "$report.err"
   local rc=$?
   if [ "$rc" -gt 1 ] || [ ! -s "$report" ]; then
-    echo "secrets.sh: gitleaks failed (exit $rc, $name pass, report $([ -s "$report" ] && echo present || echo missing)): $(grep -v '^[[:space:]]*$' "$report.err" | tail -n 3 | head -c 300) — zero gitleaks $name findings means that pass did not run, not that there are no secrets." >&2
+    echo "secrets.sh: gitleaks failed (exit $rc, $name pass, report $([ -s "$report" ] && echo present || echo missing)): $(grep -v '^[[:space:]]*$' "$report.err" | tail -n 3 | error_text) — zero gitleaks $name findings means that pass did not run, not that there are no secrets." >&2
   elif command -v node >/dev/null 2>&1; then
     node -e '
       let a;
@@ -77,7 +77,7 @@ if command -v detect-secrets >/dev/null 2>&1; then
   SCAN="$(cd -- "$TARGET" && detect-secrets scan "${DS_ARGS[@]}" . 2> "$WORK/ds.err")"
   RC=$?
   if [ "$RC" -ne 0 ] || [ -z "$SCAN" ]; then
-    echo "secrets.sh: detect-secrets failed (exit $RC): $(head -c 300 "$WORK/ds.err") — zero findings means the scan did not run." >&2
+    echo "secrets.sh: detect-secrets failed (exit $RC): $(error_text < "$WORK/ds.err") — zero findings means the scan did not run." >&2
   elif command -v node >/dev/null 2>&1; then
     node -e '
       let r;

@@ -30,10 +30,10 @@ enter_own_dir "$WORK" || { echo "k8s.sh: cannot use $WORK, nothing scanned." >&2
 
 # partial <tool> <exit-code> <stderr-file>: a report exists, but the scanner says that it failed.
 partial() {
-  [ "$2" -eq 0 ] || echo "k8s.sh: $1 exited $2 but wrote a report: $(head -c 300 "$3") — its findings may be incomplete; zero $1 findings does not mean clean." >&2
+  [ "$2" -eq 0 ] || echo "k8s.sh: $1 exited $2 but wrote a report: $(error_text < "$3") — its findings may be incomplete; zero $1 findings does not mean clean." >&2
 }
 no_output() {
-  echo "k8s.sh: $1 failed (exit $2, no output): $(head -c 300 "$3") — zero $1 findings means the scan did not run, not that the manifests are clean." >&2
+  echo "k8s.sh: $1 failed (exit $2, no output): $(error_text < "$3") — zero $1 findings means the scan did not run, not that the manifests are clean." >&2
 }
 
 # Find K8s manifest files (yaml with k8s-ish resources, Helm templates, kustomize)

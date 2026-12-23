@@ -3,16 +3,20 @@
 // BEGIN SHARED GLOBS: workflows/audit.workflow.js holds the same lines, because a workflow script cannot
 // import. A test compares the two.
 const expandBraces = glob => {
-  // Innermost group first. The cap keeps a crafted glob from growing without end.
+  // Innermost group first. The cap keeps a crafted glob from growing without end, so more than 500
+  // entries means that the list is not complete.
   let out = [glob]
   for (let grew = true; grew && out.length <= 500;) {
     grew = false
-    out = out.flatMap(g => {
-      const m = /^(.*?)\{([^{}]*,[^{}]*)\}(.*)$/s.exec(g)
-      if (!m) return [g]
+    const next = []
+    for (const g of out) {
+      const m = /^(.*?)\{([^{},]*,[^{}]*)\}(.*)$/s.exec(g)
+      if (!m) { next.push(g); continue }
       grew = true
-      return m[2].split(',').map(part => m[1] + part + m[3])
-    })
+      for (const part of m[2].split(',', 501)) next.push(m[1] + part + m[3])
+      if (next.length > 500) break
+    }
+    out = next
   }
   return out
 }
@@ -50,9 +54,12 @@ export function wideRes(glob) {
   return res;
 }
 
-/** True for syntax that has no single reading here: negation, extended globs, ranges, escapes, "..". */
+/**
+ * True for syntax that has no single reading here: negation, extended globs, brace ranges, escapes, "..",
+ * and a class that holds a bracket. A plain class needs no flag, because wideRes takes both readings.
+ */
 export function isUnclear(glob) {
   const g = String(glob).trim();
   const flat = expandBraces(g);
-  return /^!|[!?+*@]\(|\\|(?:^|\/)\.\.(?:\/|$)/.test(g) || flat.length > 500 || flat.some(x => /[{}]/.test(x));
+  return /^!|[!?+*@]\(|\\|(?:^|\/)\.\.(?:\/|$)|\[[^\]]*\[[:=]|\[[!^]?\]/.test(g) || flat.length > 500 || flat.some(x => /[{}]/.test(x));
 }

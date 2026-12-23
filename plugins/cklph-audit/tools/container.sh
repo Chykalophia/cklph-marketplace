@@ -32,12 +32,12 @@ trap 'exit 143' TERM
 enter_own_dir "$WORK" || { echo "container.sh: cannot use $WORK, nothing scanned." >&2; exit 0; }
 
 no_output() {
-  echo "container.sh: $1 failed (exit $2, no output): $(head -c 300 "$3") — zero $1 findings means the scan did not run, not that the image is clean." >&2
+  echo "container.sh: $1 failed (exit $2, no output): $(error_text < "$3") — zero $1 findings means the scan did not run, not that the image is clean." >&2
 }
 # rc_warn <tool> <exit-code> <stderr-file>: non-zero exit but a report was written — parse it, and
 # say the scan may be partial (an empty report from a failed run is not a clean image).
 rc_warn() {
-  [ "$2" -eq 0 ] || echo "container.sh: $1 exited $2 but wrote a report: $(head -c 300 "$3") — its findings may be incomplete; zero $1 findings does not mean clean." >&2
+  [ "$2" -eq 0 ] || echo "container.sh: $1 exited $2 but wrote a report: $(error_text < "$3") — its findings may be incomplete; zero $1 findings does not mean clean." >&2
 }
 
 # No guessing from `docker images`: the first local image is usually unrelated to the target repo,
@@ -118,7 +118,7 @@ if [ -n "$SCAN_IMAGE" ]; then
                 severity: "high", image: "", layer: layer.index?.toString()||"",
                 package: "", cve: "", rationale: "Potential secret in container layer: " + f.name
               }) + "\n");
-      });' | redact_out || echo "container.sh: dive did not finish cleanly: $(head -c 300 "$WORK/dive.err")" >&2
+      });' | redact_out || echo "container.sh: dive did not finish cleanly: $(error_text < "$WORK/dive.err")" >&2
   fi
 fi
 

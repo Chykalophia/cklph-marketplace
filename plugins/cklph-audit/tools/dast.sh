@@ -69,7 +69,7 @@ trap 'exit 143' TERM
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/cklph-dast.XXXXXX")" || { echo "dast.sh: mktemp failed — nothing booted, NOT scanned." >&2; exit 0; }
 
 not_scanned() { echo "dast.sh: $1 — NOT scanned. Zero findings says nothing about the app." >&2; exit 0; }
-no_scan() { echo "dast.sh: $1 failed (exit $2) against $URL: $(head -c 300 "$3" | tr -d '\000') — zero $1 findings means the scan did not run, not that the target is clean." >&2; }
+no_scan() { echo "dast.sh: $1 failed (exit $2) against $URL: $(error_text < "$3") — zero $1 findings means the scan did not run, not that the target is clean." >&2; }
 
 for f in compose.yaml compose.yml docker-compose.yaml docker-compose.yml; do
   if [ -f "$TARGET/$f" ]; then COMPOSE_FILE="$TARGET/$f"; break; fi
@@ -97,7 +97,7 @@ if [ -z "$URL" ]; then
     # from the same file.
     export COMPOSE_PROJECT_NAME="cklph-dast-$$"
     COMPOSE_UP=true
-    compose up -d >/dev/null || not_scanned "docker compose up failed for $COMPOSE_FILE: $(head -c 300 "$WORK/compose.err")"
+    compose up -d >/dev/null || not_scanned "docker compose up failed for $COMPOSE_FILE: $(error_text < "$WORK/compose.err")"
     # The URL is the first host port PUBLISHED by the selected compose file (`docker compose
     # config --format json` normalizes ports to { target, published }). `docker compose port`
     # needs a service and a private port, so it cannot discover this.

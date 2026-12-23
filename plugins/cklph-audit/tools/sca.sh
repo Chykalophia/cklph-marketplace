@@ -37,12 +37,12 @@ enter_own_dir "$WORK" || { echo "sca.sh: cannot use $WORK, nothing scanned." >&2
 
 # no_output <tool> <exit-code> <stderr-file>: a scanner wrote nothing — say so, never imply clean.
 no_output() {
-  echo "sca.sh: $1 failed (exit $2, no output): $(head -c 300 "$3") — zero $1 findings means the scan did not run, not that the dependencies are clean." >&2
+  echo "sca.sh: $1 failed (exit $2, no output): $(error_text < "$3") — zero $1 findings means the scan did not run, not that the dependencies are clean." >&2
 }
 # rc_warn <tool> <exit-code> <stderr-file>: a scanner exited non-zero yet wrote a report — parse it,
 # but say the scan may be partial (an empty report from a failed run is not "no vulnerabilities").
 rc_warn() {
-  [ "$2" -eq 0 ] || echo "sca.sh: $1 exited $2 but wrote a report: $(head -c 300 "$3") — its findings may be incomplete; zero $1 findings does not mean clean." >&2
+  [ "$2" -eq 0 ] || echo "sca.sh: $1 exited $2 but wrote a report: $(error_text < "$3") — its findings may be incomplete; zero $1 findings does not mean clean." >&2
 }
 
 if command -v trivy >/dev/null 2>&1; then

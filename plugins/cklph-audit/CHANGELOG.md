@@ -22,6 +22,10 @@ All notable changes to `cklph-audit` are documented here. This project adheres t
   agent and skill uses it. `safe-git.sh <repo> export` replaces the patcher's git worktree. It needs git 2.31
   or later and refuses an older one. A git config with too many filters to turn off is reported as NOT CHECKED.
 - **The `.mjs` tools find git outside the audited repo too**, through one helper (`tools/lib/git.mjs`).
+- **No tool reads git history or files through a `.git` file, link or `core.worktree` that leads out of the
+  checkout.** The surface is reported as NOT CHECKED. A real linked worktree still works. `GIT_DIR` and similar
+  variables in the shell are ignored.
+- **Error messages of scanners are redacted too.**
 - **A `package.json` that links to a script is no longer executed** by `docsdrift.sh`.
 - **Secrets are redacted, best effort,** by one filter that all tools and the engine share. Each secret becomes a
   short tag made with a key that stays on your machine, so two secrets in one file stay two findings. An
@@ -60,7 +64,13 @@ All notable changes to `cklph-audit` are documented here. This project adheres t
 - **A skip comment or ignore file in the repo no longer hides results in silence.** semgrep and gitleaks are told
   to disregard them; where a scanner cannot, the run says so. So does a file inside `.git` that hides untracked
   files from semgrep.
-- **`git-hotspots.sh` reports a failed `git log`** instead of printing an empty list.
+- **`git-hotspots.sh` reports a failed `git log`** instead of printing an empty list. It streams the log, takes any
+  file name, and leaves commits of more than 200 files out of the co-change list, with a message.
+- **knip, ts-prune and dependency-cruiser runs that fail but still print a report** are named as incomplete.
+- **`dry.sh --trust-repo-tools` finds the repo's own jscpd** from any folder.
+- **Ignored markdown files count** in the scope, so a glob such as `**/*.md` makes the run `partial`.
+- **A relative `GITLEAKS_CONFIG`, `TRIVY_CACHE_DIR` or `GRYPE_DB_CACHE_DIR` works**, and a cap such as
+  `OMISSIONS_MAX=00` is refused instead of hiding every site.
 - **Files with a line break in their name are scanned**, and only an exact loopback host is rewritten for a
   container.
 - **Tools no longer drop results silently.** Failed scanners, unreadable output and caps are named on

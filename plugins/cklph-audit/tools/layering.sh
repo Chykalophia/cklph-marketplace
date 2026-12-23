@@ -9,6 +9,7 @@ HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 TARGET="${1:-.}"
 
 if ! repo_tools_trusted; then needs_trust layering.sh "layering and circular dependencies (the rules are the repo's own .dependency-cruiser.js)"; exit 0; fi
+guard_target "$TARGET"
 
 if ! command -v npx >/dev/null 2>&1; then
   echo "tool not installed: npx (Node.js) — needed for dependency-cruiser." >&2
@@ -25,6 +26,7 @@ trap 'rm -f "$ERR"' EXIT
 DC_JSON="$(npx --no-install depcruise --output-type json "$TARGET" 2> "$ERR")"
 RC=$?
 if [ -n "$DC_JSON" ]; then
+  [ "$RC" -eq 0 ] || echo "layering.sh: dependency-cruiser exited $RC but wrote a report: $(error_text < "$ERR"). Its findings may be incomplete, and none does not mean clean." >&2
   node -e '
     let r;
     try { r = JSON.parse(require("fs").readFileSync(0,"utf8")); }
@@ -44,7 +46,7 @@ if [ -n "$DC_JSON" ]; then
       }
     }' <<<"$DC_JSON" | redact_out
 elif [ "$RC" -ne 0 ] && ! grep -qiE 'could not determine executable|canceled due to missing packages' "$ERR"; then
-  echo "layering.sh: dependency-cruiser failed (exit $RC): $(head -c 300 "$ERR"). Layering NOT CHECKED." >&2
+  echo "layering.sh: dependency-cruiser failed (exit $RC): $(error_text < "$ERR"). Layering NOT CHECKED." >&2
 else
   echo "tool not installed: dependency-cruiser — run 'npm i -D dependency-cruiser' and 'npx depcruise --init' to create .dependency-cruiser.js (declare your UI→service→repo layer rules there)." >&2
 fi

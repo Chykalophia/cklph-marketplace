@@ -58,10 +58,10 @@ if command -v semgrep >/dev/null 2>&1; then
   semgrep --json --quiet --disable-version-check ${IGNORE_FLAGS[@]+"${IGNORE_FLAGS[@]}"} $CONFIGS "$TARGET" > "$REPORT" 2> "$WORK/semgrep.err"
   RC=$?
   if [ ! -s "$REPORT" ]; then
-    echo "sast.sh: semgrep failed (exit $RC, no output): $(head -c 300 "$WORK/semgrep.err") — zero semgrep findings means the scan did not run, not that the code is clean." >&2
+    echo "sast.sh: semgrep failed (exit $RC, no output): $(error_text < "$WORK/semgrep.err") — zero semgrep findings means the scan did not run, not that the code is clean." >&2
   elif command -v node >/dev/null 2>&1; then
     # 0 = ran, 1 = findings with --error; anything else is a failure even when JSON was written
-    [ "$RC" -le 1 ] || echo "sast.sh: semgrep exited $RC but wrote output: $(head -c 300 "$WORK/semgrep.err") — semgrep findings may be incomplete; zero findings does not mean clean." >&2
+    [ "$RC" -le 1 ] || echo "sast.sh: semgrep exited $RC but wrote output: $(error_text < "$WORK/semgrep.err") — semgrep findings may be incomplete; zero findings does not mean clean." >&2
     node -e '
       let r;
       try { r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); }
@@ -135,11 +135,11 @@ run_codeql_db() { # $1 = database, $2 = SARIF out, rest = query args. 0 = clean,
   codeql database analyze "$db" $@ --format=sarif-latest --output="$out" > /dev/null 2> "$WORK/codeql.err"
   local rc=$?
   if [ ! -s "$out" ]; then
-    echo "sast.sh: codeql failed (exit $rc, no SARIF): $(head -c 300 "$WORK/codeql.err") — zero codeql findings means it did not run." >&2
+    echo "sast.sh: codeql failed (exit $rc, no SARIF): $(error_text < "$WORK/codeql.err") — zero codeql findings means it did not run." >&2
     return 1
   fi
   if [ "$rc" -ne 0 ]; then
-    echo "sast.sh: codeql exited $rc but wrote SARIF: $(head -c 300 "$WORK/codeql.err") — codeql findings may be incomplete." >&2
+    echo "sast.sh: codeql exited $rc but wrote SARIF: $(error_text < "$WORK/codeql.err") — codeql findings may be incomplete." >&2
     return 2
   fi
   return 0

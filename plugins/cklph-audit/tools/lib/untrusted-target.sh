@@ -6,6 +6,10 @@
 # Only an argument can vouch for the repo. An environment variable could come from the "env" block of
 # the audited repo's own .claude/settings.json.
 unset CDPATH
+# These send git to another repository, whatever folder it is started in. git sets them for its hooks,
+# so a shell can hold them by accident.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE
+CKLPH_GIT_AWAY=
 CKLPH_TRUSTED=0
 if [ "${1:-}" = "--trust-repo-tools" ]; then CKLPH_TRUSTED=1; shift; fi
 CKLPH_LIB="$(cd -- "${BASH_SOURCE[0]%/*}" && pwd)"
@@ -25,6 +29,30 @@ git_config() {
   local n="${GIT_CONFIG_COUNT:-0}"
   export "GIT_CONFIG_KEY_$n=$1" "GIT_CONFIG_VALUE_$n=$2"
   export GIT_CONFIG_COUNT=$((n + 1))
+}
+
+# git_leads_away <dir>: prints why git started in <dir> would read a repository or a work tree other than
+# the checkout around it. Both come from files the repo controls, and either could be another folder of
+# this user. Prints nothing when git stays inside, or when <dir> is in no repository.
+git_leads_away() {
+  local top="$1" inside gitdir common back
+  gitdir="$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)" || return 0
+  while [ ! -e "$top/.git" ] && [ "$top" != "" ]; do top="${top%/*}"; done
+  [ -n "$top" ] || { echo "$1 is not in a git checkout"; return 0; }
+  [ "$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)" -ef "$top" ] || { echo "the repo's git config puts the work tree somewhere other than $top"; return 0; }
+  gitdir="$(cd -- "$gitdir" 2>/dev/null && pwd -P)" || { echo "the git directory of $top cannot be read"; return 0; }
+  # A home directory kept in git holds the target without being part of CKLPH_TOP.
+  inside="${CKLPH_TOP%/}"
+  case "$top/" in "$inside"/*) ;; *) inside="$top" ;; esac
+  case "$gitdir/" in
+    "$inside"/*)
+      common="$(cd -- "$1" && cd -- "$(git rev-parse --git-common-dir)" && pwd -P)" || { echo "the git directory of $top cannot be read"; return 0; }
+      case "$common/" in "$inside"/*) ;; *) echo "the git directory borrows from $common, outside the checkout" ;; esac ;;
+    *) # A linked worktree lives elsewhere, and its git directory names this checkout in return.
+      back="$(cat "$gitdir/gitdir" 2>/dev/null)"
+      case "$back" in ''|/*) ;; *) back="$gitdir/$back" ;; esac
+      [ -n "$back" ] && [ "$(cd -- "${back%/*}" 2>/dev/null && pwd -P)/${back##*/}" = "$top/.git" ] || echo "$top/.git points at $gitdir, outside the checkout" ;;
+  esac
 }
 
 # .git/config can name programs that git starts by itself. guard_git <dir> takes each of them away.
@@ -66,6 +94,10 @@ guard_git() {
     set_key[n]="$key"; set_value[n]="$value"
   done < <(git -C "$1" config -z --name-only --get-regexp '^(filter|diff|merge)\.' 2>/dev/null)
   for ((i = 0; i < ${#set_key[@]}; i++)); do git_config "${set_key[i]}" "${set_value[i]}"; done
+  CKLPH_GIT_AWAY="$(git_leads_away "$1")"
+  [ -n "$CKLPH_GIT_AWAY" ] || return 0
+  echo "${0##*/}: NOT CHECKED: anything that reads git history or the git index: $CKLPH_GIT_AWAY." >&2
+  export GIT_DIR=/nonexistent/cklph-audit-git-dir-outside
 }
 
 # guard_target <path in the audited tree>: call it before the first external command.
@@ -90,6 +122,9 @@ guard_target() {
   local IFS=:
   for entry in $PATH; do
     case "$entry" in /*) ;; *) continue ;; esac
+    # An entry that passes through the checkout is the repo's choice, even when a link there leads out.
+    probe="$entry"
+    while [ -n "$probe" ]; do [ "$CKLPH_TOP" != "/" ] && [ "$probe" -ef "$CKLPH_TOP" ] && continue 2; probe="${probe%/*}"; done
     probe="$(cd -- "$entry" 2>/dev/null && pwd -P)"
     case "$probe/" in "$CKLPH_TOP"/*) [ "$CKLPH_TOP" = "/" ] || continue ;; esac
     case "$probe" in */node_modules/.bin) case "$dir/" in "${probe%/node_modules/.bin}"/*) continue ;; esac ;; esac
@@ -104,7 +139,25 @@ guard_target() {
 
 # enter_own_dir <work dir>: scanners look for their config in the working directory, so give them an
 # empty one. Pass them absolute paths from here on.
-enter_own_dir() { mkdir -p "$1/cwd" && cd -- "$1/cwd"; }
+enter_own_dir() { absolute_env_paths; mkdir -p "$1/cwd" && cd -- "$1/cwd"; }
+
+# absolute_env_paths: a relative path in these settings of the user counts from the folder the wrapper was
+# started in, so call it before leaving that folder.
+absolute_env_paths() {
+  local name
+  for name in GITLEAKS_CONFIG TRIVY_CACHE_DIR GRYPE_DB_CACHE_DIR; do
+    case "${!name:-}" in ''|/*) ;; *) export "$name=$PWD/${!name}" ;; esac
+  done
+}
+
+# positive_env <script> <variable> <default>: the variable as a whole number above zero. A cap of zero
+# would print no findings, which reads as clean.
+positive_env() {
+  local value="${!2:-$3}"
+  case "$value" in *[!0-9]*) ;; *) if [ "$value" -gt 0 ] 2>/dev/null; then echo "$value"; return; fi ;; esac
+  echo "$1: $2='$value' is not a positive whole number, using $3." >&2
+  echo "$3"
+}
 
 # from_container <url>: the same URL as a container reaches it. Only an exact loopback host changes:
 # localhost.example.com is somebody else's machine.
@@ -126,8 +179,15 @@ redact_out() {
   if command -v node >/dev/null 2>&1; then
     node "$CKLPH_LIB/redact.mjs" filter "$CKLPH_TARGET" "${1:-}"
   else
-    sed -E 's/"(snippet|excerpt|signal|evidence|fragment|stdout)":"([^"\\]|\\.)*"/"\1":"[HIDDEN: node is not installed, so secrets cannot be redacted]"/g'
+    sed -E 's/"(snippet|excerpt|signal|evidence|fragment|stdout|token)":"([^"\\]|\\.)*"/"\1":"[HIDDEN: node is not installed, so secrets cannot be redacted]"/g'
   fi
+}
+
+# error_text: the start of a scanner's error output (stdin), for a message. It can quote the audited code.
+error_text() {
+  local text='[HIDDEN: node is not installed, so secrets cannot be redacted]'
+  if command -v node >/dev/null 2>&1; then text="$(tr -d '\000' | node "$CKLPH_LIB/redact.mjs" filter "$CKLPH_TARGET")"; fi
+  printf '%.300s' "$text"
 }
 
 # note_ignore_file <script> <scanner> <file name> [dir]: for a file the scanner obeys and that no switch
