@@ -43,6 +43,9 @@ Exit 2 means bad arguments: fix them.
   from Ralph's state file.
 - Print `<promise>DONE</promise>` only in a round where the check just exited 0, with its output
   shown. Never print it to escape the loop.
+- Print it twice: in a short line, then run the check one last time, then again at the end of your
+  final message. Ralph's Stop hook can read the transcript before the final message is written, and
+  then it sees only the text before your last tool call.
 - Blocked on something only the user can give (a credential, a product decision): say so plainly
   in each reply and tell them `/cancel-ralph` stops the loop. Don't fake progress.
 - At the end: what changed, the check's final output, and how many rounds it took.

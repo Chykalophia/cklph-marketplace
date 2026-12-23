@@ -23,6 +23,9 @@ plugins, the marketplace manifest) live in the root CHANGELOG.
     early stop, fed the prompt back, and the check passed in round 2). The trigger test passes 3/5:
     chore prompts often start the work instead of loading the skill, so the typed command is the
     supported entry point.
+  - The proof run found that Ralph's Stop hook can read the transcript before the final message is
+    written, so a phrase only in the last message was missed. The skill prints it before a last run
+    of the check and again at the end.
 
 ## [0.20.0] - 2026-12-22
 
