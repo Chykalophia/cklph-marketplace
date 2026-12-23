@@ -59,6 +59,8 @@ this forked from.
 
 ### Fixed
 
+- Text contrast in two gallery pages for readers without the Inter or Comic Neue font: Liquid Glass and
+  Disciplined Sketch.
 - SVG export no longer fails on a page with `--` inside a comment. Pages made from
   `template.html` have one.
 - Text contrast in the shipped examples, the gallery index, the icon page and the

@@ -201,7 +201,7 @@ def glass():
     for x1, x2 in ((280, 340), (560, 620)):
         body += (f'<line x1="{x1}" y1="205" x2="{x2}" y2="205" stroke="#ffffff" stroke-opacity=".5" '
                  f'stroke-width="2.5" stroke-linecap="round"/>')
-    body += ('<rect x="46" y="354" width="572" height="34" rx="10" fill="#101828" opacity=".72"/>'
+    body += ('<rect x="46" y="354" width="808" height="34" rx="10" fill="#101828" opacity=".72"/>'
              '<text x="60" y="376" font-size="13" fill="#dbe4f0">Every text block sits on a solid '
              'barrier layer, so contrast is measured against a known fill.</text>')
     return wrap(body, d, 430, bg="#22304d", label="Three tier zones as frosted glass panels")

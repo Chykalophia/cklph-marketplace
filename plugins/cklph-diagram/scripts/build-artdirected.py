@@ -170,7 +170,7 @@ def sketch():
     for x, y, name, col in cells:
         b += rough(x, y, 200, 96, col)
         b += txt(x + 100, y + 46, name, 20, 600, N[900], "'Comic Neue',cursive", "middle")
-        b += txt(x + 100, y + 70, "revise freely", 13, 400, N[500], "'Comic Neue',cursive", "middle")
+        b += txt(x + 100, y + 70, "revise freely", 13, 400, N[700], "'Comic Neue',cursive", "middle")
     for x1, x2 in ((260, 340), (540, 620)):
         b += (f'<path d="M{x1},136 C{x1+28},132 {x2-28},140 {x2},138" fill="none" stroke="{N[700]}" '
               f'stroke-width="1.8" stroke-linecap="round"/>'
