@@ -15,6 +15,7 @@
     h1 { font-family: var(--font-serif); font-size: clamp(1.75rem, 3vw + 1rem, 2.5rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; margin-bottom: 0.5rem; }
     .subtitle { font-size: 1rem; line-height: 1.55; color: var(--color-muted); max-width: 58ch; }
     .diagram-container { background: var(--color-paper-2); border-radius: 8px; border: 1px solid var(--color-rule); padding: 1.5rem; overflow-x: auto; }
+    .diagram-container:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
     svg { width: 100%; min-width: 900px; display: block; }
     .cards { display: grid; grid-template-columns: 1.1fr 1fr 0.9fr; gap: 1rem; margin-top: 1.5rem; }
     @media (max-width: 820px) { .cards { grid-template-columns: 1fr; } }
@@ -23,7 +24,7 @@
     .card-header { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.875rem; padding-bottom: 0.875rem; border-bottom: 1px solid rgba(45,49,66,0.08); }
     .card-dot { width: 7px; height: 7px; border-radius: 50%; }
     .card-dot.ink { background: var(--color-ink); } .card-dot.muted { background: var(--color-muted); } .card-dot.coral { background: var(--color-accent); }
-    .card h3 { font-size: 0.875rem; font-weight: 600; }
+    .card h2 { font-size: 0.875rem; font-weight: 600; }
     .card p, .card ul { color: var(--color-muted); font-size: 0.8125rem; line-height: 1.55; list-style: none; }
     .card li { margin-bottom: 0.3rem; padding-left: 0.875rem; position: relative; }
     .card li::before { content: '—'; position: absolute; left: 0; color: rgba(45,49,66,0.25); font-size: 0.75rem; }
@@ -38,7 +39,7 @@
       <p class="subtitle">Three tests every product has to pass before it earns the word "shippable." Miss one and you get a prototype, a vaporware demo, or an internal tool nobody asked for. Coral marks the intersection worth the work.</p>
     </div>
 
-    <div class="diagram-container">
+    <div class="diagram-container" tabindex="0" role="region" aria-label="Good design · Desirable × Feasible × Viable, scrollable diagram">
       <svg viewBox="0 0 1000 500" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="venn-full-title venn-full-desc">
         <title id="venn-full-title">Good design · Desirable × Feasible × Viable</title>
         <desc id="venn-full-desc">Venn diagram showing desirable, feasible, and viable product qualities intersecting at shippable.</desc>
@@ -79,7 +80,7 @@
         <text x="152" y="400" fill="#4f5d75" font-size="14" font-weight="600" font-family="'Geist', sans-serif" text-anchor="start">Feasible</text>
         <text x="152" y="416" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="start" letter-spacing="0.14em">WE CAN BUILD IT</text>
 
-        <text x="848" y="400" fill="#7a8399" font-size="14" font-weight="600" font-family="'Geist', sans-serif" text-anchor="end">Viable</text>
+        <text x="848" y="400" fill="#5d6579" font-size="14" font-weight="600" font-family="'Geist', sans-serif" text-anchor="end">Viable</text>
         <text x="848" y="416" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end" letter-spacing="0.14em">BUSINESS SUSTAINS</text>
 
         <!-- Pairwise intersection labels -->
@@ -93,7 +94,7 @@
         <text x="500" y="384" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">nobody wants it</text>
 
         <!-- Focal: all-three center -->
-        <text x="500" y="260" fill="#eb6c36" font-size="14" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Shippable</text>
+        <text x="500" y="260" fill="#8d4120" font-size="14" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Shippable</text>
         <text x="500" y="276" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">THE SWEET SPOT</text>
 
         <!-- Legend strip -->
@@ -113,15 +114,15 @@
     <div class="cards">
       <div class="card">
         <p class="eyebrow">THE HEADLINE</p>
-        <div class="card-header"><span class="card-dot coral"></span><h3>One sweet spot, in coral</h3></div>
+        <div class="card-header"><span class="card-dot coral"></span><h2>One sweet spot, in coral</h2></div>
         <p>Three overlapping circles create seven regions. Six of them are diagnostic — they name the failure mode. Only the center earns the coral. If every region is colored, the diagram stops prioritizing anything.</p>
       </div>
       <div class="card">
-        <div class="card-header"><span class="card-dot ink"></span><h3>The three tests</h3></div>
+        <div class="card-header"><span class="card-dot ink"></span><h2>The three tests</h2></div>
         <ul><li>Desirable — someone pulls for it</li><li>Feasible — the team can actually build it</li><li>Viable — the economics hold up over time</li><li>All three, or you don't ship</li></ul>
       </div>
       <div class="card">
-        <div class="card-header"><span class="card-dot muted"></span><h3>The named traps</h3></div>
+        <div class="card-header"><span class="card-dot muted"></span><h2>The named traps</h2></div>
         <p>Prototype (loved, buildable, no model). Vaporware (loved, profitable, un-buildable). Internal tool (buildable, profitable, unloved). Labeling each one makes the map more useful than the center alone.</p>
       </div>
     </div>

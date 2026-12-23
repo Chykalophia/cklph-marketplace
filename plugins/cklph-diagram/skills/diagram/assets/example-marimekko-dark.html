@@ -21,6 +21,7 @@
     .eyebrow { font-family: var(--font-mono); font-size: 0.66rem; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--color-muted); margin-bottom: 0.5rem; }
     h1 { font-family: var(--font-serif); font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.15; margin-bottom: 1.5rem; }
     .diagram-container { width: 100%; overflow-x: auto; }
+    .diagram-container:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
     svg { width: 100%; min-width: 760px; display: block; }
   </style>
 </head>
@@ -29,7 +30,7 @@
     <p class="eyebrow">Marimekko · Diagram Design</p>
     <h1>One pipeline on one runner is a fifth of all CI time</h1>
 
-    <div class="diagram-container">
+    <div class="diagram-container" tabindex="0" role="region" aria-label="One pipeline on one runner is a fifth of all CI time, scrollable diagram">
     <svg viewBox="0 0 1000 500" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="marimekko-dark-title marimekko-dark-desc">
       <title id="marimekko-dark-title">One pipeline on one runner is a fifth of all CI time</title>
       <desc id="marimekko-dark-desc">Marimekko chart of 10,000 CI minutes over 30 days, split five pipelines wide and up to three runner operating systems tall; column width is each pipeline's share of all minutes, segment height is each runner's share within its pipeline, and the mobile pipeline's macOS runners alone account for about 20 percent of the total.</desc>

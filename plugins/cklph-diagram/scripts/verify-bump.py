@@ -689,8 +689,8 @@ def check_labels(series: list, source: str, findings: list, name: str) -> None:
     # agreement across series, with no constant written down here. The
     # inboard test above catches a label dragged across its endpoint; this
     # catches one slid the other way, which stays outboard and keeps its row.
-    # How far out the gutter as a whole sits is a layout question and belongs
-    # to lint-render.py - this gate only requires that there BE one gutter.
+    # How far out the gutter as a whole sits is a layout question. This gate
+    # only requires that there BE one gutter.
     for (end, role), placed in sorted(gutters.items()):
         if len(placed) < 2:
             continue

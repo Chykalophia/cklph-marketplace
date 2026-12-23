@@ -4,7 +4,7 @@
 A waterfall's whole claim is that **the running total is conserved**: a start
 total, a sequence of signed bridges, and an end total that reconciles. Every
 way of breaking that claim renders perfectly — nothing errors, nothing
-disappears, and neither `lint-skin.py` (colors, fonts, a11y) nor
+disappears, and neither `lint-a11y.py` (colors, fonts, a11y) nor
 `verify-geometry.py` (label masks vs later-painted nodes) reads a bar against
 the arithmetic it participates in.
 

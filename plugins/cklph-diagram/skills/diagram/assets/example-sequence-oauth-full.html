@@ -71,6 +71,7 @@
       padding: 1.5rem;
       overflow-x: auto;
     }
+    .diagram-container:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
 
     svg { width: 100%; min-width: 840px; display: block; }
 
@@ -120,7 +121,7 @@
     .card-dot.coral  { background: var(--color-accent); }
     .card-dot.link   { background: var(--color-link); }
 
-    .card h3 {
+    .card h2 {
       font-family: var(--font-sans);
       font-size: 0.875rem;
       font-weight: 600;
@@ -180,7 +181,7 @@
       <p class="subtitle">A resource call under a bearer token, with an ALT fragment for the happy path versus a 401 that refreshes via Auth and retries. Async audit is fire-and-forget with an open arrowhead.</p>
     </div>
 
-    <div class="diagram-container">
+    <div class="diagram-container" tabindex="0" role="region" aria-label="Bearer call with refresh, scrollable diagram">
       <svg viewBox="0 0 960 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="sequence-oauth-full-title sequence-oauth-full-desc">
         <title id="sequence-oauth-full-title">Bearer call with refresh</title>
         <desc id="sequence-oauth-full-desc">Client calls API with a bearer token. An ALT fragment shows either a valid 200 response or a 401 path that refreshes via Auth and retries.</desc>
@@ -230,12 +231,12 @@
 
         <line x1="476" y1="272" x2="168" y2="272" stroke="#eb6c36" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
         <rect x="256" y="256" width="88" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="300" y="266" fill="#eb6c36" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">200 · BODY</text>
+        <text x="300" y="266" fill="#a44c26" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">200 · BODY</text>
 
         <line x1="96" y1="312" x2="832" y2="312"
               stroke="rgba(45,49,66,0.20)" stroke-width="1" stroke-dasharray="4,3"/>
 
-        <text x="100" y="336" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.04em">[else · 401]</text>
+        <text x="100" y="336" fill="#2d3142" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.04em">[else · 401]</text>
 
         <!-- M3: 401 return dashed -->
         <line x1="476" y1="368" x2="168" y2="368" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
@@ -266,14 +267,14 @@
         <rect x="88" y="72" width="144" height="56" rx="6" fill="#f5f5f5"/>
         <rect x="88" y="72" width="144" height="56" rx="6" fill="rgba(79,93,117,0.10)" stroke="#7a8399" stroke-width="1"/>
         <rect x="96" y="80" width="32" height="12" rx="2" fill="transparent" stroke="rgba(122,131,153,0.40)" stroke-width="0.8"/>
-        <text x="112" y="89" fill="#7a8399" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">APP</text>
+        <text x="112" y="89" fill="#5d6579" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">APP</text>
         <text x="160" y="104" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Client</text>
         <text x="160" y="119" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">SPA · SDK</text>
 
         <rect x="408" y="72" width="144" height="56" rx="6" fill="#f5f5f5"/>
         <rect x="408" y="72" width="144" height="56" rx="6" fill="rgba(235,108,54,0.08)" stroke="#eb6c36" stroke-width="1"/>
         <rect x="416" y="80" width="32" height="12" rx="2" fill="transparent" stroke="rgba(235,108,54,0.50)" stroke-width="0.8"/>
-        <text x="432" y="89" fill="#eb6c36" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">API</text>
+        <text x="432" y="89" fill="#a44c26" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">API</text>
         <text x="480" y="104" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Resource API</text>
         <text x="480" y="119" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Bearer gate</text>
 
@@ -313,7 +314,7 @@
         <p class="eyebrow">THE HEADLINE</p>
         <div class="card-header">
           <span class="card-dot coral"></span>
-          <h3>Valid token is one hop</h3>
+          <h2>Valid token is one hop</h2>
         </div>
         <p>When the access token is still good, the ALT frame collapses to a single coral return. That is the path most readers should see first.</p>
       </div>
@@ -321,7 +322,7 @@
       <div class="card">
         <div class="card-header">
           <span class="card-dot link"></span>
-          <h3>401 drives refresh</h3>
+          <h2>401 drives refresh</h2>
         </div>
         <ul>
           <li>API answers 401, not a hard fail</li>
@@ -334,7 +335,7 @@
       <div class="card">
         <div class="card-header">
           <span class="card-dot muted"></span>
-          <h3>Async uses open arrows</h3>
+          <h2>Async uses open arrows</h2>
         </div>
         <p>The audit event is dashed with an open arrowhead so it never reads as a blocking return. Returns stay filled even when dashed.</p>
       </div>

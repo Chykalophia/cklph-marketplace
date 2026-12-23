@@ -26,6 +26,7 @@ The extractor supports raw XML, compressed `<diagram>` payloads, PNG with an emb
 
 Options worth knowing:
 
+- The extractor refuses a file with more than 200 pages, 2,000 nodes or 5,000 edges on a page, or more decoded data than its limit. Ask for a smaller file or one page; do not raise the limit for a file you did not make.
 - `--page all` — multi-page files. Default is page 0 only; the header line lists every page with its node/edge counts.
 - `--json` — full IR when the digest truncated something you need (every style value, every waypoint).
 - `--max-rows N` — digest table length, default 40.

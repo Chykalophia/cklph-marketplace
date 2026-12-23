@@ -15,6 +15,7 @@
     h1 { font-family: var(--font-serif); font-size: clamp(1.75rem, 3vw + 1rem, 2.5rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; margin-bottom: 0.5rem; }
     .subtitle { font-size: 1rem; line-height: 1.55; color: var(--color-muted); max-width: 62ch; }
     .diagram-container { background: var(--color-paper-2); border-radius: 8px; border: 1px solid var(--color-rule); padding: 1.5rem; overflow-x: auto; }
+    .diagram-container:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
     svg { width: 100%; min-width: 960px; display: block; }
     .cards { display: grid; grid-template-columns: 1.1fr 1fr 0.9fr; gap: 1rem; margin-top: 1.5rem; }
     @media (max-width: 820px) { .cards { grid-template-columns: 1fr; } }
@@ -23,7 +24,7 @@
     .card-header { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.875rem; padding-bottom: 0.875rem; border-bottom: 1px solid rgba(45,49,66,0.08); }
     .card-dot { width: 7px; height: 7px; border-radius: 50%; }
     .card-dot.ink { background: var(--color-ink); } .card-dot.muted { background: var(--color-muted); } .card-dot.coral { background: var(--color-accent); }
-    .card h3 { font-size: 0.875rem; font-weight: 600; }
+    .card h2 { font-size: 0.875rem; font-weight: 600; }
     .card p, .card ul { color: var(--color-muted); font-size: 0.8125rem; line-height: 1.55; list-style: none; }
     .card li { margin-bottom: 0.3rem; padding-left: 0.875rem; position: relative; }
     .card li::before { content: '—'; position: absolute; left: 0; color: rgba(45,49,66,0.25); font-size: 0.75rem; }
@@ -38,7 +39,7 @@
       <p class="subtitle">The physical schema behind checkout: five tables, real SQL types, and foreign keys that anchor column to column, not box to box. The dashed group marks the non-default `billing` schema.</p>
     </div>
 
-    <div class="diagram-container">
+    <div class="diagram-container" tabindex="0" role="region" aria-label="Commerce schema · public + billing, scrollable diagram">
       <svg viewBox="0 0 1080 560" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="db-schema-full-title db-schema-full-desc">
       <title id="db-schema-full-title">Commerce schema · public + billing</title>
       <desc id="db-schema-full-desc">Physical database schema diagram showing five commerce tables with column-level foreign keys, SQL types, and constraint chips, including a cascading delete from orders into order_items and a billing schema group.</desc>
@@ -283,15 +284,15 @@
     <div class="cards">
       <div class="card">
         <p class="eyebrow">THE DESTRUCTIVE EDGE</p>
-        <div class="card-header"><span class="card-dot coral"></span><h3>Deleting an order cascades</h3></div>
+        <div class="card-header"><span class="card-dot coral"></span><h2>Deleting an order cascades</h2></div>
         <p>`order_items.order_id` is the one `ON DELETE CASCADE` in this schema — remove an order and its line items go with it. Every other foreign key is `RESTRICT`.</p>
       </div>
       <div class="card">
-        <div class="card-header"><span class="card-dot ink"></span><h3>Column to column, not box to box</h3></div>
+        <div class="card-header"><span class="card-dot ink"></span><h2>Column to column, not box to box</h2></div>
         <ul><li>Every FK anchors to a specific row on both ends</li><li>Fixed 24px row height keeps anchors predictable</li><li>The `ON DELETE` label is the point of the edge</li></ul>
       </div>
       <div class="card">
-        <div class="card-header"><span class="card-dot muted"></span><h3>Scoped to the subsystem</h3></div>
+        <div class="card-header"><span class="card-dot muted"></span><h2>Scoped to the subsystem</h2></div>
         <p>`products` truncates to a `+ 3 more columns` row rather than dumping every column. This is checkout, not a `\d+` of the whole database.</p>
       </div>
     </div>

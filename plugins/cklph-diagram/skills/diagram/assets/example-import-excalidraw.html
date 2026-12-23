@@ -11,6 +11,7 @@
     body { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:48px 32px; background:var(--paper); color:var(--ink); font-family:'Geist',system-ui,sans-serif; }
     .frame { width:100%; max-width:1200px; min-width:0; }
     .diagram-container { width:100%; overflow-x:auto; }
+    .diagram-container:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
     .eyebrow { margin-bottom:8px; color:var(--muted); font:500 8px 'Geist Mono',monospace; letter-spacing:.14em; text-transform:uppercase; }
     h1 { margin-bottom:24px; font:400 28px/1.15 'Instrument Serif',serif; }
     svg { display:block; width:100%; min-width:900px; }
@@ -20,7 +21,7 @@
   <main class="frame">
     <p class="eyebrow">Flowchart · Imported from Excalidraw · doc-inline · balanced</p>
     <h1>Lead capture and CRM intake</h1>
-    <div class="diagram-container">
+    <div class="diagram-container" tabindex="0" role="region" aria-label="Lead capture and CRM intake, scrollable diagram">
     <svg viewBox="0 0 960 600" role="img" aria-labelledby="import-excalidraw-title import-excalidraw-desc" xmlns="http://www.w3.org/2000/svg">
       <title id="import-excalidraw-title">Lead intake flow</title>
       <desc id="import-excalidraw-desc">Web form and CSV leads enter an intake API, pass a validity decision, and reach a CRM sync service and the CRM database.</desc>

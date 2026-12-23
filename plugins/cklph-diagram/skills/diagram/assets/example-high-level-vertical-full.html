@@ -15,6 +15,7 @@
     h1 { font-family: var(--font-serif); font-size: clamp(1.75rem, 3vw + 1rem, 2.5rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; margin-bottom: 0.5rem; }
     .subtitle { font-size: 1rem; line-height: 1.55; color: var(--color-muted); max-width: 72ch; }
     .diagram-container { background: var(--color-paper-2); border-radius: 8px; border: 1px solid var(--color-rule); padding: 1.5rem; overflow-x: auto; }
+    .diagram-container:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
     svg { width: 100%; min-width: 960px; display: block; }
     .cards { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; margin-top: 1.5rem; }
     @media (max-width: 900px) { .cards { grid-template-columns: 1fr; } }
@@ -25,7 +26,7 @@
     .card-dot.coral { background: var(--color-accent); }
     .card-dot.ink   { background: var(--color-ink); }
     .card-dot.muted { background: var(--color-muted); }
-    .card h3 { font-size: 0.875rem; font-weight: 600; }
+    .card h2 { font-size: 0.875rem; font-weight: 600; }
     .card ul { color: var(--color-muted); font-size: 0.8125rem; line-height: 1.55; list-style: none; }
     .card li { margin-bottom: 0.3rem; padding-left: 0.875rem; position: relative; }
     .card li::before { content: '—'; position: absolute; left: 0; color: rgba(45,49,66,0.25); font-size: 0.75rem; }
@@ -40,7 +41,7 @@
       <p class="subtitle">Five horizontal phases (Sources → Ingestion → Storage → Transformation → Visualization) plus three cross-cutting verticals (Orchestration, Security, Observability) rendered as a reserved right strip. Two cross-cutting bars stack below the cluster — Identity and Monitoring — each paired 1:1 with a vertical chevron. The diagram is fully parametric: chevrons, sources, components, and connections drive every coordinate.</p>
     </div>
 
-    <div class="diagram-container">
+    <div class="diagram-container" tabindex="0" role="region" aria-label="High-level architecture · Vertical Orchestration + Security, scrollable diagram">
       <svg viewBox="0 0 1000 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="high-level-vertical-full-title high-level-vertical-full-desc">
         <title id="high-level-vertical-full-title">High-level architecture · Vertical Orchestration + Security</title>
         <desc id="high-level-vertical-full-desc">Architecture diagram showing data sources moving through ingestion, storage, transformation, and visualization alongside orchestration, security, and observability.</desc>
@@ -206,7 +207,7 @@
         <p class="eyebrow">Vertical · Orchestration</p>
         <div class="card-header">
           <div class="card-dot ink"></div>
-          <h3>Workflow automation</h3>
+          <h2>Workflow automation</h2>
         </div>
         <ul>
           <li>Apache Airflow runs as a full-width <em>bar</em> at the top of the cluster — visible to every cluster node</li>
@@ -219,7 +220,7 @@
         <p class="eyebrow">Storage · MinIO / S3 (focal)</p>
         <div class="card-header">
           <div class="card-dot coral"></div>
-          <h3>Object store hub</h3>
+          <h2>Object store hub</h2>
         </div>
         <ul>
           <li>Single focal node — accent border, accent ink, accent connectors</li>
@@ -232,7 +233,7 @@
         <p class="eyebrow">Verticals · Security + Observability</p>
         <div class="card-header">
           <div class="card-dot muted"></div>
-          <h3>Cross-cutting concerns</h3>
+          <h2>Cross-cutting concerns</h2>
         </div>
         <ul>
           <li>Multiple <em>cross-cutting</em> bars stack below the cluster, one row per concern (44 px each)</li>

@@ -7,7 +7,7 @@ EXACTLY at its value on one shared linear value axis, and the perpendicular
 be broken without anything erroring: a dot nudged along the value axis "to
 open up space" renders fine and reads as a different number, and two dots
 overprinted instead of dodged turn density into darkness, which the eye reads
-as a value. `lint-skin.py` reads colors and fonts and `verify-geometry.py`
+as a value. `lint-a11y.py` reads colors and fonts and `verify-geometry.py`
 reads label masks; neither compares a drawn coordinate against the value
 bound to it.
 
@@ -130,11 +130,9 @@ GROUP_OPEN_RE = re.compile(r"<(?:g|svg)\b(?P<attrs>[^>]*?)(?P<selfclose>/?)>", r
 GROUP_CLOSE_RE = re.compile(r"</(?:g|svg)\s*>", re.IGNORECASE)
 STYLE_RE = re.compile(r"<style\b[^>]*>(?P<body>.*?)</style>", re.IGNORECASE | re.DOTALL)
 # Every CSS property that can move or resize a mark WITHOUT touching the
-# attributes this checker reads. The enumeration IS the invariant, and it has
-# already been wrong twice: `transform:` alone missed `style="transform: ..."`
-# entirely, and once that was fixed `style="translate: 80px 0"` walked past it
-# too, because CSS Transforms Level 2 splits the transform into four separate
-# properties. Three families reach a mark:
+# attributes this checker reads. The enumeration IS the invariant. CSS Transforms
+# Level 2 splits the transform into four properties, so `transform` alone is not
+# enough. Three families reach a mark:
 #
 #   transform / translate / rotate / scale   the four transform properties;
 #       the individual three compose WITH `transform`, so each is its own door

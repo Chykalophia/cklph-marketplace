@@ -15,6 +15,7 @@
     h1 { font-family: var(--font-serif); font-size: clamp(1.75rem, 3vw + 1rem, 2.5rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; margin-bottom: 0.5rem; }
     .subtitle { font-size: 1rem; line-height: 1.55; color: var(--color-muted); max-width: 58ch; }
     .diagram-container { background: var(--color-paper-2); border-radius: 8px; border: 1px solid var(--color-rule); padding: 1.5rem; overflow-x: auto; }
+    .diagram-container:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
     svg { width: 100%; min-width: 900px; display: block; }
     .cards { display: grid; grid-template-columns: 1.1fr 1fr 0.9fr; gap: 1rem; margin-top: 1.5rem; }
     @media (max-width: 900px) { .cards { grid-template-columns: 1fr; } }
@@ -25,7 +26,7 @@
     .card-dot.coral { background: var(--color-accent); }
     .card-dot.ink   { background: var(--color-ink); }
     .card-dot.muted { background: var(--color-muted); }
-    .card h3 { font-size: 0.875rem; font-weight: 600; }
+    .card h2 { font-size: 0.875rem; font-weight: 600; }
     .card p { color: var(--color-muted); font-size: 0.8125rem; line-height: 1.55; }
     .footer { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid rgba(45,49,66,0.10); font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.06em; color: var(--color-soft); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
   </style>
@@ -38,7 +39,7 @@
       <p class="subtitle">12,000 CI minutes split across four pipeline stages, then merge into three outcomes. Band thickness is the data — the flaky-rerun path is the only colored ribbon, because it's the line item worth cutting.</p>
     </div>
 
-    <div class="diagram-container">
+    <div class="diagram-container" tabindex="0" role="region" aria-label="CI compute budget · a month of pipeline minutes, scrollable diagram">
       <svg viewBox="0 0 1000 560" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="sankey-full-title sankey-full-desc">
         <title id="sankey-full-title">CI compute budget · a month of pipeline minutes</title>
         <desc id="sankey-full-desc">Sankey diagram showing 12,000 monthly CI minutes splitting into unit test, E2E, build, and lint stages, then merging into passed, failed, and flaked outcomes, with the flaky-rerun path highlighted as the one accent flow.</desc>
@@ -129,15 +130,15 @@
     <div class="cards">
       <div class="card">
         <p class="eyebrow">EDITORIAL POINT</p>
-        <div class="card-header"><span class="card-dot coral"></span><h3>Flaky reruns</h3></div>
+        <div class="card-header"><span class="card-dot coral"></span><h2>Flaky reruns</h2></div>
         <p>1,000 of the 12,000 monthly minutes — about 8% of the whole budget — go to tests that failed once and passed on rerun. That's the one line item this diagram argues for cutting.</p>
       </div>
       <div class="card">
-        <div class="card-header"><span class="card-dot ink"></span><h3>Where the minutes go</h3></div>
+        <div class="card-header"><span class="card-dot ink"></span><h2>Where the minutes go</h2></div>
         <p>Unit tests and E2E together are three-quarters of the budget (9,200 of 12,000 minutes). Build and lint are comparatively cheap at 1,900 and 900.</p>
       </div>
       <div class="card">
-        <div class="card-header"><span class="card-dot muted"></span><h3>Net outcome</h3></div>
+        <div class="card-header"><span class="card-dot muted"></span><h2>Net outcome</h2></div>
         <p>9,400 minutes pass clean, 1,600 fail for real. The remaining 1,000 are pure overhead — neither signal nor failure, just retries.</p>
       </div>
     </div>

@@ -15,6 +15,7 @@
     h1 { font-family: var(--font-serif); font-size: clamp(1.75rem, 3vw + 1rem, 2.5rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; margin-bottom: 0.5rem; }
     .subtitle { font-size: 1rem; line-height: 1.55; color: var(--color-muted); max-width: 62ch; }
     .diagram-container { background: var(--color-paper-2); border-radius: 8px; border: 1px solid var(--color-rule); padding: 1.5rem; overflow-x: auto; }
+    .diagram-container:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
     svg { width: 100%; min-width: 760px; display: block; }
     .cards { display: grid; grid-template-columns: 1.1fr 1fr 0.9fr; gap: 1rem; margin-top: 1.5rem; }
     @media (max-width: 720px) { .cards { grid-template-columns: 1fr; } }
@@ -25,7 +26,7 @@
     .card-swatch.focal { background: rgba(235,108,54,0.85); border: 1px solid #eb6c36; }
     .card-swatch.high { background: rgba(45,49,66,0.65); }
     .card-swatch.low { background: rgba(45,49,66,0.07); border: 1px solid rgba(45,49,66,0.20); }
-    .card h3 { font-size: 0.875rem; font-weight: 600; }
+    .card h2 { font-size: 0.875rem; font-weight: 600; }
     .card p { color: var(--color-muted); font-size: 0.8125rem; line-height: 1.55; }
     .footer { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid rgba(45,49,66,0.10); font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.06em; color: var(--color-muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
   </style>
@@ -38,7 +39,7 @@
       <p class="subtitle">CI failure rate (%) by service and sprint, six sprints. payments spiked to 47% in S4 — a deploy regression that slipped through the gate — and had recovered to 4% by S6. billing carries the highest structural rate; notifications is the quietest service throughout.</p>
     </div>
 
-    <div class="diagram-container">
+    <div class="diagram-container" tabindex="0" role="region" aria-label="The week payments went dark, scrollable diagram">
       <svg viewBox="0 0 1000 500" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="heatmap-full-title heatmap-full-desc">
         <title id="heatmap-full-title">The week payments went dark</title>
         <desc id="heatmap-full-desc">Heatmap of CI failure rate by service and sprint; payments service spiked to 47% in sprint 4 due to a deploy regression, recovered to 4% by sprint 6; billing carries the highest baseline failure rate at 9% in sprint 3.</desc>
@@ -239,7 +240,7 @@
         <p class="eyebrow">Focal · payments · S4</p>
         <div class="card-header">
           <div class="card-swatch focal"></div>
-          <h3>Deploy regression — 47%</h3>
+          <h2>Deploy regression — 47%</h2>
         </div>
         <p>A CI gate misconfiguration during the payments S4 deploy let a breaking change through. The spike resolved by S6 after the rollback and a gate fix, returning to a 4% baseline.</p>
       </div>
@@ -247,7 +248,7 @@
         <p class="eyebrow">Structural issue · billing</p>
         <div class="card-header">
           <div class="card-swatch high"></div>
-          <h3>Highest baseline — peaks 9%</h3>
+          <h2>Highest baseline — peaks 9%</h2>
         </div>
         <p>billing shows the highest non-focal failure rates across all six sprints, peaking at 9% in S3. This is a persistent structural issue unrelated to the payments regression.</p>
       </div>
@@ -255,7 +256,7 @@
         <p class="eyebrow">Quietest service · notifications</p>
         <div class="card-header">
           <div class="card-swatch low"></div>
-          <h3>Most stable — never above 2%</h3>
+          <h2>Most stable — never above 2%</h2>
         </div>
         <p>notifications stayed at or below 2% every sprint. This is the contrast the heatmap makes visible: same period, same team, dramatically different structural rates.</p>
       </div>

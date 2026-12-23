@@ -15,6 +15,7 @@
     h1 { font-family: var(--font-serif); font-size: clamp(1.75rem, 3vw + 1rem, 2.5rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; margin-bottom: 0.5rem; }
     .subtitle { font-size: 1rem; line-height: 1.55; color: var(--color-muted); max-width: 58ch; }
     .diagram-container { background: var(--color-paper-2); border-radius: 8px; border: 1px solid var(--color-rule); padding: 1.5rem; overflow-x: auto; }
+    .diagram-container:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
     svg { width: 100%; min-width: 900px; display: block; }
     .cards { display: grid; grid-template-columns: 1.1fr 1fr 0.9fr; gap: 1rem; margin-top: 1.5rem; }
     @media (max-width: 980px) { .cards { grid-template-columns: 1fr 1fr; } }
@@ -26,7 +27,7 @@
     .card-dot.coral { background: var(--color-accent); }
     .card-dot.ink   { background: var(--color-ink); }
     .card-dot.muted { background: var(--color-muted); }
-    .card h3 { font-size: 0.875rem; font-weight: 600; }
+    .card h2 { font-size: 0.875rem; font-weight: 600; }
     .card p { color: var(--color-muted); font-size: 0.8125rem; line-height: 1.55; }
     .footer { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid rgba(45,49,66,0.10); font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.06em; color: var(--color-soft); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
   </style>
@@ -39,7 +40,7 @@
       <p class="subtitle">A state census of platform-team work, not a flow — no connectors, just where each ticket sits and whether a column is over its WIP limit. In progress is running one over budget, and one ticket is stuck on a vendor maintenance window.</p>
     </div>
 
-    <div class="diagram-container">
+    <div class="diagram-container" tabindex="0" role="region" aria-label="Platform team board, scrollable diagram">
       <svg viewBox="0 0 1120 440" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="kanban-full-title kanban-full-desc">
         <title id="kanban-full-title">Platform team board · Kanban</title>
         <desc id="kanban-full-desc">Kanban board showing a platform team's work-in-progress across backlog, in-progress, review, and done columns, with the in-progress column over its WIP limit and one blocked card awaiting a vendor maintenance window.</desc>
@@ -69,7 +70,7 @@
         <text x="236" y="59" fill="rgba(45,49,66,0.8)" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">3</text>
 
         <rect x="488" y="48" width="40" height="16" rx="2" fill="transparent" stroke="#eb6c36" stroke-width="0.8"/>
-        <text x="508" y="59" fill="#eb6c36" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">4/3</text>
+        <text x="508" y="59" fill="#a44c26" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">4/3</text>
 
         <rect x="760" y="48" width="40" height="16" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
         <text x="780" y="59" fill="rgba(45,49,66,0.8)" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">2/3</text>
@@ -156,15 +157,15 @@
     <div class="cards">
       <div class="card">
         <p class="eyebrow">OVER LIMIT</p>
-        <div class="card-header"><span class="card-dot coral"></span><h3>In progress · 4/3</h3></div>
+        <div class="card-header"><span class="card-dot coral"></span><h2>In progress · 4/3</h2></div>
         <p>One ticket over the stated cap, and the reason isn't throughput — it's <em>Postgres 16 upgrade</em>, blocked on a vendor maintenance window. Pulling more work in won't help until that window opens.</p>
       </div>
       <div class="card">
-        <div class="card-header"><span class="card-dot ink"></span><h3>Review · 2/3</h3></div>
+        <div class="card-header"><span class="card-dot ink"></span><h2>Review · 2/3</h2></div>
         <p>Under limit, but one of the two cards is waiting on an external vendor SSO integration rather than internal review time — worth tracking separately from cards actually being reviewed.</p>
       </div>
       <div class="card">
-        <div class="card-header"><span class="card-dot muted"></span><h3>Done</h3></div>
+        <div class="card-header"><span class="card-dot muted"></span><h2>Done</h2></div>
         <p>Capped at two visible entries; older completions roll off the board rather than accumulating indefinitely.</p>
       </div>
     </div>

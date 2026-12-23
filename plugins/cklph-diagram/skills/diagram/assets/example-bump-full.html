@@ -15,6 +15,7 @@
     h1 { font-family: var(--font-serif); font-size: clamp(1.75rem, 3vw + 1rem, 2.5rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; margin-bottom: 0.5rem; }
     .subtitle { font-size: 1rem; line-height: 1.55; color: var(--color-muted); max-width: 58ch; }
     .diagram-container { background: var(--color-paper-2); border-radius: 8px; border: 1px solid var(--color-rule); padding: 1.5rem; overflow-x: auto; }
+    .diagram-container:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
     svg { width: 100%; min-width: 760px; display: block; }
     .cards { display: grid; grid-template-columns: 1.1fr 1fr 0.9fr; gap: 1rem; margin-top: 1.5rem; }
     @media (max-width: 720px) { .cards { grid-template-columns: 1fr; } }
@@ -25,7 +26,7 @@
     .card-dot.coral { background: var(--color-accent); }
     .card-dot.ink-strong { background: rgba(45,49,66,0.80); }
     .card-dot.ink-light { background: rgba(45,49,66,0.62); }
-    .card h3 { font-size: 0.875rem; font-weight: 600; }
+    .card h2 { font-size: 0.875rem; font-weight: 600; }
     .card p { color: var(--color-muted); font-size: 0.8125rem; line-height: 1.55; }
     .footer { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid rgba(45,49,66,0.10); font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.06em; color: var(--color-muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
   </style>
@@ -37,7 +38,7 @@
       <h1>The default everyone stopped choosing</h1>
       <p class="subtitle">Six internal packages ranked by weekly downloads, quarter by quarter. legacy-http entered the year in first place and left it in last; fetch-kit took the top rank in Q2 and never gave it back. Position is the only encoding — the vertical axis is rank, not volume.</p>
     </div>
-    <div class="diagram-container">
+    <div class="diagram-container" tabindex="0" role="region" aria-label="The default everyone stopped choosing, scrollable diagram">
     <svg viewBox="0 0 1000 500" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="bump-full-title bump-full-desc">
         <title id="bump-full-title">The default everyone stopped choosing</title>
         <desc id="bump-full-desc">Bump chart ranking six internal packages by weekly downloads across four quarters; legacy-http slides from first to sixth while fetch-kit takes the top rank in the second quarter and keeps it.</desc>
@@ -151,15 +152,15 @@
     <div class="cards">
       <div class="card">
         <p class="eyebrow">FOCAL · LEGACY-HTTP</p>
-        <div class="card-header"><span class="card-dot coral"></span><h3>First to sixth in four quarters, and never a sudden drop</h3></div>
+        <div class="card-header"><span class="card-dot coral"></span><h2>First to sixth in four quarters, and never a sudden drop</h2></div>
         <p>One rank, then two more, then two more. No single quarter looks alarming, which is exactly how a default dies — each straight segment joins two measured ranks and says nothing about the weeks between, so the chart claims the decline happened, not when in each quarter it happened.</p>
       </div>
       <div class="card">
-        <div class="card-header"><span class="card-dot ink-strong"></span><h3>fetch-kit took first place in Q2 and the line goes flat</h3></div>
+        <div class="card-header"><span class="card-dot ink-strong"></span><h2>fetch-kit took first place in Q2 and the line goes flat</h2></div>
         <p>A flat line at rank one is the strongest claim a bump chart makes: nothing displaced it for three consecutive snapshots. Note what it does not say — downloads could have doubled or halved in that time. Rank hides magnitude; that trade is the price of reading position at a glance.</p>
       </div>
       <div class="card">
-        <div class="card-header"><span class="card-dot ink-light"></span><h3>schema-gen moved one rank and that is the whole story</h3></div>
+        <div class="card-header"><span class="card-dot ink-light"></span><h2>schema-gen moved one rank and that is the whole story</h2></div>
         <p>Three flat quarters, then a single step up — inherited from legacy-http falling past it, not from growth of its own. A bump chart cannot tell those apart, which is why the footnote names the ranking key: the reader who needs magnitude follows the measure, not the picture.</p>
       </div>
     </div>

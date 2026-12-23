@@ -15,6 +15,7 @@
     h1 { font-family: var(--font-serif); font-size: clamp(1.75rem, 3vw + 1rem, 2.5rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; margin-bottom: 0.5rem; }
     .subtitle { font-size: 1rem; line-height: 1.55; color: var(--color-muted); max-width: 58ch; }
     .diagram-container { background: var(--color-paper-2); border-radius: 8px; border: 1px solid var(--color-rule); padding: 1.5rem; overflow-x: auto; }
+    .diagram-container:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
     svg { width: 100%; min-width: 760px; display: block; }
     .cards { display: grid; grid-template-columns: 1.1fr 1fr 0.9fr; gap: 1rem; margin-top: 1.5rem; }
     @media (max-width: 720px) { .cards { grid-template-columns: 1fr; } }
@@ -23,7 +24,7 @@
     .card-header { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.875rem; padding-bottom: 0.875rem; border-bottom: 1px solid rgba(45,49,66,0.08); }
     .card-dot { width: 7px; height: 7px; border-radius: 50%; }
     .card-dot.coral { background: var(--color-accent); } .card-dot.ink { background: var(--color-ink); } .card-dot.muted { background: var(--color-muted); }
-    .card h3 { font-size: 0.875rem; font-weight: 600; }
+    .card h2 { font-size: 0.875rem; font-weight: 600; }
     .card p { color: var(--color-muted); font-size: 0.8125rem; line-height: 1.55; }
     .footer { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid rgba(45,49,66,0.10); font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.06em; color: var(--color-soft); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
   </style>
@@ -35,7 +36,7 @@
       <h1>One pipeline on one runner is a fifth of all CI time</h1>
       <p class="subtitle">10,000 CI minutes over 30 days, five pipelines wide and up to three runner operating systems tall. The mobile pipeline is a quarter of the bill, and 83% of it runs on macOS — one segment that is a fifth of everything.</p>
     </div>
-    <div class="diagram-container">
+    <div class="diagram-container" tabindex="0" role="region" aria-label="One pipeline on one runner is a fifth of all CI time, scrollable diagram">
         <svg viewBox="0 0 1000 500" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="marimekko-full-title marimekko-full-desc">
           <title id="marimekko-full-title">One pipeline on one runner is a fifth of all CI time</title>
           <desc id="marimekko-full-desc">Marimekko chart of 10,000 CI minutes over 30 days, split five pipelines wide and up to three runner operating systems tall; column width is each pipeline's share of all minutes, segment height is each runner's share within its pipeline, and the mobile pipeline's macOS runners alone account for about 20 percent of the total.</desc>
@@ -151,15 +152,15 @@
     </div>
     <div class="cards">
       <div class="card">
-        <div class="card-header"><span class="card-dot coral"></span><h3>One segment carries the story</h3></div>
+        <div class="card-header"><span class="card-dot coral"></span><h2>One segment carries the story</h2></div>
         <p>mobile × macOS is the focal segment because it is the finding, not because it sorts first. Width says mobile is 24% of all minutes; height says 83% of those are macOS; the area is the 20% of the whole those two numbers multiply to.</p>
       </div>
       <div class="card">
-        <div class="card-header"><span class="card-dot ink"></span><h3>How to read it</h3></div>
+        <div class="card-header"><span class="card-dot ink"></span><h2>How to read it</h2></div>
         <p>Read across for the pipeline mix, down for the runner mix within a pipeline, and by area for the joint share. Every column is the full plot height, so a segment's height is always a share of its own column, never of the whole — that is what the area is for.</p>
       </div>
       <div class="card">
-        <div class="card-header"><span class="card-dot muted"></span><h3>What the chart doesn't show</h3></div>
+        <div class="card-header"><span class="card-dot muted"></span><h2>What the chart doesn't show</h2></div>
         <p>Minutes, not cost or count. macOS runner minutes are billed at a multiple of Linux, so the macOS segments understate spend; and a wide column can be a few long jobs or many short ones. The figure shows where time goes, not why.</p>
       </div>
     </div>

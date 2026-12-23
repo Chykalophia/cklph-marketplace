@@ -3,7 +3,7 @@
 
 A treemap's whole claim is that **area is the encoding**. Both ways of breaking
 that claim render perfectly - nothing errors, nothing disappears, and neither
-`lint-skin.py` (colors, fonts, a11y) nor `verify-geometry.py` (label masks vs
+`lint-a11y.py` (colors, fonts, a11y) nor `verify-geometry.py` (label masks vs
 later-painted nodes) reads a cell against the number printed inside it.
 
 1. AREA FIDELITY - a cell's share of the drawn area must match the share its

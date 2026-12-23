@@ -4,7 +4,7 @@
 A streamgraph makes two claims at once: **the envelope is the total** and **each
 layer's thickness is its share**, both on one shared scale about one symmetric
 midline. Break any of that and nothing errors - the figure renders, the legend
-is present, and the lie is in the geometry. `lint-skin.py` reads colors and
+is present, and the lie is in the geometry. `lint-a11y.py` reads colors and
 fonts, `verify-geometry.py` reads label masks against later-painted nodes, and
 neither compares a drawn boundary against the values sitting in the markup.
 
@@ -80,7 +80,7 @@ WHAT THIS DOES NOT CHECK, deliberately:
 - **The layer and period budgets.** 2-6 layers and 3-24 periods are editorial
   guidance in type-line.md, not geometry; a 30-period stream that tiles
   honestly is honest.
-- **Colour.** The accent-plus-ramp rule is `lint-skin.py`'s beat.
+- **Colour.** No gate checks the accent-plus-ramp rule.
 - **Scenery.** A <path> that declares no data-layer is decoration by contract
   and is not compared against anything; the guarantee here is that every tag
   that DOES declare a binding is read exactly as the browser reads it.
@@ -105,11 +105,9 @@ ROOT = Path(__file__).resolve().parent.parent
 ASSET_DIR = ROOT / "skills/diagram/assets"
 
 # Every CSS property that can move or reshape a verified mark WITHOUT touching
-# the attributes this checker reads. The enumeration IS the invariant - it is
-# copied from verify-beeswarm.py, where it had already been wrong twice
-# (`transform:` alone missed `style="transform: ..."`, and once that was fixed
-# `style="translate: 80px 0"` walked past it because CSS Transforms Level 2
-# splits the transform into four properties). Three families reach a mark:
+# the attributes this checker reads. The enumeration IS the invariant, shared
+# with verify-beeswarm.py. CSS Transforms Level 2 splits the transform into four
+# properties, so `transform` alone is not enough. Three families reach a mark:
 #
 #   transform / translate / rotate / scale   the four transform properties;
 #       the individual three compose WITH `transform`, so each is its own door

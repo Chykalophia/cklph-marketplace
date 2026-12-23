@@ -15,6 +15,7 @@
     h1 { font-family: var(--font-serif); font-size: clamp(1.75rem, 3vw + 1rem, 2.5rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; margin-bottom: 0.5rem; }
     .subtitle { font-size: 1rem; line-height: 1.55; color: var(--color-muted); max-width: 58ch; }
     .diagram-container { background: var(--color-paper-2); border-radius: 8px; border: 1px solid var(--color-rule); padding: 1.5rem; overflow-x: auto; }
+    .diagram-container:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
     svg { width: 100%; min-width: 900px; display: block; }
     .cards { display: grid; grid-template-columns: 1.1fr 1fr 1fr 0.9fr; gap: 1rem; margin-top: 1.5rem; }
     @media (max-width: 980px) { .cards { grid-template-columns: 1fr 1fr; } }
@@ -27,7 +28,7 @@
     .card-dot.sage    { background: var(--series-1); }
     .card-dot.dusty   { background: var(--series-2); }
     .card-dot.mustard { background: var(--series-3); }
-    .card h3 { font-size: 0.875rem; font-weight: 600; }
+    .card h2 { font-size: 0.875rem; font-weight: 600; }
     .card p { color: var(--color-muted); font-size: 0.8125rem; line-height: 1.55; }
     .footer { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid rgba(45,49,66,0.10); font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.06em; color: var(--color-soft); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
   </style>
@@ -40,7 +41,7 @@
       <p class="subtitle">Four object-storage candidates scored 0–10 across five workload dimensions. The chart is a decision tool — the recommended option carries the only colored fill; everything else sits in the muted comparison palette.</p>
     </div>
 
-    <div class="diagram-container">
+    <div class="diagram-container" tabindex="0" role="region" aria-label="Storage backends · Capability radar, scrollable diagram">
       <svg viewBox="0 0 1000 500" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="radar-full-title radar-full-desc">
         <title id="radar-full-title">Storage backends · Capability radar</title>
         <desc id="radar-full-desc">Radar chart comparing MinIO, Amazon S3, Ceph, and Google Cloud Storage across five storage capabilities.</desc>
@@ -109,19 +110,19 @@
     <div class="cards">
       <div class="card">
         <p class="eyebrow">RECOMMENDED</p>
-        <div class="card-header"><span class="card-dot coral"></span><h3>MinIO</h3></div>
+        <div class="card-header"><span class="card-dot coral"></span><h2>MinIO</h2></div>
         <p>9 across the board, weakest only on large-object reads. The clear pick when small-file performance and Iceberg integration matter and you can run the operator yourself.</p>
       </div>
       <div class="card">
-        <div class="card-header"><span class="card-dot sage"></span><h3>Amazon S3</h3></div>
+        <div class="card-header"><span class="card-dot sage"></span><h2>Amazon S3</h2></div>
         <p>The reference implementation: top-class on large-object reads and write throughput, but a hard step down on operational simplicity once you factor in IAM, lifecycle, and bucket policy sprawl.</p>
       </div>
       <div class="card">
-        <div class="card-header"><span class="card-dot dusty"></span><h3>Ceph</h3></div>
+        <div class="card-header"><span class="card-dot dusty"></span><h2>Ceph</h2></div>
         <p>Capable across the board, but the lowest score on operational simplicity. Pick it when you already run Ceph or need block + object + file from one cluster — not for a fresh greenfield.</p>
       </div>
       <div class="card">
-        <div class="card-header"><span class="card-dot mustard"></span><h3>Google Cloud Storage</h3></div>
+        <div class="card-header"><span class="card-dot mustard"></span><h2>Google Cloud Storage</h2></div>
         <p>Solid middle path. No standout dimension — which is itself an answer when the team optimises for "boring, managed, fine."</p>
       </div>
     </div>

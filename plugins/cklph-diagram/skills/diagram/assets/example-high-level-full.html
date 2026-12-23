@@ -15,6 +15,7 @@
     h1 { font-family: var(--font-serif); font-size: clamp(1.75rem, 3vw + 1rem, 2.5rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; margin-bottom: 0.5rem; }
     .subtitle { font-size: 1rem; line-height: 1.55; color: var(--color-muted); max-width: 72ch; }
     .diagram-container { background: var(--color-paper-2); border-radius: 8px; border: 1px solid var(--color-rule); padding: 1.5rem; overflow-x: auto; }
+    .diagram-container:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
     svg { width: 100%; min-width: 960px; display: block; }
     .cards { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; margin-top: 1.5rem; }
     @media (max-width: 900px) { .cards { grid-template-columns: 1fr; } }
@@ -25,7 +26,7 @@
     .card-dot.coral { background: var(--color-accent); }
     .card-dot.ink   { background: var(--color-ink); }
     .card-dot.muted { background: var(--color-muted); }
-    .card h3 { font-size: 0.875rem; font-weight: 600; }
+    .card h2 { font-size: 0.875rem; font-weight: 600; }
     .card ul { color: var(--color-muted); font-size: 0.8125rem; line-height: 1.55; list-style: none; }
     .card li { margin-bottom: 0.3rem; padding-left: 0.875rem; position: relative; }
     .card li::before { content: '—'; position: absolute; left: 0; color: rgba(45,49,66,0.25); font-size: 0.75rem; }
@@ -40,7 +41,7 @@
       <p class="subtitle">Five functional phases from raw source ingestion to business visualization. Apache NiFi collects, MinIO stores, Trino virtualizes, notebooks model — all orchestrated by Airflow and secured by Active Directory, running on Kubernetes.</p>
     </div>
 
-    <div class="diagram-container">
+    <div class="diagram-container" tabindex="0" role="region" aria-label="High-level architecture · End-to-end stack, scrollable diagram">
       <svg viewBox="0 0 1000 540" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="high-level-full-title high-level-full-desc">
         <title id="high-level-full-title">High-level architecture · End-to-end stack</title>
         <desc id="high-level-full-desc">Architecture diagram showing data sources moving through Apache NiFi and MinIO into Trino, data modeling, and Superset dashboards, with Airflow orchestration.</desc>
@@ -201,7 +202,7 @@
         <p class="eyebrow">Ingestion · Apache NiFi</p>
         <div class="card-header">
           <div class="card-dot ink"></div>
-          <h3>Data collection</h3>
+          <h2>Data collection</h2>
         </div>
         <ul>
           <li>Collects from WEB (HTTP/REST), FTP, database CDC, and legacy file exports</li>
@@ -214,7 +215,7 @@
         <p class="eyebrow">Storage · MinIO / S3</p>
         <div class="card-header">
           <div class="card-dot coral"></div>
-          <h3>Object store (focal)</h3>
+          <h2>Object store (focal)</h2>
         </div>
         <ul>
           <li>S3-compatible API — single storage surface for all tools in the stack</li>
@@ -227,7 +228,7 @@
         <p class="eyebrow">Query &amp; Serve · Trino + Superset</p>
         <div class="card-header">
           <div class="card-dot muted"></div>
-          <h3>Analysis &amp; visualization</h3>
+          <h2>Analysis &amp; visualization</h2>
         </div>
         <ul>
           <li>Trino federates SQL queries across MinIO, databases, and APIs in one query</li>

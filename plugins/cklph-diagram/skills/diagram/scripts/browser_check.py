@@ -79,7 +79,10 @@ PROBE = r"""
   style.textContent = '*{pointer-events:all!important;transition:none!important;scroll-behavior:auto!important}';
   document.head.append(style);
 
-  const parse = c => { const m = c.match(/^rgba?\(([^)]+)\)$/); if (!m) return null;
+  // color-mix() computes to color(srgb r g b / a), with channels from 0 to 1.
+  const parse = c => { const k = c.match(/^color\(srgb ([^)]+)\)$/);
+    if (k) { const v = k[1].split(/[\s/]+/).map(Number); return v.some(isNaN) ? null : [v[0] * 255, v[1] * 255, v[2] * 255, v[3] ?? 1]; }
+    const m = c.match(/^rgba?\(([^)]+)\)$/); if (!m) return null;
     const v = m[1].split(',').map(Number); return v.length === 3 ? [...v, 1] : v; };
   const lum = c => { const f = v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; };
     return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]); };
@@ -92,9 +95,13 @@ PROBE = r"""
     const cs = getComputedStyle(e);
     if (cs.visibility !== 'visible') return [];
     if (!(e instanceof SVGElement) || e.tagName === 'svg') {
-      if (e.tagName === 'IMG' || cs.backgroundImage !== 'none') return null;
-      const c = parse(cs.backgroundColor);
-      return c && c[3] ? [faded(c, opacity(e))] : [];
+      const image = cs.backgroundImage, c = parse(cs.backgroundColor), by = opacity(e);
+      if (e.tagName === 'IMG' || !c) return null;
+      if (image === 'none') return c[3] ? [faded(c, by)] : [];
+      // A CSS gradient can show any of its stops here, so each one counts.
+      const stops = /url\(|image-set|element\(/.test(image) ? null : (image.match(/(?:rgba?|color)\([^()]*\)/g) || []).map(parse);
+      if (!stops || !stops.length || !stops.every(Boolean) || (c[3] && c[3] < 1)) return null;
+      return stops.map(v => faded(c[3] ? over(v, c) : v, by));
     }
     if (e.tagName === 'image') return null;
     if (!e.isPointInFill) return [];
@@ -140,6 +147,9 @@ PROBE = r"""
     const own = parse(inSvg ? cs.fill : cs.color);
     const fg = own && faded(own, (inSvg ? +cs.fillOpacity : 1) * opacity(el));
     const text = el.closest('text') || el;
+    // A wide opaque outline painted under the letters is the background they are read on.
+    const edge = inSvg && /^stroke/.test(cs.paintOrder) && parse(cs.stroke);
+    const halo = edge && edge[3] * cs.strokeOpacity * opacity(el) === 1 && parseFloat(cs.strokeWidth) >= .3 * parseFloat(cs.fontSize);
     let worst = null;
     // A text wider than the frame has points outside it, which nothing can be hit-tested at.
     for (const at of [.02, .5, .98]) {
@@ -152,8 +162,10 @@ PROBE = r"""
         const cols = paint(e, x, y);
         if (cols === null) { known = false; continue; }
         if (cols.length === 1 && cols[0][3] === 1) known = true;
-        if (cols.length) under = cols.flatMap(c => under.map(u => over(c, u))).slice(0, 64);
+        if (cols.length) under = [...new Map(cols.flatMap(c => under.map(u => over(c, u))).map(u => [u.map(Math.round).join(), u])).values()];
+        if (under.length > 64) { under = under.slice(0, 64); known = false; }
       }
+      if (halo) { under = [edge]; known = true; }
       for (const u of under) {
         const c = fg && over(fg, u), a = c && lum(c), b = lum(u);
         const ratio = fg && known ? (Math.max(a, b) + .05) / (Math.min(a, b) + .05) : 0;

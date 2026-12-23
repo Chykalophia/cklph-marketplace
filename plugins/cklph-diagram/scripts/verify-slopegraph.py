@@ -4,7 +4,7 @@
 A slopegraph makes exactly one claim: **both axes carry the same scale**, so the
 angle of a line is a rate of change and two angles are comparable. Break that
 claim and nothing errors - the figure renders, every label is present, and the
-lie is in the geometry. `lint-skin.py` reads colors and fonts, `verify-geometry.py`
+lie is in the geometry. `lint-a11y.py` reads colors and fonts, `verify-geometry.py`
 reads label masks against later-painted nodes, and neither compares a drawn
 endpoint against the number sitting beside it.
 
@@ -99,11 +99,9 @@ ROOT = Path(__file__).resolve().parent.parent
 ASSET_DIR = ROOT / "skills/diagram/assets"
 
 # Every CSS property that can move or reshape a verified mark WITHOUT touching
-# the attributes this checker reads. The enumeration IS the invariant - it is
-# copied from verify-beeswarm.py, where it had already been wrong twice
-# (`transform:` alone missed `style="transform: ..."`, and once that was fixed
-# `style="translate: 80px 0"` walked past it because CSS Transforms Level 2
-# splits the transform into four properties). Three families reach a mark:
+# the attributes this checker reads. The enumeration IS the invariant, shared
+# with verify-beeswarm.py. CSS Transforms Level 2 splits the transform into four
+# properties, so `transform` alone is not enough. Three families reach a mark:
 #
 #   transform / translate / rotate / scale   the four transform properties;
 #       the individual three compose WITH `transform`, so each is its own door
@@ -706,9 +704,7 @@ def collect_bound_labels(doc: _Scanner, findings: list, name: str) -> dict:
         role = attrs.get("data-role", "value")
         key = (label, end, role)
         if key in found:
-            # A second label for one endpoint used to overwrite the first, so a
-            # figure could print two contradictory numbers for one point and be
-            # judged on whichever came last.
+            # Two labels on one endpoint can print two contradictory numbers.
             findings.append(
                 "%s:%d: a second %s %s label for series %r — one endpoint, one "
                 "label, or the figure states two things about one point"

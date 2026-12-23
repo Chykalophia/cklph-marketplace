@@ -289,6 +289,35 @@ def width_cases() -> list[str]:
     return failed
 
 
+# What the contrast probe reads as the background, one paint at a time. The text
+# is the expected verdict: "bad" must be reported and "good" must not.
+PAINTS = """<!doctype html><html lang="en"><body style="background:#fff;font-size:16px">
+<p style="color:#767676">good grey on white</p>
+<p style="color:#8a8a8a">bad grey on white</p>
+<p style="background:linear-gradient(#222,#fff);color:#fff">bad white on a gradient that ends white</p>
+<p style="background:linear-gradient(#222,#444);color:#fff">good white on a dark gradient</p>
+<p style="background:color-mix(in srgb,#000 80%,#fff);color:#fff">good white on a dark mix</p>
+<p style="background:color-mix(in srgb,#000 10%,#fff);color:#fff">bad white on a light mix</p>
+<p style="background:url(data:image/gif;base64,R0lGODlhAQABAAAAACw=) #222;color:#fff">bad white on an image</p>
+<svg width="600" height="160" font-size="16"><rect width="600" height="160" fill="#222"/>
+<text x="10" y="30" fill="#111" stroke="#fff" stroke-width="6" paint-order="stroke">good dark on a wide outline</text>
+<text x="10" y="60" fill="#111" stroke="#fff" stroke-width="1" paint-order="stroke">bad dark on a thin outline</text>
+<text x="10" y="90" fill="#111" stroke="#fff" stroke-opacity=".2" stroke-width="6" paint-order="stroke">bad dark on a faint outline</text>
+</svg></body></html>"""
+
+
+def paint_cases() -> list[str]:
+    faint = check.browser_check.measure(check.browser_check.find_chrome(), PAINTS, 1440)["faint"]
+    reported = {t["s"] for t in faint}
+    failed = []
+    for text in re.findall(r">((?:good|bad) [^<]+)<", PAINTS):
+        ok = (text[:40] in reported) == text.startswith("bad")
+        print(f"{'ok  ' if ok else 'FAIL'} contrast probe: {text}")
+        if not ok:
+            failed.append(text)
+    return failed
+
+
 def main() -> int:
     static = "--static" in sys.argv
     failures = []
@@ -324,7 +353,7 @@ def main() -> int:
             if not ok:
                 failures.append(name)
     if not static:
-        failures += width_cases()
+        failures += width_cases() + paint_cases()
     print(f"\n{'all cases pass' if not failures else f'{len(failures)} case(s) failed'}")
     return 1 if failures else 0
 

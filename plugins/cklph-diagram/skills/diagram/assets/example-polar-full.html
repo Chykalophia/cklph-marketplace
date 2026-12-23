@@ -6,7 +6,7 @@
   <title>Request demand by UTC window · Polar chart</title>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
-    html, body, div, main, header, footer, section, article, p, h1, h2, h3, h4, h5, h6 { box-sizing:border-box; margin:0; padding:0; }
+    html, body, div, main, header, footer, section, article, p, h1, h2, h2, h4, h5, h6 { box-sizing:border-box; margin:0; padding:0; }
     :root { --color-paper:#f5f5f5; --color-paper-2:#ececec; --color-ink:#2d3142; --color-muted:#4f5d75; --color-soft:#5d6579; --color-rule:rgba(45,49,66,0.12); --color-accent:#eb6c36; --font-sans:'Geist',system-ui,sans-serif; --font-serif:'Instrument Serif',serif; --font-mono:'Geist Mono',ui-monospace,monospace; }
     body { font-family:var(--font-sans); background:var(--color-paper); color:var(--color-ink); min-height:100vh; padding:3rem 2rem; }
     .container { max-width:1200px; margin:0 auto; }
@@ -15,6 +15,7 @@
     h1 { font-family:var(--font-serif); font-size:clamp(1.75rem,3vw + 1rem,2.5rem); font-weight:400; letter-spacing:-0.02em; line-height:1.1; color:var(--color-ink); margin-bottom:0.5rem; }
     .subtitle { font-size:1rem; line-height:1.55; color:var(--color-muted); max-width:58ch; }
     .diagram-container { background:var(--color-paper-2); border:1px solid var(--color-rule); border-radius:8px; padding:1.5rem; overflow-x:auto; }
+    .diagram-container:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
     svg { width:100%; min-width:900px; display:block; }
     .cards { display:grid; grid-template-columns:1.1fr 1fr 0.9fr; gap:1rem; margin-top:1.5rem; }
     @media (max-width:800px) { .cards { grid-template-columns:1fr; } }
@@ -22,7 +23,7 @@
     .card-header { display:flex; align-items:center; gap:0.6rem; margin-bottom:0.75rem; padding-bottom:0.75rem; border-bottom:1px solid rgba(45,49,66,0.08); }
     .card-dot { width:7px; height:7px; border-radius:50%; flex-shrink:0; background:var(--color-muted); }
     .card-dot.coral { background:var(--color-accent); }
-    .card h3 { font-size:0.875rem; font-weight:600; color:var(--color-ink); }
+    .card h2 { font-size:0.875rem; font-weight:600; color:var(--color-ink); }
     .card p { color:var(--color-muted); font-size:0.8125rem; line-height:1.55; }
     .footer { margin-top:2rem; padding-top:1.5rem; border-top:1px solid rgba(45,49,66,0.10); font-family:var(--font-mono); font-size:0.72rem; letter-spacing:0.06em; color:var(--color-soft); display:flex; justify-content:space-between; flex-wrap:wrap; gap:0.5rem; }
   </style>
@@ -35,7 +36,7 @@
       <p class="subtitle">One normalized workload series across eight UTC windows, with radius showing percent of the daily peak.</p>
     </div>
 
-    <div class="diagram-container">
+    <div class="diagram-container" tabindex="0" role="region" aria-label="Request demand by UTC window, scrollable diagram">
       <svg viewBox="0 0 1000 520" xmlns="http://www.w3.org/2000/svg"
          role="img" aria-labelledby="polar-full-title polar-full-desc"
          data-polar-chart data-polar-cx="500" data-polar-cy="230"
@@ -67,7 +68,7 @@
       <text x="492" y="169" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="end">40</text>
       <text x="492" y="137" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="end">60</text>
       <text x="492" y="105" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="end">80</text>
-      <text x="492" y="73" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="end">100</text>
+      <text x="492" y="73" fill="#2d3142" font-size="8" font-family="'Geist Mono', monospace" text-anchor="end">100</text>
       <text x="508" y="233" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace">0</text>
 
       <g data-polar-category="00–03" data-polar-index="0" data-polar-value="32">
@@ -125,15 +126,15 @@
 
     <div class="cards">
       <article class="card">
-        <div class="card-header"><span class="card-dot coral"></span><h3>Peak · 12–15 UTC · 100%</h3></div>
+        <div class="card-header"><span class="card-dot coral"></span><h2>Peak · 12–15 UTC · 100%</h2></div>
         <p>The focal ray reaches the shared 100% outer ring.</p>
       </article>
       <article class="card">
-        <div class="card-header"><span class="card-dot"></span><h3>Quietest · 03–06 UTC · 18%</h3></div>
+        <div class="card-header"><span class="card-dot"></span><h2>Quietest · 03–06 UTC · 18%</h2></div>
         <p>The shortest ray remains visibly proportional to the zero baseline.</p>
       </article>
       <article class="card">
-        <div class="card-header"><span class="card-dot"></span><h3>Evening tail · 18–21 UTC · 76%</h3></div>
+        <div class="card-header"><span class="card-dot"></span><h2>Evening tail · 18–21 UTC · 76%</h2></div>
         <p>Demand stays elevated into the final quarter of the clockwise cycle.</p>
       </article>
     </div>

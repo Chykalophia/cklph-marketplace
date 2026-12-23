@@ -35,6 +35,7 @@
     .header h1 { margin-bottom: 0.5rem; }
     .subtitle { max-width: 62ch; color: var(--muted); font-size: 1rem; line-height: 1.55; }
     .diagram-container { overflow-x: auto; padding: 1.5rem; background: var(--paper-2); border: 1px solid var(--rule); border-radius: 8px; }
+    .diagram-container:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
     .cards { display: grid; grid-template-columns: 1.1fr 1fr 0.9fr; gap: 1rem; margin-top: 1.5rem; }
     .card { padding: 1.25rem; background: #fff; border: 1px solid var(--rule); border-radius: 6px; }
     .card .card-eyebrow { margin-bottom: 0.5rem; color: var(--muted); font: 500 0.5rem var(--mono); letter-spacing: 0.18em; text-transform: uppercase; }
@@ -57,7 +58,7 @@
       <p class="subtitle">Typed commerce data crosses clear ownership boundaries: engineering lands it, data science makes it trustworthy, and analytics publishes it.</p>
     </header>
 
-    <div class="diagram-container">
+    <div class="diagram-container" tabindex="0" role="region" aria-label="Role-scoped analytics pipeline, scrollable diagram">
     <svg viewBox="0 0 728 356" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="data-flow-full-title data-flow-full-desc">
       <title id="data-flow-full-title">Role-scoped analytics data flow</title>
       <desc id="data-flow-full-desc">A Data Engineer ingests and stores commerce data, a Data Scientist transforms and analyzes it, and an Analyst publishes a dashboard.</desc>

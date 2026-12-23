@@ -15,6 +15,7 @@
     h1 { font-family: var(--font-serif); font-size: clamp(1.75rem, 3vw + 1rem, 2.5rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; margin-bottom: 0.5rem; }
     .subtitle { font-size: 1rem; line-height: 1.55; color: var(--color-muted); max-width: 64ch; }
     .diagram-container { background: var(--color-paper-2); border-radius: 8px; border: 1px solid var(--color-rule); padding: 1.5rem; overflow-x: auto; }
+    .diagram-container:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
     svg { width: 100%; min-width: 960px; display: block; }
     .cards { display: grid; grid-template-columns: 1.1fr 1fr 1fr 0.9fr; gap: 1rem; margin-top: 1.5rem; }
     @media (max-width: 980px) { .cards { grid-template-columns: 1fr 1fr; } }
@@ -27,7 +28,7 @@
     .card-dot.ink    { background: var(--color-ink); }
     .card-dot.muted  { background: var(--color-muted); }
     .card-dot.soft   { background: var(--color-soft); }
-    .card h3 { font-size: 0.875rem; font-weight: 600; }
+    .card h2 { font-size: 0.875rem; font-weight: 600; }
     .card p, .card ul { color: var(--color-muted); font-size: 0.8125rem; line-height: 1.55; list-style: none; }
     .card li { margin-bottom: 0.3rem; padding-left: 0.875rem; position: relative; }
     .card li::before { content: '—'; position: absolute; left: 0; color: rgba(45,49,66,0.25); font-size: 0.75rem; }
@@ -42,7 +43,7 @@
       <p class="subtitle">Five functional zones from raw event ingestion to analytics consumption. MinIO is the focal centre — every other tool either lands data into it or reads out of it.</p>
     </div>
 
-    <div class="diagram-container">
+    <div class="diagram-container" tabindex="0" role="region" aria-label="Open data lake · End-to-end stack, scrollable diagram">
       <svg viewBox="0 0 1000 488" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="datalake-full-title datalake-full-desc">
         <title id="datalake-full-title">Open data lake · End-to-end stack</title>
         <desc id="datalake-full-desc">Data lake architecture showing app servers and databases flowing through Apache NiFi into MinIO, then Trino, StarRocks, Superset, JupyterLab, and Python.</desc>
@@ -214,11 +215,11 @@
     <div class="cards">
       <div class="card">
         <p class="eyebrow">FOCAL · STORAGE</p>
-        <div class="card-header"><span class="card-dot coral"></span><h3>MinIO — data lake core</h3></div>
+        <div class="card-header"><span class="card-dot coral"></span><h2>MinIO — data lake core</h2></div>
         <p>S3-compatible object storage. Every tool in the stack either lands data here or reads from it. All formats land as raw files; Iceberg table metadata sits alongside them. When in doubt, write to MinIO.</p>
       </div>
       <div class="card">
-        <div class="card-header"><span class="card-dot ink"></span><h3>Ingest — NiFi + Airflow</h3></div>
+        <div class="card-header"><span class="card-dot ink"></span><h2>Ingest — NiFi + Airflow</h2></div>
         <ul>
           <li>NiFi: real-time routing, record-level transformation, CDC fan-out</li>
           <li>Airflow: batch scheduling, cross-system DAGs, retry semantics</li>
@@ -226,7 +227,7 @@
         </ul>
       </div>
       <div class="card">
-        <div class="card-header"><span class="card-dot muted"></span><h3>Query — Trino + StarRocks</h3></div>
+        <div class="card-header"><span class="card-dot muted"></span><h2>Query — Trino + StarRocks</h2></div>
         <ul>
           <li>Trino: federated ad-hoc SQL across any file format, any catalog</li>
           <li>StarRocks: sub-second MPP for hot partitions and dashboard queries</li>
@@ -234,7 +235,7 @@
         </ul>
       </div>
       <div class="card">
-        <div class="card-header"><span class="card-dot soft"></span><h3>Consume</h3></div>
+        <div class="card-header"><span class="card-dot soft"></span><h2>Consume</h2></div>
         <p>Superset for dashboards, JupyterLab for exploration, Python for batch ML. All three can write processed results back to MinIO via the dashed write-back path.</p>
       </div>
     </div>

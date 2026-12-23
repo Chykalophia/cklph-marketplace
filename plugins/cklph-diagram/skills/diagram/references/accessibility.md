@@ -60,9 +60,11 @@ Three checks, because none of them can see the whole question:
 any other form it cannot read is an error.
 
 **The page.** The browser check measures each visible text against the colours
-painted under it, with opacity applied. It takes a `<pattern>` as transparent and
-does not see filters, masks or blend modes, so look at those by eye. Text that is
-pure decoration takes `aria-hidden="true"` and is skipped.
+painted under it, with opacity applied. A gradient counts at its worst stop. A
+wide opaque outline painted under the letters (`paint-order: stroke`) counts as
+their background. The check takes a `<pattern>` as transparent and does not see
+filters, masks or blend modes, so look at those by eye. SVG text that is pure
+decoration takes `aria-hidden="true"` and is skipped.
 
 ## A3 — SVG semantics `[lint]`
 
