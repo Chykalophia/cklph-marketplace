@@ -157,6 +157,16 @@ def label_moved_svg(html):
     return re.sub(r'<text x="\d+"( y="\d+"[^>]*>POST</text>)', r'<text x="100"\1', html, count=1)
 
 
+def reroute_svg(html):
+    # same ends, but a straight diagonal instead of the source's bend
+    return re.sub(r'(<path data-edge="crm-notify"[^>]* d=")M (\S+ \S+)[^"]* L (\S+ \S+)"', r'\1M \2 L \3"', html, count=1)
+
+
+def edge_as_line_svg(html):
+    return re.sub(r'<path data-edge="intake-queue"[^>]*?/>', '<line data-edge="intake-queue" x1="0" y1="0" x2="9" y2="9"/>',
+                  html, count=1)
+
+
 def shrink_on_phone(html):
     # the svg loses its min-width and scales down to a 375px screen
     return re.sub(r' style="min-width: \d+px"', "", html, count=1)
@@ -182,6 +192,8 @@ CASES = [
     ("node moved in SVG only", None, move_svg, "match", "moved", False),
     ("node missing from SVG", None, drop_node_svg, "match", "missing-node", False),
     ("node drawn but not in source", None, extra_node_svg, "match", "extra-node", False),
+    ("edge drawn on another route", None, reroute_svg, "match", "rerouted", False),
+    ("edge drawn as something unreadable", None, edge_as_line_svg, "match", "no-path", False),
     ("source not embedded", None, unembed, "embed", "not-embedded", False),
     ("embedded copy stale", None, stale_embed, "embed", "stale", False),
     ("mode not in source", None, wrong_mode, "match", "mode", False),

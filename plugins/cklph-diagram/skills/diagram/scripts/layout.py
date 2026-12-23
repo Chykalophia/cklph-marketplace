@@ -177,6 +177,9 @@ def route(src: dict, reroute: bool = False) -> list[str]:
     # pass 1: choose sides per edge, by the first candidate whose centred route is clear
     chosen = {}
     for e in todo:
+        if e["from"] == e["to"]:
+            notes.append(f"edge {e['id']}: starts and ends at the same node; route it by hand")
+            continue
         a, b = boxes.get(e["from"]), boxes.get(e["to"])
         if a is None or b is None:
             notes.append(f"edge {e['id']}: from/to is not a placed node; route it by hand")

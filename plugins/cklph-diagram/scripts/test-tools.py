@@ -167,6 +167,24 @@ def test_layout() -> None:
          not boxed["edges"][0].get("points") and any("by hand" in n for n in notes), notes)
 
 
+    looped = fixture()
+    looped["edges"][0].pop("points")
+    looped["edges"].append({"id": "retry", "from": "worker", "to": "worker"})
+    notes = layout.route(looped)
+    case("route leaves a self-loop for the author and routes the rest",
+         looped["edges"][0].get("points") and any("retry" in n and "by hand" in n for n in notes), notes)
+
+
+def test_paths() -> None:
+    want = [(0, 0), (40, 0), (40, 40)]
+    for d in ("M0 0 H40 V40", "m0,0 l40,0 l0,40", "M 0 0 L 32 0 Q 40 0 40 8 L 40 40", "M0 0h32a8 8 0 0 1 8 8v32",
+              "M0 0 L32 0 C36 0 40 4 40 8 T40 40"):
+        got = ds.path_points(d)
+        away = max(ds._farthest(got, want), ds._farthest(want, got))[0]
+        case(f"path_points follows {d}", got[0] == (0, 0) and got[-1] == (40, 40) and away < ds.ROUTE_TOLERANCE, got)
+    case("path_points finds nothing in an empty path", ds.path_points("") is None and ds.path_points("M 1 1") is None)
+
+
 def test_decision_and_steps() -> None:
     src = fixture()
     src["nodes"].append({"id": "ok", "kind": "decision", "label": "Valid?", "sublabel": "schema",
@@ -362,6 +380,7 @@ def main() -> int:
         test_scaffold(tmp)
         test_motion(tmp)
         test_layout()
+        test_paths()
         test_decision_and_steps()
         test_fonts(tmp)
         test_safety(tmp)
