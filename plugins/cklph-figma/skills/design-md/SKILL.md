@@ -37,8 +37,12 @@ gets its own file too. Put sections you skip under `omitted:` with a reason.
 ## 4. Lint, pinned
 
 ```bash
-npm_config_ignore_scripts=true npx --yes @google/design.md@0.4.0 lint DESIGN.md
+f="$PWD/DESIGN.md"
+(cd "$(mktemp -d)" && npm_config_ignore_scripts=true npx --yes @google/design.md@0.4.0 lint "$f")
 ```
+
+Run it from an empty directory, as shown. `npx` prefers a copy in the project's `node_modules` that
+claims the pinned version, so a hostile checkout could run its own code.
 
 Pin the version and never vendor it. Errors (a `{colors.x}` that does not resolve, a duplicate
 key) must be fixed. "Defined but never referenced" warnings are noise for a full palette.
@@ -121,7 +125,8 @@ drifted.
 Re-run steps 4 to 6, the census included, whenever the source tokens change. To see what changed between versions:
 
 ```bash
-npm_config_ignore_scripts=true npx --yes @google/design.md@0.4.0 diff DESIGN.old.md DESIGN.md
+old="$PWD/DESIGN.old.md"; new="$PWD/DESIGN.md"
+(cd "$(mktemp -d)" && npm_config_ignore_scripts=true npx --yes @google/design.md@0.4.0 diff "$old" "$new")
 ```
 
 A pre-commit hook in the client repo can run the lint and the contrast check together.

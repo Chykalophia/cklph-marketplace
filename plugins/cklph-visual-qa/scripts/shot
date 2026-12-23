@@ -11,6 +11,10 @@
 #   shot probe                                     print a JS overflow-probe <script> to inject into the page;
 #                                                  it lists elements past either viewport edge in a banner
 #
+# As root (cloud containers, CI) Chrome needs --no-sandbox, so shot adds it. CKLPH_NO_SANDBOX=1 forces it.
+# Exit codes: 0 the file was written, 1 the capture failed, 2 no Chrome. A failed capture never
+# touches <out.png>, so an older image there is not a new one.
+#
 # Notes:
 #   - Headless Chrome CLAMPS its window to ~500px minimum. A "375" capture renders at 500px and the
 #     image shows only the left 375px — looks like overflow but isn't. Verify mobile at 500px and use
@@ -44,8 +48,18 @@ case "$sub" in
   *)
     url="$sub"; out="${2:?out.png}"; size="${3:-1440x2000}"; scale="${4:-1}"
     CHROME="$(_chrome)"
-    "$CHROME" --headless=new --disable-gpu --hide-scrollbars \
-      --force-device-scale-factor="$scale" --window-size="${size/x/,}" \
-      --virtual-time-budget=14000 --screenshot="$out" "$url" 2>/dev/null
+    tmp="$(mktemp -d "${TMPDIR:-/tmp}/shot.XXXXXX")"
+    trap 'rm -rf "$tmp"' EXIT
+    flags=(--headless=new --disable-gpu --hide-scrollbars)
+    if [ "${CKLPH_NO_SANDBOX:-}" = "1" ] || [ "$(id -u)" = "0" ]; then flags+=(--no-sandbox); fi
+    rc=0
+    "$CHROME" "${flags[@]}" --force-device-scale-factor="$scale" --window-size="${size/x/,}" \
+      --virtual-time-budget=14000 --screenshot="$tmp/shot.png" "$url" 2>"$tmp/log" || rc=$?
+    if [ "$rc" != 0 ] || [ ! -s "$tmp/shot.png" ]; then
+      echo "shot: Chrome wrote no usable image for $url (exit $rc); $out was not touched. Chrome said:" >&2
+      tail -5 "$tmp/log" >&2
+      exit 1
+    fi
+    mv -f "$tmp/shot.png" "$out"
     echo "shot -> $out ($size @${scale}x)" >&2 ;;
 esac

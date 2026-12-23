@@ -32,6 +32,11 @@ CREATE TABLE IF NOT EXISTS wpscan_cache (
   PRIMARY KEY (type, name, version)
 );
 `;
+// SQLite's datetime('now') is UTC with no zone, and new Date() reads that form as local time. New
+// rows get an ISO string from the caller; this converts rows that hold the zone-less form.
+function utcIso(stored) {
+    return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(stored) ? `${stored.replace(" ", "T")}.000Z` : stored;
+}
 let db = null;
 export function getDb() {
     if (db)
@@ -48,25 +53,27 @@ export function getDb() {
 }
 export function saveSnapshot(packages, label) {
     const d = getDb();
-    const stmt = d.prepare(`INSERT INTO dependency_snapshots (label, packages_json, package_count)
-     VALUES (?, ?, ?)`);
-    const info = stmt.run(label ?? null, JSON.stringify(packages), packages.length);
+    const stmt = d.prepare(`INSERT INTO dependency_snapshots (label, packages_json, package_count, saved_at)
+     VALUES (?, ?, ?, ?)`);
+    const savedAt = new Date().toISOString();
+    const info = stmt.run(label ?? null, JSON.stringify(packages), packages.length, savedAt);
     return {
         id: Number(info.lastInsertRowid),
         label: label ?? null,
         packages,
         package_count: packages.length,
-        saved_at: new Date().toISOString(),
+        saved_at: savedAt,
     };
 }
+// Latest means last inserted: two rows can share a timestamp, but never an id.
 export function getLatestSnapshot(label) {
     const d = getDb();
     const row = label
         ? d
-            .prepare(`SELECT * FROM dependency_snapshots WHERE label = ? ORDER BY saved_at DESC LIMIT 1`)
+            .prepare(`SELECT * FROM dependency_snapshots WHERE label = ? ORDER BY id DESC LIMIT 1`)
             .get(label)
         : d
-            .prepare(`SELECT * FROM dependency_snapshots ORDER BY saved_at DESC LIMIT 1`)
+            .prepare(`SELECT * FROM dependency_snapshots ORDER BY id DESC LIMIT 1`)
             .get();
     if (!row)
         return null;
@@ -75,19 +82,20 @@ export function getLatestSnapshot(label) {
         label: row.label,
         packages: JSON.parse(row.packages_json),
         package_count: row.package_count,
-        saved_at: row.saved_at,
+        saved_at: utcIso(row.saved_at),
     };
 }
 export function saveScanRecord(rec) {
     const d = getDb();
     d.prepare(`INSERT INTO scan_history
-      (snapshot_id, since, new_count, modified_count, withdrawn_count, worst_severity, vulns_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`).run(rec.snapshot_id, rec.since, rec.new_count, rec.modified_count, rec.withdrawn_count, rec.worst_severity, rec.vulns_json);
+      (snapshot_id, since, scanned_at, new_count, modified_count, withdrawn_count, worst_severity, vulns_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(rec.snapshot_id, rec.since, rec.scanned_at, rec.new_count, rec.modified_count, rec.withdrawn_count, rec.worst_severity, rec.vulns_json);
 }
-export function getLatestScan() {
+/** The last scan, or with `ofSnapshot` the last one that covered a saved snapshot. */
+export function getLatestScan(ofSnapshot = false) {
     const d = getDb();
     const row = d
-        .prepare(`SELECT * FROM scan_history ORDER BY scanned_at DESC LIMIT 1`)
+        .prepare(`SELECT * FROM scan_history ${ofSnapshot ? "WHERE snapshot_id IS NOT NULL" : ""} ORDER BY id DESC LIMIT 1`)
         .get();
     if (!row)
         return null;
@@ -95,7 +103,7 @@ export function getLatestScan() {
         id: row.id,
         snapshot_id: row.snapshot_id,
         since: row.since,
-        scanned_at: row.scanned_at,
+        scanned_at: utcIso(row.scanned_at),
         new_count: row.new_count,
         modified_count: row.modified_count,
         withdrawn_count: row.withdrawn_count,
@@ -111,7 +119,7 @@ export function getWPScanCache(type, name, version) {
         .get(type, name, version ?? null);
     if (!row)
         return null;
-    return { data: JSON.parse(row.data_json), cached_at: row.cached_at };
+    return { data: JSON.parse(row.data_json), cached_at: utcIso(row.cached_at) };
 }
 export function setWPScanCache(type, name, version, data) {
     const d = getDb();
@@ -120,7 +128,7 @@ export function setWPScanCache(type, name, version, data) {
     d.transaction(() => {
         d.prepare(`DELETE FROM wpscan_cache WHERE type = ? AND name = ? AND version IS ?`).run(type, name, version ?? null);
         d.prepare(`INSERT INTO wpscan_cache (type, name, version, data_json, cached_at)
-       VALUES (?, ?, ?, ?, datetime('now'))`).run(type, name, version ?? null, JSON.stringify(data));
+       VALUES (?, ?, ?, ?, ?)`).run(type, name, version ?? null, JSON.stringify(data), new Date().toISOString());
     })();
 }
 //# sourceMappingURL=db.js.map

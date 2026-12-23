@@ -60,6 +60,12 @@ CREATE TABLE IF NOT EXISTS wpscan_cache (
 );
 `;
 
+// SQLite's datetime('now') is UTC with no zone, and new Date() reads that form as local time. New
+// rows get an ISO string from the caller; this converts rows that hold the zone-less form.
+function utcIso(stored: string): string {
+  return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(stored) ? `${stored.replace(" ", "T")}.000Z` : stored;
+}
+
 let db: Database.Database | null = null;
 
 export function getDb(): Database.Database {
@@ -85,25 +91,27 @@ export function saveSnapshot(
 ): SnapshotRecord {
   const d = getDb();
   const stmt = d.prepare(
-    `INSERT INTO dependency_snapshots (label, packages_json, package_count)
-     VALUES (?, ?, ?)`,
+    `INSERT INTO dependency_snapshots (label, packages_json, package_count, saved_at)
+     VALUES (?, ?, ?, ?)`,
   );
-  const info = stmt.run(label ?? null, JSON.stringify(packages), packages.length);
+  const savedAt = new Date().toISOString();
+  const info = stmt.run(label ?? null, JSON.stringify(packages), packages.length, savedAt);
   return {
     id: Number(info.lastInsertRowid),
     label: label ?? null,
     packages,
     package_count: packages.length,
-    saved_at: new Date().toISOString(),
+    saved_at: savedAt,
   };
 }
 
+// Latest means last inserted: two rows can share a timestamp, but never an id.
 export function getLatestSnapshot(label?: string): SnapshotRecord | null {
   const d = getDb();
   const row = label
     ? d
         .prepare(
-          `SELECT * FROM dependency_snapshots WHERE label = ? ORDER BY saved_at DESC LIMIT 1`,
+          `SELECT * FROM dependency_snapshots WHERE label = ? ORDER BY id DESC LIMIT 1`,
         )
         .get(label) as
         | {
@@ -116,7 +124,7 @@ export function getLatestSnapshot(label?: string): SnapshotRecord | null {
         | undefined
     : d
         .prepare(
-          `SELECT * FROM dependency_snapshots ORDER BY saved_at DESC LIMIT 1`,
+          `SELECT * FROM dependency_snapshots ORDER BY id DESC LIMIT 1`,
         )
         .get() as
         | {
@@ -134,13 +142,14 @@ export function getLatestSnapshot(label?: string): SnapshotRecord | null {
     label: row.label,
     packages: JSON.parse(row.packages_json),
     package_count: row.package_count,
-    saved_at: row.saved_at,
+    saved_at: utcIso(row.saved_at),
   };
 }
 
 export function saveScanRecord(rec: {
   snapshot_id: number | null;
   since: string;
+  scanned_at: string;
   new_count: number;
   modified_count: number;
   withdrawn_count: number;
@@ -150,11 +159,12 @@ export function saveScanRecord(rec: {
   const d = getDb();
   d.prepare(
     `INSERT INTO scan_history
-      (snapshot_id, since, new_count, modified_count, withdrawn_count, worst_severity, vulns_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      (snapshot_id, since, scanned_at, new_count, modified_count, withdrawn_count, worst_severity, vulns_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     rec.snapshot_id,
     rec.since,
+    rec.scanned_at,
     rec.new_count,
     rec.modified_count,
     rec.withdrawn_count,
@@ -163,10 +173,11 @@ export function saveScanRecord(rec: {
   );
 }
 
-export function getLatestScan(): ScanRecord | null {
+/** The last scan, or with `ofSnapshot` the last one that covered a saved snapshot. */
+export function getLatestScan(ofSnapshot = false): ScanRecord | null {
   const d = getDb();
   const row = d
-    .prepare(`SELECT * FROM scan_history ORDER BY scanned_at DESC LIMIT 1`)
+    .prepare(`SELECT * FROM scan_history ${ofSnapshot ? "WHERE snapshot_id IS NOT NULL" : ""} ORDER BY id DESC LIMIT 1`)
     .get() as
     | {
         id: number;
@@ -186,7 +197,7 @@ export function getLatestScan(): ScanRecord | null {
     id: row.id,
     snapshot_id: row.snapshot_id,
     since: row.since,
-    scanned_at: row.scanned_at,
+    scanned_at: utcIso(row.scanned_at),
     new_count: row.new_count,
     modified_count: row.modified_count,
     withdrawn_count: row.withdrawn_count,
@@ -211,7 +222,7 @@ export function getWPScanCache(
     | undefined;
 
   if (!row) return null;
-  return { data: JSON.parse(row.data_json), cached_at: row.cached_at };
+  return { data: JSON.parse(row.data_json), cached_at: utcIso(row.cached_at) };
 }
 
 export function setWPScanCache(
@@ -231,7 +242,7 @@ export function setWPScanCache(
     );
     d.prepare(
       `INSERT INTO wpscan_cache (type, name, version, data_json, cached_at)
-       VALUES (?, ?, ?, ?, datetime('now'))`,
-    ).run(type, name, version ?? null, JSON.stringify(data));
+       VALUES (?, ?, ?, ?, ?)`,
+    ).run(type, name, version ?? null, JSON.stringify(data), new Date().toISOString());
   })();
 }

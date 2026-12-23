@@ -30,11 +30,12 @@ Before you judge by eye, score the capture with impeccable's `comp-diff` (no AI 
 second):
 
 ```bash
-export DO_NOT_TRACK=1 IMPECCABLE_NO_TELEMETRY=1
-npx --yes impeccable@4.10.0 comp-diff --comp /tmp/figma-1440.png --build /tmp/now.png \
+"${CLAUDE_PLUGIN_ROOT}/scripts/impeccable" comp-diff --comp /tmp/figma-1440.png --build /tmp/now.png \
   --out-dir /tmp/diff --label hero --json > /tmp/diff.json
 ```
 
+- Every path must be absolute: the script runs in an empty directory, so that a copy of impeccable
+  planted in the project's `node_modules` is never used.
 - `--comp` is the design export (cklph-figma's `figma-read`), `--build` the `shot` capture at the
   same width. It scales the build to the comp's width and compares from the top. For one section,
   crop both images to the same box first (`shot crop`).

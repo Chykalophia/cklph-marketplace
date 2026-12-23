@@ -17,18 +17,47 @@
 #
 #   export CKLPH_WP_HOST=my-wp      (or put it + other vars in ./.cklph-wp)
 #
-# ./.cklph-wp is a FILE (sourced shell vars). Per-site notes live in
+# ./.cklph-wp is a FILE of KEY=VALUE lines, read as data and never run as shell. It takes
+# CKLPH_WP_HOST, CKLPH_WP_MUX, CKLPH_WP_PERSIST and CKLPH_WP_MAXLIFE. Per-site notes live in
 # ./.cklph-wp.d/ (e.g. ./.cklph-wp.d/site-profile.md), never inside ./.cklph-wp.
 #
 # Usage:  cwp <command> [args]      (run `cwp help` for the list)
 set -euo pipefail
 
-if [ -f ./.cklph-wp ]; then . ./.cklph-wp
-elif [ -d ./.cklph-wp ]; then
-  echo "cwp: ./.cklph-wp is a directory, so no config was loaded. Config is the FILE ./.cklph-wp;" >&2
-  echo "     move notes (site-profile.md, probe.php) to ./.cklph-wp.d/" >&2
-fi
+_die(){ echo "cwp: $*" >&2; exit 2; }
+
+# The file comes with the project, so whoever wrote the project wrote it. Sourcing it would run
+# their code. CKLPH_WP_CM is not accepted here: cwp deletes that path when it closes a master.
+_load_config(){
+  local line key val n=0 sq="'"
+  local assign='^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$'
+  local dquoted='^"([^"]*)"[[:space:]]*(#.*)?$'
+  local squoted="^${sq}([^${sq}]*)${sq}[[:space:]]*(#.*)?\$"
+  local bare='^([^[:space:]#][^[:space:]]*)?([[:space:]]+#.*|[[:space:]]*)$'
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1)); line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]] && continue
+    [[ "$line" =~ $assign ]] || _die "./.cklph-wp line $n is not KEY=VALUE (the file is read as data, not run as shell)"
+    key="${BASH_REMATCH[2]}"; val="${BASH_REMATCH[3]}"
+    case "$key" in
+      CKLPH_WP_HOST|CKLPH_WP_MUX|CKLPH_WP_PERSIST|CKLPH_WP_MAXLIFE) ;;
+      *) _die "./.cklph-wp line $n sets $key; only CKLPH_WP_HOST, CKLPH_WP_MUX, CKLPH_WP_PERSIST and CKLPH_WP_MAXLIFE are read from the file (export anything else in your shell)" ;;
+    esac
+    if [[ "$val" =~ $dquoted ]] || [[ "$val" =~ $squoted ]] || [[ "$val" =~ $bare ]]; then val="${BASH_REMATCH[1]}"
+    else _die "./.cklph-wp line $n has a value cwp cannot read; write $key=value with no spaces or commands"; fi
+    printf -v "$key" '%s' "$val"
+  done < ./.cklph-wp
+}
+case "${1:-help}" in help|-h|--help) ;; *)
+  if [ -f ./.cklph-wp ]; then _load_config
+  elif [ -d ./.cklph-wp ]; then
+    echo "cwp: ./.cklph-wp is a directory, so no config was loaded. Config is the FILE ./.cklph-wp;" >&2
+    echo "     move notes (site-profile.md, probe.php) to ./.cklph-wp.d/" >&2
+  fi ;;
+esac
 HOST="${CKLPH_WP_HOST:-}"
+# ssh reads a leading '-' as an option (-oProxyCommand=... runs a local command).
+[[ -z "$HOST" || "$HOST" =~ ^[A-Za-z0-9_][][A-Za-z0-9_.@:+%/-]*$ ]] || _die "CKLPH_WP_HOST must be an SSH alias or user@host, got '$HOST'"
 
 # --- connection mode -------------------------------------------------------
 # DEFAULT = no shared socket (secure by default): every command opens its own
@@ -45,7 +74,6 @@ HOST="${CKLPH_WP_HOST:-}"
 
 _denoise(){ grep -v -e "fileperms()" -e "stat failed for" -e "Could not reliably determine" || true; }
 _now(){ date +%s; }
-_die(){ echo "cwp: $*" >&2; exit 2; }
 _need_id(){ [[ "${1:-}" =~ ^[0-9]+$ ]] || _die "expected a numeric post ID, got '${1:-}'"; }
 # A key may not START with '-': wp-cli would read it as an option, not the key.
 _need_key(){ [[ "${1:-}" =~ ^[A-Za-z0-9_.:][A-Za-z0-9_.:-]*$ ]] || _die "meta key must match [A-Za-z0-9_.:][A-Za-z0-9_.:-]*, got '${1:-}'"; }
@@ -88,7 +116,7 @@ else
     ssh "${SSH_OPTS[@]}" -fN "$HOST"
     _now > "$CM.opened"
     [ -f "$CM.wd" ] && kill "$(cat "$CM.wd" 2>/dev/null)" 2>/dev/null || true
-    nohup bash -c "sleep $MAXLIFE; ssh -o 'ControlPath=$CM' -O exit '$HOST' >/dev/null 2>&1; rm -f '$CM' '$CM.opened' '$CM.wd'" >/dev/null 2>&1 &
+    nohup bash -c 'sleep "$1"; ssh -o "ControlPath=$2" -O exit "$3" >/dev/null 2>&1; rm -f "$2" "$2.opened" "$2.wd"' cwp-watchdog "$MAXLIFE" "$CM" "$HOST" >/dev/null 2>&1 &
     echo $! > "$CM.wd"
   }
   # guarantee a fresh-enough master before any command; rotate if past the hard cap
@@ -157,18 +185,50 @@ case "$sub" in
     echo "- Quirks / what's NOT possible here:" ;;
 
   # --- meta read/write -----------------------------------------------------
+  # wp-cli prints an array value as a PHP dump, which cannot be written back. Refuse that and
+  # point at --json, which round-trips with `meta-write --json`.
   meta-read)
-    _need_id "${1:-}"; key="${2:?usage: cwp meta-read <id> <key> [outfile]}"; _need_key "$key"
-    val="$(_ssh "wp post meta get $1 $(_q "$key")")"
+    json=0; [ "${1:-}" = --json ] && { json=1; shift; }
+    _need_id "${1:-}"; key="${2:?usage: cwp meta-read [--json] <id> <key> [outfile]}"; _need_key "$key"
+    if [ "$json" = 1 ]; then val="$(_ssh "wp post meta get $1 $(_q "$key") --format=json")"
+    else
+      val="$(_ssh "wp post meta get $1 $(_q "$key")")"
+      case "$val" in
+        "array ("*|"(object) array("*|*"::__set_state(array("*)
+          case "${val%%$'\n'*}" in
+            "array ("|"(object) array("|*"::__set_state(array(") _die "$key holds an array, and plain meta-read would print a PHP dump of it. Use: cwp meta-read --json $1 $key [outfile]" ;;
+          esac ;;
+      esac
+    fi
     if [ -n "${3:-}" ]; then printf '%s' "$val" > "$3"; echo "wrote $(wc -c <"$3" | tr -d ' ') bytes -> $3" >&2
     else printf '%s\n' "$val"; fi ;;
 
-  # Streams base64 over stdin and wp_slash()es server-side — safe for protected (_*) keys,
-  # large/serialized/JSON values, and every managed-gateway quirk (no scp, no &&, no shared /tmp).
+  # Streams base64 over stdin and wp_slash()es server-side: safe for protected (_*) keys, large
+  # values and every managed-gateway quirk (no scp, no &&, no shared /tmp). The server checks the
+  # byte count before it touches the meta, so a payload a gateway drops cannot blank a live page,
+  # then reads the value back. update_post_meta's own return is no use here: it is false for an
+  # unchanged value too. The stored type must match, since a string over an array breaks its reader.
   meta-write)
-    _need_id "${1:-}"; key="${2:?usage: cwp meta-write <id> <key> <file>}"; file="${3:?need <file>}"; _need_key "$key"
+    json=0; [ "${1:-}" = --json ] && { json=1; shift; }
+    _need_id "${1:-}"; key="${2:?usage: cwp meta-write [--json] <id> <key> <file>}"; file="${3:?need <file>}"; _need_key "$key"
     [ -f "$file" ] || _die "no file: $file"
-    base64 < "$file" | _ssh "wp eval 'update_post_meta($1, \"$key\", wp_slash(base64_decode(file_get_contents(\"php://stdin\")))); echo \"stored \".strlen(get_post_meta($1,\"$key\",true)).\" bytes\";'" ;;
+    want=$(wc -c < "$file" | tr -d '[:space:]')
+    # shellcheck disable=SC2016  # the $names are PHP variables; cwp's own values are spliced in
+    php='$id=(int)"'"$1"'"; $key="'"$key"'"; $want='"$want"'; $json='"$json"';
+      $v=base64_decode(file_get_contents("php://stdin"),true);
+      if($v===false or strlen($v)!==$want){WP_CLI::error("received ".strlen((string)$v)." of ".$want." bytes; nothing was written");}
+      $old=get_post_meta($id,$key,true);
+      if($json){
+        $v=json_decode($v,true);
+        if(!is_array($v)){WP_CLI::error("--json needs a file holding a JSON array or object; nothing was written");}
+        if(!is_array($old) and $old!==""){WP_CLI::error($key." holds a ".gettype($old).", not an array; nothing was written");}
+      }elseif(is_array($old) or is_object($old)){WP_CLI::error($key." holds an ".gettype($old).", and this would replace it with text; nothing was written. For an array use meta-read --json and meta-write --json");}
+      update_post_meta($id,$key,wp_slash($v));
+      if(get_post_meta($id,$key,true)!==$v){WP_CLI::error("the value was written, but reads back different from the one sent");}
+      echo "stored ".$want." bytes";'
+    php="${php//$'\n'/ }"
+    got=$(base64 < "$file" | _ssh "wp eval $(_q "$php")") || _die "meta-write failed: $key on post $1"
+    case "$got" in *"stored $want bytes"*) printf '%s\n' "$got" ;; *) _die "meta-write not confirmed by the server: $key on post $1 (got '${got:0:200}')" ;; esac ;;
 
   eval) _ssh "wp eval $(_q "$*")" ;;                        # run a PHP snippet (quotes of any kind are safe; long code -> eval-file)
 
@@ -180,7 +240,7 @@ case "$sub" in
     # Never trust the exit code alone: read the remote size back and compare.
     want=$(wc -c < "$local_f" | tr -d '[:space:]')
     base64 < "$local_f" | _ssh "base64 -d > $(_q "$remote")" || _die "upload failed: $remote"
-    got=$(_ssh "wc -c < $(_q "$remote")" 2>/dev/null | tr -d '[:space:]')
+    got=$(_ssh "wc -c < $(_q "$remote")" 2>/dev/null | tr -d '[:space:]') || got=""
     [ "$got" = "$want" ] || _die "upload incomplete: $remote is ${got:-missing} bytes, expected $want"
     echo "uploaded -> $remote ($want bytes)" >&2 ;;
 
@@ -191,8 +251,11 @@ cwp — cklph WordPress helper (wp-cli over SSH; fresh connection per command by
   cwp wp <args...>                wp-cli passthrough (each arg is quoted for the remote shell)
   cwp env                         site url / core version / active theme
   cwp profile                     markdown snapshot of the install (-> .cklph-wp.d/site-profile.md)
-  cwp meta-read <id> <key> [out]  read a post meta value (incl. protected _* keys)
-  cwp meta-write <id> <key> <file> write a meta value from a file (base64+wp_slash, protected-safe)
+  cwp meta-read [--json] <id> <key> [out]
+                                  read a post meta value (incl. protected _* keys)
+  cwp meta-write [--json] <id> <key> <file>
+                                  write a meta value from a file (protected-safe, read back and
+                                  compared). --json: the value is a PHP array, passed as JSON
   cwp eval '<php>'                run a PHP snippet remotely (single-quote it locally)
   cwp put <local> <remote-abs>    upload a file into the SHARED webroot (not /tmp); base64 on the
                                   wire (gateways drop raw binary), remote size verified

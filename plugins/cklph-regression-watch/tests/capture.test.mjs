@@ -18,12 +18,11 @@ test('a baseline screenshot that cannot be written fails the capture, naming the
   try {
     const site = path.join(tmp, 'site');
     fs.mkdirSync(site);
-    fs.copyFileSync(path.join(root, 'fixtures/good.html'), path.join(site, 'page.html'));
+    // Far taller than the browser can draw: the page loads fine, but the screenshot fails.
+    fs.writeFileSync(path.join(site, 'page.html'), '<title>t</title><div style="height:10000000px">x</div>');
     const config = path.join(tmp, 'config.json');
     fs.writeFileSync(config, JSON.stringify({ site: 't', baseUrl: site + path.sep, urls: ['page.html'], visual: { enabled: true } }));
     const out = path.join(tmp, 'baseline');
-    // A directory where the PNG should go: the page loads fine, but the screenshot write fails.
-    fs.mkdirSync(path.join(out, 'screens', 'page_html.png'), { recursive: true });
 
     const r = spawnSync(process.execPath, [capture, '--config', config, '--out', out], { encoding: 'utf8' });
     assert.equal(r.status, 2, `expected exit 2 (EXIT.ERROR), got ${r.status}\nstdout: ${r.stdout}\nstderr: ${r.stderr}`);

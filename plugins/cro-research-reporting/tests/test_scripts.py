@@ -1,11 +1,16 @@
 """Tests for the plugin's deterministic scripts. Run: python3 -m unittest discover -s tests -v"""
 import contextlib
+import http.server
 import io
 import math
 import os
+import re
+import socket
 import sys
 import tempfile
+import threading
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for sub in ("skills/experiment-design/scripts", "skills/voc-research/scripts",
@@ -467,6 +472,158 @@ class CitationTests(unittest.TestCase):
         self.assertEqual(check_citations.classify({"status": 404}), "dead")
         self.assertTrue(check_citations.classify({"status": 403}).startswith("blocked"))
         self.assertEqual(check_citations.classify({"status": None}), "error")
+
+
+class CitationFetchTests(unittest.TestCase):
+    """A cited page chooses its own redirect, so every hop must stay on the public internet."""
+    PUBLIC = "93.184.216.34"
+
+    def setUp(self):
+        hits = self.hits = []
+        self.routes = {}
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(handler):
+                hits.append(handler.path)
+                to = self.routes.get(handler.path)
+                handler.send_response(302 if to else 200)
+                if to:
+                    handler.send_header("Location", to)
+                handler.send_header("Content-Length", "2")
+                handler.end_headers()
+                handler.wfile.write(b"ok")
+
+            def log_message(handler, *a):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        env = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}
+        self.enterPatch(mock.patch.dict(os.environ, env, clear=True))
+        # public.test stands for a public site: its address is routed to the server above.
+        self.dns = {"public.test": [self.PUBLIC], "inner.test": ["10.0.0.5"], "mixed.test": [self.PUBLIC, "::1"]}
+        real_lookup, real_connect = socket.getaddrinfo, socket.create_connection
+        self.connected = []
+
+        def lookup(host, port, *a, **k):
+            if host in self.dns:
+                return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port)) for ip in self.dns[host]]
+            return real_lookup(host, port, *a, **k)
+
+        def connect(address, *a, **k):
+            self.connected.append(address[0])
+            return real_connect(("127.0.0.1", self.port) if address[0] == self.PUBLIC else address, *a, **k)
+
+        self.enterPatch(mock.patch.object(socket, "getaddrinfo", lookup))
+        self.enterPatch(mock.patch.object(socket, "create_connection", connect))
+
+    def enterPatch(self, p):
+        p.start()
+        self.addCleanup(p.stop)
+
+    def refused(self, url):
+        return check_citations.classify(check_citations.fetch(url)).startswith("refused")
+
+    def test_a_public_page_and_its_public_redirect_are_fetched(self):
+        self.routes["/r"] = "http://public.test/end"
+        res = check_citations.fetch("http://public.test/r", want_body=True)
+        self.assertEqual((res["status"], res["body"], self.hits), (200, "ok", ["/r", "/end"]))
+        self.assertEqual(set(self.connected), {self.PUBLIC})  # the checked address, not the name
+
+    def test_private_addresses_are_refused_and_never_contacted(self):
+        for host in ["127.0.0.1", "localhost", "localhost.", "a.localhost", "127.1", "2130706433", "[::1]",
+                     "[::ffff:127.0.0.1]", "169.254.169.254", "192.168.0.1", "0.0.0.0", "inner.test", "mixed.test"]:
+            self.assertTrue(self.refused(f"http://{host}:{self.port}/admin"), host)
+        self.assertEqual((self.hits, self.connected), ([], []))
+
+    def test_a_redirect_to_a_private_address_is_refused(self):
+        for i, target in enumerate([f"http://127.0.0.1:{self.port}/admin", "http://inner.test/admin"]):
+            self.routes[f"/r{i}"] = target
+            self.assertTrue(self.refused(f"http://public.test/r{i}"), target)
+        self.assertEqual(self.hits, ["/r0", "/r1"])
+        self.routes["/ftp"] = "ftp://public.test/x"
+        self.assertEqual(check_citations.classify(check_citations.fetch("http://public.test/ftp")), "error")
+
+    def test_a_proxy_is_used_but_not_for_private_addresses(self):
+        os.environ["http_proxy"] = f"http://127.0.0.1:{self.port}"
+        self.assertEqual(check_citations.fetch("http://anything.example/p")["status"], 200)
+        self.assertEqual(self.hits, ["http://anything.example/p"])
+        for host in ["127.1", "localhost", "169.254.169.254"]:
+            self.assertTrue(self.refused(f"http://{host}/"), host)
+        self.assertEqual(len(self.hits), 1)
+
+
+class CitationResultTests(unittest.TestCase):
+    def run_report(self, results, claims=None):
+        """Run the CLI on one link; `results` are the answers of the successive fetches."""
+        fetch = mock.Mock(side_effect=[dict({"final_url": "", "body": ""}, **r) for r in results])
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(check_citations, "fetch", fetch):
+            rep = os.path.join(d, "r.md")
+            with open(rep, "w") as f:
+                f.write("no links" if claims else "https://a.example/")
+            argv = [rep]
+            if claims:
+                argv += ["--claims", os.path.join(d, "c.csv")]
+                with open(argv[-1], "w") as f:
+                    f.write("url,expect\n" + claims)
+            return run_cli(check_citations.main, argv)[0], fetch.call_count
+
+    def test_an_unreachable_link_fails_after_one_retry(self):
+        down = {"status": None, "error": "URLError: no such host"}
+        self.assertEqual(self.run_report([down, down]), (1, 2))
+        self.assertEqual(self.run_report([down, {"status": 200}]), (0, 2))
+        self.assertEqual(self.run_report([down, down], "https://a.example/,5\n"), (1, 2))
+
+    def test_a_refused_link_fails_and_a_blocked_one_does_not(self):
+        self.assertEqual(self.run_report([{"status": None, "refused": True, "error": "x"}]), (1, 1))
+        self.assertEqual(self.run_report([{"status": 403}]), (0, 1))
+
+    def test_urls_are_read_up_to_their_own_end(self):
+        for text, want in {
+            "**https://x.io/a**": ["https://x.io/a"],
+            "`https://x.io/a`": ["https://x.io/a"],
+            "[1](https://x.io/a)[2](https://x.io/b)": ["https://x.io/a", "https://x.io/b"],
+            "https://x.io/a[1]": ["https://x.io/a"],
+            "**[a](https://x.io/a_(b))**": ["https://x.io/a_(b)"],
+            '[a](https://x.io/a "title") [b](<https://x.io/b>)': ["https://x.io/a", "https://x.io/b"],
+            '<a href="https://x.io/a?b=1&amp;c=2">x</a>': ["https://x.io/a?b=1&c=2"],
+            "https://x.io/2 then [a](https://x.io/1)": ["https://x.io/2", "https://x.io/1"],
+        }.items():
+            self.assertEqual(check_citations.extract_urls(text), want, text)
+
+
+class ComponentLibraryTests(unittest.TestCase):
+    """Every report copies these components, so a contrast fault here ships in all of them."""
+
+    def test_text_colors_reach_wcag_aa(self):
+        path = os.path.join(ROOT, "skills/report-information-design/references/html-components.md")
+        with open(path, encoding="utf-8") as f:
+            doc = f.read()
+        tokens = dict(re.findall(r"--([\w-]+):(#[0-9a-f]{3,6})\b", doc))
+
+        def luminance(color):
+            c = tokens[color[6:-1]] if color.startswith("var(") else color
+            c = "#" + "".join(x * 2 for x in c[1:]) if len(c) == 4 else c
+            rgb = [int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            r, g, b = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in rgb]
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+        def contrast(a, b):
+            hi, lo = sorted((luminance(a), luminance(b)), reverse=True)
+            return (hi + 0.05) / (lo + 0.05)
+
+        color = r"(#[0-9a-f]{3,6}|var\(--[\w-]+\))"
+        text = set(re.findall(r"(?<![\w-])color:" + color, doc)) - {"#fff"}
+        heads = set(re.findall(r"\.wfhead\{background:" + color, doc)) | {"var(--accent)"}
+        self.assertGreaterEqual(len(text), 2)
+        self.assertEqual(len(heads), 2)
+        for c in text:
+            self.assertGreaterEqual(contrast(c, "var(--surface-2)"), 4.5, c)
+        for c in heads:
+            self.assertGreaterEqual(contrast("#fff", c), 4.5, c)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,88 @@
+// Tests for scripts/shot, scripts/hallmark-lint and scripts/impeccable, with a stub Chrome, Hallmark
+// and npx (no network).
+//
+//   node --test plugins/cklph-visual-qa/tests/*.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SCRIPTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts');
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'visual-qa-'));
+const exe = (file, body) => { fs.writeFileSync(file, body, { mode: 0o755 }); return file; };
+const run = (script, args, env, cwd) => spawnSync('bash', [path.join(SCRIPTS, script), ...args], { cwd, env: { ...process.env, ...env }, encoding: 'utf8' });
+
+function shot(chromeBody, before) {
+  const dir = tmp();
+  const out = path.join(dir, 'out.png');
+  if (before) fs.writeFileSync(out, before);
+  const r = run('shot', ['https://x.test/?v=1', out, '800x600'], { CKLPH_CHROME: exe(path.join(dir, 'chrome'), '#!/bin/bash\n' + chromeBody), CKLPH_NO_SANDBOX: '1' });
+  return { ...r, image: fs.existsSync(out) ? fs.readFileSync(out, 'utf8') : null };
+}
+
+test('shot writes the image Chrome made and passes size and sandbox flags', () => {
+  const r = shot('for a in "$@"; do case "$a" in --screenshot=*) echo "$*" > "${a#--screenshot=}";; esac; done');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.image, /--no-sandbox.*--window-size=800,600/);
+  assert.match(r.stderr, /shot -> /);
+});
+
+test('shot fails when Chrome exits 0 without an image, and leaves an older one alone', () => {
+  const r = shot('exit 0', 'old');
+  assert.equal(r.status, 1);
+  assert.equal(r.image, 'old');
+  assert.doesNotMatch(r.stderr, /shot -> /);
+});
+
+test("shot shows Chrome's error when Chrome fails", () => {
+  const r = shot('echo "Running as root without --no-sandbox" >&2; exit 1');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Running as root/);
+});
+
+function hallmark(report) {
+  const dir = tmp();
+  const src = fs.readFileSync(path.join(SCRIPTS, 'hallmark-lint'), 'utf8');
+  const pin = (name) => new RegExp(`^${name}="([^"]+)"`, 'm').exec(src)[1];
+  const lint = path.join(dir, 'hallmark-' + pin('HALLMARK_SHA'), 'skills/hallmark/scripts');
+  const pp = path.join(dir, 'puppeteer-core-' + pin('PUPPETEER_VERSION'));
+  fs.mkdirSync(lint, { recursive: true });
+  fs.mkdirSync(pp);
+  fs.writeFileSync(path.join(pp, '.installed'), '');
+  fs.writeFileSync(path.join(lint, 'sloplint.mjs'), `console.log(${JSON.stringify(JSON.stringify(report))}); console.error('stub log'); process.exit(1);`);
+  return run('hallmark-lint', ['https://x.test/', '--out', path.join(dir, 'out')], { CKLPH_CACHE: dir, CKLPH_CHROME: '/bin/true' }, dir);
+}
+
+test('hallmark-lint exits 0 on a clean page and 1 when the page did not render', () => {
+  assert.equal(hallmark({ summary: { render: 'ran' }, findings: [] }).status, 0);
+  const dead = hallmark({ summary: { render: 'ran' }, findings: [{ gate: 'render', grade: 'FAIL', evidence: 'page did not render' }] });
+  assert.equal(dead.status, 1);
+  assert.match(dead.stderr, /could not be checked[\s\S]*stub log/);
+  assert.equal(hallmark({ summary: { render: 'skipped' }, findings: [] }).status, 1);
+});
+
+test('impeccable runs npx away from the project, pinned, with install scripts off', () => {
+  const project = tmp();
+  const bin = tmp();
+  exe(path.join(bin, 'npx'), '#!/bin/bash\necho "$PWD|$npm_config_ignore_scripts|$DO_NOT_TRACK|$*"; ls -A | wc -l; exit 2\n');
+  const r = run('impeccable', ['detect', 'https://x.test/?a=1 2'], { PATH: bin + ':' + process.env.PATH }, project);
+  const [cwd, noScripts, noTrack, args] = r.stdout.split('\n')[0].split('|');
+  assert.equal(r.status, 2, "impeccable's exit code is passed through");
+  assert.notEqual(fs.realpathSync(project), cwd);
+  assert.equal(r.stdout.split('\n')[1].trim(), '0');
+  assert.deepEqual([noScripts, noTrack], ['true', '1']);
+  assert.match(args, /^--yes impeccable@\d+\.\d+\.\d+ detect https:\/\/x\.test\/\?a=1 2$/);
+  assert.equal(fs.existsSync(cwd), false, 'the empty directory is removed');
+});
+
+test('no skill runs npx in the project directory', () => {
+  const skills = path.join(SCRIPTS, '..', 'skills');
+  for (const f of fs.readdirSync(skills, { recursive: true }).filter((n) => n.endsWith('.md'))) {
+    for (const line of fs.readFileSync(path.join(skills, f), 'utf8').split('\n')) {
+      if (/npx [^`]*@\d/.test(line)) assert.match(line, /cd "\$\(mktemp -d\)" && /, `${f}: ${line}`);
+    }
+  }
+});
