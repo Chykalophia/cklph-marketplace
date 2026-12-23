@@ -6,6 +6,8 @@
 #   <image-name>: optional built image to scan; if absent, scans Dockerfiles statically
 # Output schema per line: { tool, rule, severity, image, layer, package, cve, rationale } (hadolint rows add file, line)
 set -uo pipefail
+# shellcheck source=lib/untrusted-target.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
 ARG="${1:-.}"
 IMAGE="${2:-}"
 # Resolve the target ONCE to an absolute path, so a relative root is not re-resolved after cd.
@@ -13,7 +15,7 @@ if ! TARGET="$(cd -- "$ARG" 2>/dev/null && pwd)"; then
   echo "container.sh: target not found: $ARG — nothing scanned." >&2
   exit 0
 fi
-cd "$TARGET" || exit 0
+guard_target "$TARGET"
 
 # Every parser below is a node program: without node no scanner output can be read, so say so
 # rather than let zero findings read as clean.
@@ -26,6 +28,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/cklph-container.XXXXXX")" || { echo "containe
 trap 'rm -rf "$WORK"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+enter_own_dir "$WORK" || { echo "container.sh: cannot use $WORK, nothing scanned." >&2; exit 0; }
 
 no_output() {
   echo "container.sh: $1 failed (exit $2, no output): $(head -c 300 "$3") — zero $1 findings means the scan did not run, not that the image is clean." >&2
@@ -36,7 +39,6 @@ rc_warn() {
   [ "$2" -eq 0 ] || echo "container.sh: $1 exited $2 but wrote a report: $(head -c 300 "$3") — its findings may be incomplete; zero $1 findings does not mean clean." >&2
 }
 
-# ── Image scan only for an image named by the caller ─────────────────────────
 # No guessing from `docker images`: the first local image is usually unrelated to the target repo,
 # and its findings would be reported as this repo's.
 SCAN_IMAGE="$IMAGE"
@@ -51,7 +53,7 @@ fi
 if [ -n "$SCAN_IMAGE" ]; then
   if command -v trivy >/dev/null 2>&1; then
     REPORT="$WORK/trivy.json"
-    trivy image --quiet --format json "$SCAN_IMAGE" > "$REPORT" 2> "$WORK/trivy.err"
+    trivy image --quiet --scanners vuln,secret --image-config-scanners misconfig,secret --format json "$SCAN_IMAGE" > "$REPORT" 2> "$WORK/trivy.err"
     RC=$?
     if [ ! -s "$REPORT" ]; then no_output "trivy image" "$RC" "$WORK/trivy.err"
     else
@@ -60,26 +62,21 @@ if [ -n "$SCAN_IMAGE" ]; then
         let r;
         try { r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); }
         catch (e) { process.stderr.write("container.sh: trivy image output is not valid JSON (" + e.message + ") — trivy findings NOT collected.\n"); process.exit(0); }
-        for (const res of (r.Results || []))
+        if (!r || (r.SchemaVersion === undefined && !Array.isArray(r.Results))) { process.stderr.write("container.sh: trivy image output has neither SchemaVersion nor Results (unexpected shape) — trivy findings NOT collected.\n"); process.exit(0); }
+        const emit = (res, o) => process.stdout.write(JSON.stringify({ tool: "trivy-image", image: process.argv[2], layer: res.Target || "", package: "", cve: "", ...o }) + "\n");
+        for (const res of (r.Results || [])) {
           for (const v of (res.Vulnerabilities || []))
-            process.stdout.write(JSON.stringify({
-              tool: "trivy-image", rule: v.VulnerabilityID || "vuln",
-              severity: (v.Severity||"medium").toLowerCase(),
-              image: process.argv[2], layer: res.Target || "",
+            emit(res, { rule: v.VulnerabilityID || "vuln", severity: (v.Severity || "medium").toLowerCase(),
               package: v.PkgName, cve: v.VulnerabilityID || "",
-              rationale: "Image vuln — judge reachability (is the vulnerable lib loaded at runtime?)"
-            }) + "\n");' "$REPORT" "$SCAN_IMAGE"
-      # also check for misconfigs (secrets, root user, etc.)
-      node -e '
-        let r = {}; try { r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); } catch (e) { process.exit(0); }  // already reported above
-        for (const res of (r.Results || []))
+              rationale: "Image vuln — judge reachability (is the vulnerable lib loaded at runtime?)" });
           for (const m of (res.Misconfigurations || []))
-            process.stdout.write(JSON.stringify({
-              tool: "trivy-image", rule: m.ID || "container-misconfig",
-              severity: (m.Severity||"medium").toLowerCase(),
-              image: process.argv[2], layer: res.Target || "", package: "", cve: "",
-              rationale: m.Title || "Container misconfiguration"
-            }) + "\n");' "$REPORT" "$SCAN_IMAGE"
+            emit(res, { rule: m.ID || "container-misconfig", severity: (m.Severity || "medium").toLowerCase(),
+              rationale: m.Title || "Container misconfiguration" });
+          // Rule and place only: Match and Code can carry the secret itself.
+          for (const x of (res.Secrets || []))
+            emit(res, { rule: "secret:" + (x.RuleID || "unknown"), severity: (x.Severity || "high").toLowerCase(),
+              line: x.StartLine || 0, rationale: "Secret in the image (" + (x.Title || x.RuleID || "unknown type") + "), value withheld" });
+        }' "$REPORT" "$SCAN_IMAGE"
     fi
   fi
 
@@ -94,7 +91,8 @@ if [ -n "$SCAN_IMAGE" ]; then
         let r;
         try { r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); }
         catch (e) { process.stderr.write("container.sh: grype output is not valid JSON (" + e.message + ") — grype findings NOT collected.\n"); process.exit(0); }
-        for (const m of (r.matches || []))
+        if (!r || !Array.isArray(r.matches)) { process.stderr.write("container.sh: grype output has no matches array (unexpected shape) — grype findings NOT collected.\n"); process.exit(0); }
+        for (const m of r.matches)
           process.stdout.write(JSON.stringify({
             tool: "grype-image", rule: m.vulnerability.id || "vuln",
             severity: (m.vulnerability.severity||"medium").toLowerCase(),
@@ -107,10 +105,11 @@ if [ -n "$SCAN_IMAGE" ]; then
 
   # dive — layer inspection (secrets in layers, unnecessary files)
   if command -v dive >/dev/null 2>&1; then
-    dive "$SCAN_IMAGE" --json 2>/dev/null | node -e '
+    dive "$SCAN_IMAGE" --json 2> "$WORK/dive.err" | node -e '
       let raw=""; process.stdin.on("data",d=>raw+=d); process.stdin.on("end",()=>{
-        let r={}; try{r=JSON.parse(raw);}catch(e){process.stderr.write("container.sh: dive output is not valid JSON ("+e.message+") — layer findings NOT collected.\n");}
-        for (const layer of (r.layer||[]))
+        let r={}; try{r=JSON.parse(raw);}catch(e){process.stderr.write("container.sh: dive output is not valid JSON ("+e.message+") — layer findings NOT collected.\n");return;}
+        if (!r || !Array.isArray(r.layer)) { process.stderr.write("container.sh: dive output has no layer array (unexpected shape) — layer findings NOT collected.\n"); return; }
+        for (const layer of r.layer)
           for (const f of (layer.layers?.[0]?.filesThatDidNotChangeInAnyOtherLayer||[]))
             if (/secret|key|token|\.env|credential/i.test(f.name))
               process.stdout.write(JSON.stringify({
@@ -118,19 +117,18 @@ if [ -n "$SCAN_IMAGE" ]; then
                 severity: "high", image: "", layer: layer.index?.toString()||"",
                 package: "", cve: "", rationale: "Potential secret in container layer: " + f.name
               }) + "\n");
-      });' || true
+      });' || echo "container.sh: dive did not finish cleanly: $(head -c 300 "$WORK/dive.err")" >&2
   fi
 fi
 
-# ── Static Dockerfile linting fallback (hadolint) ────────────────────────────
 if command -v hadolint >/dev/null 2>&1; then
   find "$TARGET" -maxdepth 3 -iname 'Dockerfile*' -print 2>/dev/null | while IFS= read -r F; do
     [ -f "$F" ] || continue
-    hadolint -f json "$F" 2>/dev/null | node -e '
+    hadolint -f json "$F" 2> "$WORK/hadolint.err" | node -e '
       let raw=""; process.stdin.on("data",d=>raw+=d); process.stdin.on("end",()=>{
         let arr;
         try { arr = JSON.parse(raw); }
-        catch (e) { process.stderr.write("container.sh: hadolint output for " + process.argv[1] + " is not valid JSON (" + e.message + ") — its findings NOT collected.\n"); return; }
+        catch (e) { process.stderr.write("container.sh: hadolint output for " + process.argv[1] + " is not valid JSON (" + e.message + "; stderr: " + require("fs").readFileSync(process.argv[2], "utf8").slice(0, 300).trim() + ") — its findings NOT collected.\n"); return; }
         // hadolint levels → the FINDINGS_SCHEMA words
         const sev = { error: "medium", warning: "low", info: "low", style: "low" };
         if (!Array.isArray(arr)) { process.stderr.write("container.sh: hadolint output for " + process.argv[1] + " is not an array (unexpected shape) — its findings NOT collected.\n"); return; }
@@ -142,7 +140,7 @@ if command -v hadolint >/dev/null 2>&1; then
             image: "", layer: "", package: "", cve: "",
             rationale: f.message || "Dockerfile lint finding"
           }) + "\n");
-      });' "$F" || true
+      });' "$F" "$WORK/hadolint.err" || true
   done
 fi
 

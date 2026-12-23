@@ -15,7 +15,7 @@ This lens is **opt-in** — it runs only when you add `omission` to the run's `l
 
 ## TOOL
 
-- **Negative-space recall:** run `${CLAUDE_PLUGIN_ROOT}/tools/omissions.sh <root> [glob...]` on the unit's globs. It reasons from **code, not comments** (comments are stripped first) and emits candidate SITES as a JSON array `[{ file, line, kind, signal }]`, where `kind` classifies the site:
+- **Negative-space recall:** run `"${CLAUDE_PLUGIN_ROOT}/tools/omissions.sh" <root> [glob...]` on the unit's globs. It reasons from **code, not comments** (comments are stripped first) and emits candidate SITES as a JSON array `[{ file, line, kind, signal }]`, where `kind` classifies the site:
   - `external-input` — input crosses in (`req.body`, `process.env`, `JSON.parse`, …) with **no nearby validation**. Env reads are listed for recall. Most are deploy config: judge them by their fallback, not as untrusted input. The exception is env set from attacker data, which is untrusted input (see `omission:validation`).
   - `io` — an IO/side-effecting call (`fetch(`, `.query(`, `writeFile`, `.rpc(`, …) with **no nearby error handling**.
   - `branch` — a `catch` that **swallows** (empty / brace-only body).

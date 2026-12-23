@@ -1,6 +1,6 @@
 ---
 name: compliance-lens
-description: The compliance lens — maps findings from all other lenses to formal security frameworks (SOC 2 Trust Services Criteria, CASA/Cloud Application Security Assessment). Produces a compliance coverage matrix where every control is accounted for. Reuses the rule-closure matrix mechanism with a framework rulebook instead of repo rules. Opt-in HIPAA technical-safeguard rulebook. Loaded by audit-reviewer when auditing through the compliance lens.
+description: Use when mapping audit findings to SOC 2, CASA or (opt-in) HIPAA controls. Builds a compliance matrix in which every control is met, violated, not applicable or not checked. Loaded by audit-reviewer for the compliance job.
 ---
 
 # compliance-lens — compliance cross-mapping over aggregated findings

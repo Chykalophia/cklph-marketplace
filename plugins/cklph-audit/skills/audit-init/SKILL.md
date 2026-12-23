@@ -1,6 +1,6 @@
 ---
 name: audit-init
-description: One-time scaffold for a repo's audit state — detect subsystems and write audit.config.yaml (tailored to the repo) plus an empty .audit-baseline.json. Invoked by /cklph-audit:init.
+description: Use when a repo has no audit.config.yaml yet, or the user runs /cklph-audit:init. Detects subsystems once and writes audit.config.yaml plus an empty .audit-baseline.json.
 ---
 
 # audit-init — scaffold audit.config.yaml + .audit-baseline.json

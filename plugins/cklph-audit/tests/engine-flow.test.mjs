@@ -477,7 +477,7 @@ console.log('\n=== SCENARIO E: ambiguity lens ===');
   };
   const globsOf = (p) => { const m = (p || '').match(/globs: (\[[^\]]*\])/); try { return m ? JSON.parse(m[1]) : []; } catch { return []; } };
   const skipOf = (p) => { const m = (p || '').match(/\(skip: (\[[^\]]*\])\)/); try { return m ? JSON.parse(m[1]) : []; } catch { return []; } };
-  const toolCmd = (p, mode) => ((p || '').match(new RegExp('`([^`]*ambiguity\\.sh ' + mode + ' [^`]*)`')) || [])[1] || '';
+  const toolCmd = (p, mode) => ((p || '').match(new RegExp('`([^`]*ambiguity\\.sh" ' + mode + ' [^`]*)`')) || [])[1] || '';
   const toolArgs = (cmd) => { const o = { ex: [], globs: [] }; for (const m of cmd.matchAll(/(--exclude )?'([^']*)'/g)) (m[1] ? o.ex : o.globs).push(m[2]); return o; };
   const block = (p, name) => { const s = (p || '').split(`\n${name}:\n`)[1]; if (s === undefined) return undefined; try { return JSON.parse(s.split('\n\n')[0]); } catch { return undefined; } };
   const findingOf = (p) => { const m = (p || '').match(/FINDING:\s*(\{[\s\S]*\})/); try { return m ? JSON.parse(m[1]) : {}; } catch { return {}; } };
@@ -544,16 +544,16 @@ console.log('\n=== SCENARIO E: ambiguity lens ===');
   else ok('prose-policy globs scoped to packages/app/ with no ./ or // artefacts');
   const c4 = toolCmd(p4, 'prose'), t4 = toolArgs(c4);
   // kills: the reviewer running the tool from the repo root, or with the scoped globs
-  if (!p4.includes('TOOL ROOT: `packages/app`') || !c4.includes('ambiguity.sh prose packages/app ') || !t4.globs.includes('**/SECURITY.md') || c4.includes('packages/app/**/SECURITY.md')) fail(`prose tool command not rooted at packages/app with unscoped globs: ${JSON.stringify(c4)}`);
+  if (!p4.includes('TOOL ROOT: `packages/app`') || !c4.includes('ambiguity.sh" prose packages/app ') || !t4.globs.includes('**/SECURITY.md') || c4.includes('packages/app/**/SECURITY.md')) fail(`prose tool command not rooted at packages/app with unscoped globs: ${JSON.stringify(c4)}`);
   else ok('prose prompt: TOOL ROOT `packages/app`, `ambiguity.sh prose packages/app … **/SECURITY.md` (unscoped)');
   // kills: passing config.ignore to the tool verbatim (repo-relative) or dropping it
   if (!t4.ex.includes('gen/**') || t4.ex.some(g => g.startsWith('other/') || g.startsWith('packages/app/'))) fail(`tool excludes not rebased onto TOOL ROOT: ${JSON.stringify(t4.ex)}`);
   else ok('config.ignore rebased for the tool: gen/** in, other/** out');
   // kills: the contract command (or recon) using a different root/globs than the review prose command
-  if (!toolCmd(p4, 'contract').includes('ambiguity.sh contract packages/app ') || !r4.prompt('recon:ambiguity').includes('TOOL ROOT: `packages/app`') || !r4.prompt('recon:ambiguity').includes(c4)) fail('contract command or recon not rooted at the same TOOL ROOT / prose command');
+  if (!toolCmd(p4, 'contract').includes('ambiguity.sh" contract packages/app ') || !r4.prompt('recon:ambiguity').includes('TOOL ROOT: `packages/app`') || !r4.prompt('recon:ambiguity').includes(c4)) fail('contract command or recon not rooted at the same TOOL ROOT / prose command');
   else ok('contract command and recon:ambiguity use the same TOOL ROOT and prose command');
   // kills: an unscoped run with an empty or repo-absolute tool root
-  if (!r0.prompt(POL).includes('TOOL ROOT: `.`') || !toolCmd(r0.prompt(POL), 'prose').includes('ambiguity.sh prose . ')) fail('unscoped run: TOOL ROOT is not `.`');
+  if (!r0.prompt(POL).includes('TOOL ROOT: `.`') || !toolCmd(r0.prompt(POL), 'prose').includes('ambiguity.sh" prose . ')) fail('unscoped run: TOOL ROOT is not `.`');
   else ok('unscoped run: TOOL ROOT is `.`');
 
   // AC-025: quick mode samples units, never the prose jobs
@@ -726,7 +726,7 @@ console.log('\n=== SCENARIO E: ambiguity lens ===');
   // kills: the code-job command losing its D25 rebase (scoped unit globs from TOOL ROOT match nothing)
   const r10 = await runE({ path: 'packages/app/', cfg: { ambiguity: { code: true }, units: { autoInfer: false, list: [{ key: 'app', title: 'App', globs: ['packages/app/lib/**'], riskScore: 0.5 }] } } });
   const c10 = toolCmd(r10.prompt('review:app:ambiguity'), 'code');
-  if (!c10.includes("ambiguity.sh code packages/app 'lib/**'") || c10.includes('packages/app/lib')) fail(`scoped code-job command not rebased: ${JSON.stringify(c10)}`);
+  if (!c10.includes(`ambiguity.sh" code packages/app 'lib/**'`) || c10.includes('packages/app/lib')) fail(`scoped code-job command not rebased: ${JSON.stringify(c10)}`);
   else ok("scoped code job: ambiguity.sh code packages/app 'lib/**'");
 
   // kills: case-sensitive policy defaults (a lowercase docs/security.md reached no prose job)

@@ -17,7 +17,7 @@ const pipeline = async (items, ...stages) => Promise.all(items.map(async (item, 
 }));
 const budget = { total: null, spent: () => 0, remaining: () => Infinity };
 const run = review => runFn({
-  agent: async (p, o = {}) => (o.label === 'review:api:security' ? review() : null),
+  agent: async (p, o = {}) => (o.label === 'review:api:security' ? review() : o.label === 'discover:rulebook' ? { rules: [] } : null),
   parallel, pipeline, phase: () => {}, log: () => {}, budget,
   args: {
     lenses: ['security'], mode: 'full', baseline: { fingerprints: [] },

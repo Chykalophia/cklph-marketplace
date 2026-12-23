@@ -61,13 +61,13 @@ ledger:                         # tested-clean ledger (.audit-ledger.json), writ
 rulesFrom: ["CLAUDE.md", "AGENTS.md", ".coderabbit.yaml"]   # repo rules to honor
 # ── v1.0 comprehensive security suite extensions ─────────────────────────────
 dast:                            # dynamic testing — opt-in, OFF by default (breaks read-only)
-  enabled: false                 # set true to boot the app and run ZAP/Nuclei/ffuf against it
+  enabled: false                 # set true to run ZAP/Nuclei/ffuf against the app
   sandbox: docker                # docker (Docker-in-Docker) | local (local dev server)
-  target: auto                   # auto (detect from docker-compose) | a URL like http://localhost:3000
+  target: auto                   # auto (boot compose or the dev server; needs --trust-repo-tools on the run) | a URL like http://localhost:3000
   tools: [zap, nuclei, ffuf]     # which DAST tools to run
   exploitVerify: true            # generate + run PoC exploits for confirmed critical/high
-patch:                           # patch generation + validation — opt-in, auto-on when DAST is on
-  enabled: false                 # set true to generate, test, and validate patches
+patch:                           # patch generation + validation — opt-in
+  # enabled: true                # unset: follows dast.enabled. true or false always wins over DAST
   maxIterations: 3               # max patch-and-test rounds per finding
 selfReview:                      # adversarial self-review of the report (the "check itself" loop)
   enabled: true                  # default true in full mode, false in quick

@@ -3,6 +3,49 @@
 All notable changes to `cklph-audit` are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## 1.7.0 - 2026-12-23
+
+### Security
+- **An audit no longer runs code from the repo it audits.** `await.sh`, `deadcode.sh`, `layering.sh` and
+  `dry.sh` started programs from the target's `node_modules` or loaded its config, and `iac.sh` let a
+  `.checkov.yaml` in the target load Python. Every wrapper in `tools/` now follows one rule
+  (`tools/lib/untrusted-target.sh`): programs come from PATH, never from inside the checkout, and target
+  config is off. A check that needs the repo's own toolchain prints `NOT CHECKED` until you pass
+  `--trust-repo-tools` (or set `CKLPH_AUDIT_TRUST_REPO_TOOLS=1`). No file in the repo can turn it on.
+- **Text in the audited repo is data, never instructions.** The rule is in every agent file and in front of
+  every prompt the engine sends. Only the baseline and the `rulesFrom` files can record an accepted
+  exception, and a written exception alone never refutes a critical/high.
+- **Secrets are redacted** from tool output, agent results and the report (known credential shapes).
+- **The exploit runner cannot be fooled by the target.** A PoC confirms only by printing a one-time nonce,
+  so an echoed "success" proves nothing. It runs with time, memory, CPU and process limits, no
+  capabilities, a non-root user and a read-only filesystem.
+- **DAST scans only what it booted**, or a target you named. It used to probe a port that something else
+  could be serving. Booting the repo's compose file or dev server needs `--trust-repo-tools`.
+
+### Changed
+- **A run is `incomplete` when any requested part did not run**: a dead agent, no units, an unreadable
+  rulebook, a failed scanner, a PoC that timed out. The engine writes "Not checked" and "Partially checked"
+  sections into the report itself. A default `correctness` or `architecture` run is therefore `incomplete`
+  without `--trust-repo-tools`.
+- **`patch.enabled: false` wins over DAST.** Unset still follows DAST. The config template leaves it unset.
+- **`ledger.mjs record` needs `--snapshot`** from the new `ledger.mjs snapshot`, so a file edited during the
+  audit is not recorded as clean. A ledger that cannot be read stops the command instead of being replaced.
+- **README describes what the plugin does today.** Release history stays in this file. The design document
+  for the vulnerability intelligence server moved to the repo's `docs/`.
+
+### Fixed
+- **Tools no longer drop results silently.** Failed scanners, unreadable output and caps are named on
+  stderr. New limits you can raise: `OMISSIONS_MAX`, `VARIANT_SWEEP_MAX`.
+- **A `grep -q` that ended early could turn a match into a miss** in `docsdrift.sh`, `exploit-runner.sh` and
+  `variant-sweep.sh`, because `pipefail` reported the killed producer.
+- **Two units can reuse a finding id.** The engine gives each its own, so rule closure and verdicts attach
+  to the right finding.
+- **Seven lens skills had front matter that is not valid YAML.** Their descriptions are quoted.
+
+### Added
+- Tests for `dry.sh`, `git-hotspots.sh`, `layering.sh` and `variant-sweep.sh`, for the fail-closed paths of
+  the engine, and for planted binaries and config in a target repo.
+
 ## 1.6.1 - 2026-12-20
 
 ### Fixed

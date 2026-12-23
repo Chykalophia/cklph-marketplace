@@ -1,6 +1,6 @@
 # Vulnerability Intelligence MCP — Design Doc & Implementation Plan
 
-> **Status:** Design + scoped plan (pivoted — adopt existing tools, build thin extension)
+> **Status:** Implemented by the `vuln-intel-ext` plugin (`plugins/vuln-intel-ext`). Kept as the design record.
 > **Goal:** Give AI agents unified vulnerability intelligence by **adopting existing MCP servers** and building only the missing pieces on top.
 
 ---

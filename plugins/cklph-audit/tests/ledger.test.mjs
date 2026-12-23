@@ -32,6 +32,8 @@ function repo() {
 }
 const writeResult = (r, ledger) => { const p = path.join(r, '..', `${path.basename(r)}-result.json`); fs.writeFileSync(p, JSON.stringify({ report: null, ledger })); return p; };
 const json = s => JSON.parse(s.stdout);
+const snapshot = r => { const p = `${r}-snap.json`; const s = tool('snapshot', '--repo', r, '--out', p); if (s.status !== 0) throw new Error(s.stderr); return p; };
+const record = (r, res, ...more) => tool('record', '--repo', r, '--result', res, '--snapshot', snapshot(r), ...more);
 
 console.log('record, status, plan');
 {
@@ -43,7 +45,7 @@ console.log('record, status, plan');
     ],
     dirty: [{ lens: 'security', file: 'src/c.ts' }],
   });
-  const rec = tool('record', '--repo', r, '--result', res1);
+  const rec = record(r, res1);
   ok(rec.status === 0 && fs.existsSync(path.join(r, '.audit-ledger.json')), `record writes .audit-ledger.json (${rec.stdout.trim() || rec.stderr.trim()})`);
   const led = JSON.parse(fs.readFileSync(path.join(r, '.audit-ledger.json'), 'utf8'));
   const head = git(r, 'rev-parse', 'HEAD').stdout.trim();
@@ -60,11 +62,48 @@ console.log('record, status, plan');
   ok(JSON.stringify(p) === '{"security":["src/a.ts"],"web-auth":[]}', `plan hands the engine only covered files, and nothing for a failed-tool lens (${JSON.stringify(p)})`);
 
   const res2 = writeResult(r, { tested: [], dirty: [{ lens: 'security', file: './src/a.ts' }] });
-  tool('record', '--repo', r, '--result', res2);
+  record(r, res2);
   const s3 = json(tool('status', '--repo', r, '--lenses', 'security', '--json')).security;
   ok(!s3.covered.includes('src/a.ts'), 'a later finding on a covered file clears it');
   const human = tool('status', '--repo', r);
   ok(/security: 0 covered, 1 changed since clean: src\/b\.ts/.test(human.stdout), `human status names the changed file (${human.stdout.trim()})`);
+  fs.rmSync(r, { recursive: true, force: true });
+}
+
+console.log('snapshot and fail closed');
+{
+  const r = repo();
+  const LEDGER = path.join(r, '.audit-ledger.json');
+  const res = writeResult(r, { tested: [{ unit: 'u', lens: 'security', clean: ['src/a.ts', 'src/b.ts', 'src/new.ts'] }], dirty: [] });
+  const snap = snapshot(r);
+  const head = git(r, 'rev-parse', 'HEAD').stdout.trim();
+  fs.appendFileSync(path.join(r, 'src', 'b.ts'), 'eval(x)\n');
+  fs.writeFileSync(path.join(r, 'src', 'new.ts'), 'x\n');
+  git(r, 'commit', '-qam', 'during the audit');
+  const rec = tool('record', '--repo', r, '--result', res, '--snapshot', snap);
+  const got = JSON.parse(fs.readFileSync(LEDGER, 'utf8')).entries;
+  ok(got.length === 1 && got[0].file === 'src/a.ts' && got[0].commit === head, `a file edited or added during the audit is not recorded, and the commit is the reviewed one (${got.map(e => e.file)})`);
+  ok(/2 file\(s\) NOT recorded.*src\/b\.ts, src\/new\.ts/.test(rec.stdout), 'the skipped files are named');
+
+  const no = tool('record', '--repo', r, '--result', res);
+  ok(no.status === 2 && /needs --snapshot/.test(no.stderr), 'record without a snapshot refuses');
+
+  for (const [what, body] of [['truncated', '{"version":1,"entries":['], ['without entries', '{"version":1}'], ['with a bad entry', '{"entries":[null]}']]) {
+    for (const file of ['.audit-ledger.json', '.audit-ledger.1.json']) {
+      const p = path.join(r, file);
+      const keep = fs.existsSync(p) ? fs.readFileSync(p) : null;
+      fs.writeFileSync(p, body);
+      const bad = tool('record', '--repo', r, '--result', res, '--snapshot', snap);
+      ok(bad.status === 2 && bad.stderr.includes(file) && fs.readFileSync(p, 'utf8') === body, `${file} ${what} → exit 2, left as it was`);
+      if (keep) fs.writeFileSync(p, keep); else fs.rmSync(p);
+    }
+  }
+  for (const v of ['abc', '0', '-5', '1.5', '10']) {
+    const before = fs.readFileSync(LEDGER, 'utf8');
+    const bad = tool('record', '--repo', r, '--result', res, '--snapshot', snap, '--max-bytes', v);
+    ok(bad.status === 2 && /--max-bytes/.test(bad.stderr) && fs.readFileSync(LEDGER, 'utf8') === before, `--max-bytes ${v} → exit 2, ledger untouched`);
+  }
+  ok(!fs.readdirSync(r).some(f => f.endsWith('.tmp')), 'no temp file is left in the repo');
   fs.rmSync(r, { recursive: true, force: true });
 }
 
@@ -102,7 +141,7 @@ console.log('rotation');
   git(r, 'commit', '-qm', 'more');
   for (let i = 0; i < 30; i++) {
     const res = writeResult(r, { tested: [{ unit: 'u', lens: 'security', clean: [`src/g${i}.ts`] }], dirty: [] });
-    tool('record', '--repo', r, '--result', res, '--max-bytes', '2048');
+    record(r, res, '--max-bytes', '2048');
   }
   const sa = fs.statSync(path.join(r, '.audit-ledger.json')).size;
   const sb = fs.statSync(path.join(r, '.audit-ledger.1.json')).size;

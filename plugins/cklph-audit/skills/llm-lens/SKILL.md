@@ -1,6 +1,6 @@
 ---
 name: llm-lens
-description: The LLM lens: the product's own model features as a trust boundary. Indirect prompt injection that crosses principals, RAG and memory scoped too broadly, prompt-role forgery, confused-deputy tool authority, approval that does not bind the executed action, schema/dispatcher disagreement, unbounded agent loops, MCP identity and metadata trust, unsafe rendering of model output, secrets in context. Pure reasoning over rg recall. Loaded by audit-reviewer when auditing a unit through the llm lens.
+description: "The LLM lens: the product's own model features as a trust boundary. Indirect prompt injection that crosses principals, RAG and memory scoped too broadly, prompt-role forgery, confused-deputy tool authority, approval that does not bind the executed action, schema/dispatcher disagreement, unbounded agent loops, MCP identity and metadata trust, unsafe rendering of model output, secrets in context. Pure reasoning over rg recall. Loaded by audit-reviewer when auditing a unit through the llm lens."
 ---
 
 # llm-lens: model delegation as a trust boundary (pure reasoning)

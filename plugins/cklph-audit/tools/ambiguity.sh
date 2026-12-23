@@ -10,6 +10,9 @@
 # Exits 0 ALWAYS; every failure prints [] plus a loud "NOTHING scanned" line (never a silent []).
 # Deps: bash + node >= 18 (no fallback). The work lives in ambiguity/main.mjs.
 set -uo pipefail
+# shellcheck source=lib/untrusted-target.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
+guard_target "${2:-.}"
 
 MODE="${1:-}"
 case "$MODE" in

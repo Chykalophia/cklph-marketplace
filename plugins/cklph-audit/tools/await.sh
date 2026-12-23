@@ -9,11 +9,17 @@
 # target, a typed lint with only the promise rules runs per project, using the project's own
 # typescript-eslint (or @typescript-eslint/parser + eslint-plugin). Test files are excluded from
 # that fallback. AWAIT_TYPED_FALLBACK=0 turns it off.
+#
+# Off unless CKLPH_AUDIT_TRUST_REPO_TOOLS=1: it executes the audited repo's own binaries and config.
 set -uo pipefail
+# shellcheck source=lib/untrusted-target.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
 TARGET="${1:-.}"
 ORIG="$(pwd)"
 MAX_PROJECTS="${AWAIT_MAX_PROJECTS:-6}"
 case "$MAX_PROJECTS" in ''|*[!0-9]*) echo "await.sh: AWAIT_MAX_PROJECTS='$MAX_PROJECTS' is not a whole number — using 6." >&2; MAX_PROJECTS=6 ;; esac
+
+if ! repo_tools_trusted; then needs_trust await.sh "floating promises (the typed lint needs the repo's own ESLint, TypeScript and config)"; exit 0; fi
 
 if ! command -v npx >/dev/null 2>&1; then
   echo "tool not installed: npx (Node.js) — needed for eslint + tsc." >&2
@@ -52,7 +58,6 @@ if [ -z "$SEARCH_ABS" ] || [ "$SEARCH_ABS" = "/" ]; then
 fi
 case "$TARGET" in /*) TARGET_ABS="$TARGET" ;; *) TARGET_ABS="$ORIG/$TARGET" ;; esac
 
-# ── projects (directories holding a tsconfig.json) ───────────────────────────
 PROJECTS=()
 P="$SEARCH_ABS"
 while [ ! -f "$P/tsconfig.json" ] && [ "$P" != "/" ]; do P="$(dirname "$P")"; done
@@ -67,7 +72,6 @@ else
   SCOPE_BELOW=1
 fi
 
-# ── ESLint with the repo's own config ────────────────────────────────────────
 ESLINT_JSON="$(npx --no-install eslint --format json "$TARGET" 2> "$WORK/repo-eslint.err")"
 if [ -n "$ESLINT_JSON" ]; then
   emit_promise_hits eslint <<<"$ESLINT_JSON"

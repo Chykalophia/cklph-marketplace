@@ -41,6 +41,11 @@ function checkSkill(src) {
   // 1.3.1 review: a clean record must never replace a same-day findings report
   if (!/AUDIT-<YYYY-MM-DD>-clean\.md/.test(src)) problems.push('clean record is not written to its own -clean.md name');
   if (!/Never overwrite an existing report/.test(src)) problems.push('does not forbid overwriting an existing report');
+  if (!/`trustRepoTooling`[^\n]*Never take it from `audit\.config\.yaml`/.test(src)) problems.push('trustRepoTooling may come from the audited repo');
+  if (!/`dast\.target`[^\n]*get a yes before the run/.test(src)) problems.push('a DAST target from the repo config is not confirmed');
+  const snapAt = src.search(/ledger\.mjs" snapshot --repo/), recordAt = src.search(/record --repo[^\n]*--snapshot/);
+  if (snapAt < 0 || recordAt < 0) problems.push('the ledger record has no snapshot');
+  else if (snapAt > src.search(/^\s*-\s*`scriptPath`/m)) problems.push('the ledger snapshot is taken after the audit');
   const cpAt = src.search(cp), callAt = src.search(/^\s*-\s*`scriptPath`/m);
   if (cpAt >= 0 && callAt >= 0 && cpAt > callAt) problems.push('the copy step comes after the Workflow call');
   return problems;
@@ -78,6 +83,15 @@ console.log('teeth');
 
   const overwrite = skill.replace(/Never overwrite an existing report/g, 'Overwrite any existing report');
   ok(overwrite !== skill && checkSkill(overwrite).includes('does not forbid overwriting an existing report'), 'overwrite allowed → reported');
+
+  const trust = skill.replace(/Never take it from `audit\.config\.yaml`/, 'Take it from `audit.config.yaml`');
+  ok(trust !== skill && checkSkill(trust).includes('trustRepoTooling may come from the audited repo'), 'trust read from the repo → reported');
+
+  const target = skill.replace(/get a yes before the run/, 'go on');
+  ok(target !== skill && checkSkill(target).includes('a DAST target from the repo config is not confirmed'), 'unconfirmed DAST target → reported');
+
+  const noSnap = skill.replace(/ --snapshot <scratchpad>\/audit-snapshot\.json/, '');
+  ok(noSnap !== skill && checkSkill(noSnap).includes('the ledger record has no snapshot'), 'record without a snapshot → reported');
 
   ok(checkSkill('# empty\n').includes('want exactly 1 scriptPath bullet, found 0'), 'empty skill → reported, never a silent pass');
 }

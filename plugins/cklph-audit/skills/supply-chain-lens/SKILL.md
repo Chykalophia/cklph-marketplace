@@ -7,7 +7,7 @@ description: The supply-chain/CI-CD lens — pipeline injection (pull_request_ta
 
 You are the **judgment layer** of a three-layer pipeline.
 
-1. **Deterministic tool → recall.** Run `${CLAUDE_PLUGIN_ROOT}/tools/supplychain.sh` — wraps semgrep CI rules (`p/github-actions`), grep checks for `pull_request_target`, dependency confusion, SLSA/signing. Emits JSON lines: `{ tool, rule, severity, file, line, rationale }`.
+1. **Deterministic tool → recall.** Run `"${CLAUDE_PLUGIN_ROOT}/tools/supplychain.sh"` — wraps semgrep CI rules (`p/github-actions`), grep checks for `pull_request_target`, dependency confusion, SLSA/signing. Emits JSON lines: `{ tool, rule, severity, file, line, rationale }`.
 2. **You (reviewer LLM) → judgment.** Judge by real risk — can an external contributor trigger this? Can a fork run privileged workflows? Are artifacts signed/verified?
 3. **Verifier → precision.** A separate `audit-verifier` refutes every finding.
 

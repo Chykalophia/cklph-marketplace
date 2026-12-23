@@ -1,6 +1,6 @@
 ---
 name: trust-precedents
-description: Shared trust assumptions and not-a-finding rules for cklph-audit reviewers and verifiers on a Next.js, TypeScript and Supabase stack. Each precedent names the lenses it binds and its exceptions, so it never silences a whole lens. Loaded by audit-reviewer and audit-verifier.
+description: Use when judging whether a cklph-audit finding on a Next.js, TypeScript and Supabase stack is real. Shared trust assumptions and not-a-finding rules, each with the lenses it binds and its exceptions. Loaded by audit-reviewer and audit-verifier.
 ---
 
 # trust-precedents: what a reviewer may assume, and what is never a finding

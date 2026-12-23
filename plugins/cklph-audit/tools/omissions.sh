@@ -5,16 +5,22 @@
 # pass; the reviewer judges which missing dimension actually matters.
 # Usage: omissions.sh <root> [glob...]   (globs are root-relative filters; none → source exts)
 # Emits ONE JSON array on stdout: [{"file":…,"line":…,"kind":"external-input|io|branch","signal":…}]
-# No matches / missing root / no tokens → []. Exits 0 ALWAYS — never crashes the reviewer.
+# At most OMISSIONS_MAX sites (default 500); a cut is reported on stderr.
+# No matches / missing root → [], and stderr says when nothing was scanned. Exits 0 ALWAYS — never crashes the reviewer.
 # Reasons from CODE, not comments (comments are stripped before matching, like the engine's
 # stripComments). Deps: bash + awk + standard POSIX utils. Degrades gracefully.
 set -uo pipefail
+# shellcheck source=lib/untrusted-target.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
+guard_target "${1:-.}"
 
 ROOT="${1:-.}"
 [ $# -gt 0 ] && shift        # remaining "$@" = optional root-relative globs
 HAVE_GLOBS=$#
 
-if [ ! -e "$ROOT" ]; then printf '[]\n'; exit 0; fi
+if [ ! -e "$ROOT" ]; then echo "omissions.sh: root not found: $ROOT, nothing scanned." >&2; printf '[]\n'; exit 0; fi
+MAX="${OMISSIONS_MAX:-500}"
+case "$MAX" in ''|*[!0-9]*|0) echo "omissions.sh: OMISSIONS_MAX='$MAX' is not a positive whole number, using 500." >&2; MAX=500 ;; esac
 
 list_files() {
   find "$ROOT" \
@@ -104,8 +110,12 @@ while IFS= read -r F; do
   awk -v REL="$REL" "$AWK_PROG" "$F" >> "$TMP" 2>/dev/null || true
 done < <(list_files)
 
+TOTAL=$(wc -l < "$TMP" | tr -d ' ')
+if [ "$TOTAL" -gt "$MAX" ]; then
+  echo "omissions.sh: $TOTAL site(s), truncated to $MAX (raise OMISSIONS_MAX to see all)" >&2
+fi
 if [ -s "$TMP" ]; then
-  printf '[%s]\n' "$(head -n 500 "$TMP" | paste -sd, -)"
+  printf '[%s]\n' "$(head -n "$MAX" "$TMP" | paste -sd, -)"
 else
   printf '[]\n'
 fi

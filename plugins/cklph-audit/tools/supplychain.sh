@@ -7,13 +7,15 @@
 # Usage: supplychain.sh <root>
 # Output schema per line: { tool, rule, severity, file, line, rationale }
 set -uo pipefail
+# shellcheck source=lib/untrusted-target.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
 ARG="${1:-.}"
 # Resolve the target ONCE to an absolute path, so a relative root is not re-resolved after cd.
 if ! TARGET="$(cd -- "$ARG" 2>/dev/null && pwd)"; then
   echo "supplychain.sh: target not found: $ARG — nothing scanned." >&2
   exit 0
 fi
-cd "$TARGET" || exit 0
+guard_target "$TARGET"
 
 # Every parser below is a node program: without node no scanner output can be read, so say so
 # rather than let zero findings read as clean.
@@ -26,10 +28,11 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/cklph-supplychain.XXXXXX")" || { echo "supply
 trap 'rm -rf "$WORK"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+enter_own_dir "$WORK" || { echo "supplychain.sh: cannot use $WORK, nothing scanned." >&2; exit 0; }
 
-# ── semgrep CI rules (GitHub Actions, GitLab CI) ─────────────────────────────
 if command -v semgrep >/dev/null 2>&1; then
   REPORT="$WORK/semgrep.json"
+  note_ignore_file supplychain.sh semgrep .semgrepignore "$TARGET"
   semgrep --json --quiet --disable-version-check \
     --config p/github-actions --config p/ci \
     "$TARGET" > "$REPORT" 2> "$WORK/semgrep.err"
@@ -59,7 +62,6 @@ if command -v semgrep >/dev/null 2>&1; then
   fi
 fi
 
-# ── pull_request_target check (classic injection vector) ─────────────────────
 find "$TARGET" \( -path '*/.github/workflows/*.yml' -o -path '*/.github/workflows/*.yaml' \) -print 2>/dev/null \
   | while IFS= read -r f; do
     [ -f "$f" ] || continue
@@ -76,7 +78,6 @@ find "$TARGET" \( -path '*/.github/workflows/*.yml' -o -path '*/.github/workflow
     fi
   done
 
-# ── dependency confusion check ───────────────────────────────────────────────
 # If the repo has internal-scoped packages (@company/...) check if they exist on public npm
 if [ -f "$TARGET/package.json" ] && command -v node >/dev/null 2>&1; then
   node -e '
@@ -94,7 +95,6 @@ if [ -f "$TARGET/package.json" ] && command -v node >/dev/null 2>&1; then
       }) + "\n");' "$TARGET/package.json" || true
 fi
 
-# ── SLSA / artifact signing check ────────────────────────────────────────────
 if [ -d "$TARGET/.github/workflows" ]; then
   HAS_PROVENANCE=$(grep -rlE 'slsa-provenance|slsa-github-generator|sigstore|cosign|attest-build-provenance|gh-action-attest' "$TARGET/.github/workflows" 2>/dev/null | head -1)
   if [ -z "$HAS_PROVENANCE" ]; then
