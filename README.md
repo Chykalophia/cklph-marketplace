@@ -122,11 +122,11 @@ invoke the `cklph-os:survey` skill yourself between `refine` and `spec` when the
 
 ## 🛡️ Quality-gate hooks (CLI only)
 
-- **`pre-commit-gate`** — TypeScript + ESLint + Semgrep on every `git commit`. Skips merge commits and bulk stages (>500 files). Lints `SKILL.md` descriptions for the YAML colon-space trap. Configurable warning budget via `CKLPH_ESLINT_MAX_WARNINGS`.
+- **`pre-commit-gate`** — TypeScript + ESLint + Semgrep on every `git commit`, including `git add … && git commit` and `git commit -a` in one call (when it cannot tell what a call will stage, it asks for two). It runs the project's own `tsc` and ESLint. Skips merge commits and bulk stages (>500 files). Lints `SKILL.md` descriptions for the YAML colon-space trap. Configurable warning budget via `CKLPH_ESLINT_MAX_WARNINGS`.
 - **`nextjs-quality-check`** — App Router patterns and `'use client'` discipline on Next.js file edits.
 - **`security-check`** — advisory secret scanning on every edit (gitleaks + bandit if installed).
 - **`gateguard`** (opt-in, off by default) — denies the first Write/Edit to each file in a session and asks the agent to state what the edit depends on (importers, affected exports, the data's real shape, your instruction quoted verbatim); the retry goes through regardless, so it prompts the investigation rather than checking it. `CKLPH_GATEGUARD=sensitive` (money, auth, migrations, secrets, CI) or `all`, set per project under `env` in `.claude/settings.local.json`.
-- **`destructive-command-gate`** — blocks Bash calls that destroy work or data (`rm -rf` on a root, force push, `git reset --hard`, DROP/TRUNCATE through a SQL client, `docker system prune` and more) and names the safer form. User-approved bypass: the `CKLPH_ALLOW_DESTRUCTIVE=1 ` prefix, which exempts the whole Bash call.
+- **`destructive-command-gate`** — blocks Bash calls that destroy work or data (`rm -rf` on a root, force push, `git reset --hard`, DROP/TRUNCATE through a SQL client, `docker system prune` and more) and names the safer form. User-approved bypass: the `CKLPH_ALLOW_DESTRUCTIVE=1 ` prefix, which exempts the whole Bash call and makes Claude Code ask you first. It guards against mistakes; it does not contain a hostile agent.
 - **`skill-usage-log`** — logs skill invocations locally to `~/.claude/cklph-usage/skills.jsonl` for `stocktake`. Nothing leaves the machine.
 - **`reply-shape-context`** — at session start, adds the `reply-shape` rules (answer first, short steps, one next action) to the context. `CKLPH_REPLY_SHAPE=off` disables it.
 
@@ -192,6 +192,8 @@ to four words in a file (sha256, lowercased, joined without spaces) and fails wh
 client denylist. The denylist is not here: hashes of names can be guessed, so it lives in the private
 marketplace. The scanner reads it from `$CKLPH_IDENTIFIER_DENYLIST`, or from a
 `cklph-marketplace-private` checkout next to this one, and fails closed (exit 2) when it finds neither.
+
+The same hook runs `scripts/scan-credentials.sh`, which refuses a commit that holds a known key format. CI runs it on every tracked file.
 
 Turn on the pre-commit hook once per clone. It scans exactly what you staged:
 
