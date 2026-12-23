@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # cpg.sh — code property graph reachability queries for the security lens (T3.2).
 # Wraps Joern (if available) to answer "who calls this function?" / "can input reach this sink?"
 # Without Joern, callers and sinks fall back to a grep-based approximation; reachable has no
@@ -13,8 +13,9 @@
 # The grep fallback needs node to write its JSON.
 # The Joern branch is UNVERIFIED here (no Joern install in this repo's tests).
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 # shellcheck source=lib/untrusted-target.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
+. "$HERE/lib/untrusted-target.sh" || { echo "cpg.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 ARG="${1:-.}"
 QUERY="${2:-callers}"
 TARGET="${3:-}"
@@ -57,7 +58,7 @@ if command -v joern-parse >/dev/null 2>&1 && command -v joern-query >/dev/null 2
             for(const r of arr) process.stdout.write(JSON.stringify({
               tool:"joern",query:"callers",file:r.filename||"",line:r.lineNumber||0,
               snippet:r.name||"",rationale:"Caller of "+process.argv[1]
-            })+"\n");})' "$TARGET" || true
+            })+"\n");})' "$TARGET" | redact_out 200
         exit 0
         ;;
       reachable)
@@ -68,7 +69,7 @@ if command -v joern-parse >/dev/null 2>&1 && command -v joern-query >/dev/null 2
             for(const r of arr) process.stdout.write(JSON.stringify({
               tool:"joern",query:"reachable",file:r.filename||"",line:r.lineNumber||0,
               snippet:r.code||"",rationale:"Parameter-to-sink flow into "+process.argv[1]
-            })+"\n");})' "$TARGET" || true
+            })+"\n");})' "$TARGET" | redact_out 200
         exit 0
         ;;
     esac
@@ -92,10 +93,11 @@ grep_sites() {
         const m = row.match(/^([^\0]*)\0(\d+):(.*)$/);
         if (!m) continue;
         n++;
-        process.stdout.write(JSON.stringify({ tool: "grep-cpg", query, file: m[1], line: Number(m[2]), snippet: m[3].slice(0, 200), rationale: why + name }) + "\n");
+        process.stdout.write(JSON.stringify({ tool: "grep-cpg", query, file: m[1], line: Number(m[2]), snippet: m[3].slice(0, 4000), rationale: why + name }) + "\n");
       }
       if (!n) process.stderr.write("cpg.sh: no " + query + " of \"" + name + "\" found. This is a text search over *." + exts.split(" ").join(", *.") + " only (dist and build skipped): aliased, dynamic or generated calls are not seen, so this does not prove there are none.\n");' \
-      "$1" "$TARGET" "$3" "$EXTS"
+      "$1" "$TARGET" "$3" "$EXTS" \
+    | redact_out 200
 }
 case "$QUERY" in
   callers) grep_sites callers "\\b${TARGET}\\b" "Approximate caller (grep) of " ;;

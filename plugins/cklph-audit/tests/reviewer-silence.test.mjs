@@ -20,7 +20,7 @@ const run = review => runFn({
   agent: async (p, o = {}) => (o.label === 'review:api:security' ? review() : o.label === 'discover:rulebook' ? { rules: [] } : null),
   parallel, pipeline, phase: () => {}, log: () => {}, budget,
   args: {
-    lenses: ['security'], mode: 'full', baseline: { fingerprints: [] },
+    lenses: ['security'], mode: 'full', baseline: { fingerprints: [] }, scope: {},
     config: { units: { autoInfer: false, list: [{ key: 'api', title: 'API', globs: ['app/api/**'] }] }, lenses: ['security'],
       recon: { enabled: false }, map: { enabled: false }, variant: { enabled: false }, verify: { voters: 1 } },
   },
@@ -28,7 +28,7 @@ const run = review => runFn({
 
 let failed = 0;
 const ok = (cond, msg) => { console.log(`  ${cond ? '✓' : '✗'} ${msg}`); if (!cond) failed++; };
-const clean = { findings: [], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, toolFailures: [] } };
+const clean = { findings: [], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, toolFailures: [], filesReviewed: ['app/api/a.ts'] } };
 
 console.log('reviewer silence');
 const paired = await run(() => clean);

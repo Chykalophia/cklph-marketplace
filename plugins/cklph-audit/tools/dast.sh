@@ -1,12 +1,12 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # dast.sh — dynamic application security testing helper for the DAST phase.
 # Boots the app via Docker Compose (or a local dev server), runs ZAP/Nuclei/ffuf,
 # tears down. Emits JSON lines. Degrades gracefully. Exits 0 ALWAYS.
-# Usage: dast.sh <root> [target-url]
+# Usage: dast.sh [--trust-repo-tools] <root> [target-url]
 #   <target-url>: if provided, scans that URL directly (no boot).
 #                 if absent, boots the repo's compose file, or with no compose file its
 #                 `npm run dev` on a free port. Both run what the audited repo says on this machine
-#                 (a compose file can mount any host path), so they need CKLPH_AUDIT_TRUST_REPO_TOOLS=1.
+#                 (a compose file can mount any host path), so they need --trust-repo-tools.
 #                 Only a port that this run booted is ever scanned: when the boot fails, nothing is.
 # Output schema per line: { tool, rule, severity, url, method, param, evidence }
 # Every scanner that is missing, fails or prints something unreadable is named on stderr: zero
@@ -14,9 +14,10 @@
 # Before any path is probed, soft404.mjs records the host's not-found baseline (paths that cannot
 # exist) and prints it on stderr; ffuf hits whose response matches it are dropped as not found.
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 # shellcheck source=lib/untrusted-target.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/lib/untrusted-target.sh" || { echo "dast.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
+SCRIPT_DIR="$(cd -- "$HERE" && pwd)"
 ARG="${1:-.}"
 URL="${2:-}"
 # Resolve the target ONCE to an absolute path, so a relative root is not re-resolved after cd.
@@ -156,7 +157,7 @@ if command -v zap-cli >/dev/null 2>&1; then
           severity: sev[String(a.riskdesc || a.risk || "").toLowerCase().split(" ")[0]] || "medium",
           url: a.url || "", method: a.method || "", param: a.param || "",
           evidence: a.msg || a.description || ""
-        }) + "\n");' "$WORK/zap.json"
+        }) + "\n");' "$WORK/zap.json" | redact_out 300
   fi
 elif command -v docker >/dev/null 2>&1; then
   # ZAP via Docker (zaproxy/zap-stable). Same isolation as exploit-runner.sh: a throwaway
@@ -170,9 +171,7 @@ elif command -v docker >/dev/null 2>&1; then
   # LIMIT: the scanner sends Host: host.docker.internal. A dev server with a host allowlist
   # (Vite's server.allowedHosts, for one) answers that with a rejection page, and ZAP scans the
   # rejection page. Allow host.docker.internal there, or pass a URL the bridge reaches as-is.
-  ZAP_URL="$URL"
-  ZAP_URL="${ZAP_URL/:\/\/localhost/://host.docker.internal}"
-  ZAP_URL="${ZAP_URL/:\/\/127.0.0.1/://host.docker.internal}"
+  ZAP_URL="$(from_container "$URL")"
   # zap-baseline.py writes -J reports only under /zap/wrk, and refuses to run when it is not
   # mounted. The zap user (uid 1000) must be able to write there, so the mounted dir is
   # world-writable; it sits inside a private (0700) dir so no other local user can reach it.
@@ -214,7 +213,7 @@ elif command -v docker >/dev/null 2>&1; then
               url: i.uri || "", method: i.method || "", param: i.param || "",
               evidence: (a.name || a.alert || "") + (detail ? ": " + detail : "")
             }) + "\n");
-          }' "$ZAP_WRK/report.json"
+          }' "$ZAP_WRK/report.json" | redact_out 300
     else
       echo "could not create an isolated docker network; refusing to fall back to host networking. ZAP did NOT run." >&2
     fi
@@ -242,7 +241,7 @@ if command -v nuclei >/dev/null 2>&1; then
         evidence: r["matcher-name"] || r["template-id"]
       }) + "\n");
     }
-    if (bad) process.stderr.write("dast.sh: " + bad + " nuclei output line(s) were not findings in JSON — those were NOT collected.\n");' "$WORK/nuclei.jsonl"
+    if (bad) process.stderr.write("dast.sh: " + bad + " nuclei output line(s) were not findings in JSON — those were NOT collected.\n");' "$WORK/nuclei.jsonl" | redact_out 300
 else
   echo "tool not installed: nuclei ('brew install nuclei') — the template scan did NOT run." >&2
 fi
@@ -268,7 +267,7 @@ if command -v ffuf >/dev/null 2>&1; then
           url:r.url||"",method:"GET",param:"",evidence:"Discovered: "+(r.url||"")+(r.status?" (HTTP "+r.status+")":"")
         })+"\n");}
       if(bad) process.stderr.write("dast.sh: "+bad+" ffuf output line(s) were not JSON — those hits were NOT collected.\n");})' <<<"$FFUF_OUT" \
-      | node "$SCRIPT_DIR/soft404.mjs" filter "$BASELINE_FILE"
+      | node "$SCRIPT_DIR/soft404.mjs" filter "$BASELINE_FILE" | redact_out 300
   fi
 else
   echo "tool not installed: ffuf ('brew install ffuf') — content discovery did NOT run." >&2

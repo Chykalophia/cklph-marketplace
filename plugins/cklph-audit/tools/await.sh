@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # await.sh — floating-promise / missing-await detection for the correctness lens.
 # Runs the repo's ESLint (no-floating-promises) + tsc. Emits JSON lines. Degrades gracefully.
 #
@@ -10,10 +10,11 @@
 # typescript-eslint (or @typescript-eslint/parser + eslint-plugin). Test files are excluded from
 # that fallback. AWAIT_TYPED_FALLBACK=0 turns it off.
 #
-# Off unless CKLPH_AUDIT_TRUST_REPO_TOOLS=1: it executes the audited repo's own binaries and config.
+# Off unless --trust-repo-tools is the first argument: it executes the audited repo's own binaries and config.
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 # shellcheck source=lib/untrusted-target.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
+. "$HERE/lib/untrusted-target.sh" || { echo "await.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 TARGET="${1:-.}"
 ORIG="$(pwd)"
 MAX_PROJECTS="${AWAIT_MAX_PROJECTS:-6}"
@@ -45,7 +46,7 @@ emit_promise_hits() { # $1 = tool label; ESLint JSON on stdin
           rationale: "Floating/misused promise — verify it is truly unawaited, not fire-and-forget by design, and that a rejection is handled"
         }) + "\n");
       }
-    }' "$1"
+    }' "$1" | redact_out
 }
 
 # The target may be a file or a glob (unit paths often are): start from its nearest existing dir.

@@ -1,10 +1,11 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # layering.sh — layering violations + circular deps for the architecture lens.
 # Runs dependency-cruiser (depcruise) with JSON output. Emits JSON lines. Degrades gracefully.
-# Off unless CKLPH_AUDIT_TRUST_REPO_TOOLS=1: it executes the audited repo's own binaries and config.
+# Off unless --trust-repo-tools is the first argument: it executes the audited repo's own binaries and config.
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 # shellcheck source=lib/untrusted-target.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
+. "$HERE/lib/untrusted-target.sh" || { echo "layering.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 TARGET="${1:-.}"
 
 if ! repo_tools_trusted; then needs_trust layering.sh "layering and circular dependencies (the rules are the repo's own .dependency-cruiser.js)"; exit 0; fi
@@ -41,7 +42,7 @@ if [ -n "$DC_JSON" ]; then
           }) + "\n");
         }
       }
-    }' <<<"$DC_JSON"
+    }' <<<"$DC_JSON" | redact_out
 elif [ "$RC" -ne 0 ] && ! grep -qiE 'could not determine executable|canceled due to missing packages' "$ERR"; then
   echo "layering.sh: dependency-cruiser failed (exit $RC): $(head -c 300 "$ERR"). Layering NOT CHECKED." >&2
 else

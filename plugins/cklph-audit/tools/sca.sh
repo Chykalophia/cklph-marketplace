@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # sca.sh — software-composition-analysis (dependency vulnerability) recall for the SCA lens.
 # Wraps Trivy, Grype, Syft, OSV-Scanner. Emits JSON lines on stdout. Degrades gracefully —
 # if a tool is missing it skips it; if ALL are missing it warns on stderr and the reviewer
@@ -10,8 +10,9 @@
 #                yet; every ecosystem found under <root> is scanned
 # Output schema per line: { tool, rule, severity, package, version, fixedVersion, cve, rationale }
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 # shellcheck source=lib/untrusted-target.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
+. "$HERE/lib/untrusted-target.sh" || { echo "sca.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 ARG="${1:-.}"
 ECO="${2:-}"
 # Resolve the target ONCE to an absolute path, so a relative root is not re-resolved after cd.
@@ -66,7 +67,7 @@ if command -v trivy >/dev/null 2>&1; then
             fixedVersion: (v.FixedVersion||"").toString(),
             cve: v.VulnerabilityID || "", file: res.Target || "",
             rationale: "Vulnerable dependency — judge reachability (is the vulnerable function called?)"
-          }) + "\n");' "$REPORT"
+          }) + "\n");' "$REPORT" | redact_out
   fi
 fi
 
@@ -90,7 +91,7 @@ if command -v grype >/dev/null 2>&1; then
           fixedVersion: (m.vulnerability.fix&&m.vulnerability.fix.versions ? m.vulnerability.fix.versions.join(",") : ""),
           cve: m.vulnerability.id || "",
           rationale: "Grype match — verify the vulnerable code path is actually reachable"
-        }) + "\n");' "$REPORT"
+        }) + "\n");' "$REPORT" | redact_out
   fi
 fi
 
@@ -136,7 +137,7 @@ if command -v osv-scanner >/dev/null 2>&1; then
               rationale: "OSV match — verify reachability of the vulnerable function"
             }) + "\n");
           }
-        }' "$REPORT"
+        }' "$REPORT" | redact_out
   fi
 fi
 
@@ -158,7 +159,7 @@ if command -v syft >/dev/null 2>&1; then
             tool: "syft", rule: "sbom:dependency", severity: "low",
             package: a.name, version: a.version || "", fixedVersion: "", cve: "",
             rationale: "SBOM entry — review for abandoned/malicious/typosquat packages"
-          }) + "\n");' "$REPORT"
+          }) + "\n");' "$REPORT" | redact_out
   fi
 fi
 

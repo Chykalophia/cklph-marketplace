@@ -1,11 +1,12 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # git-hotspots.sh — git-history churn × complexity analysis for riskScore enrichment (T3.1).
 # A snapshot audit structurally cannot see temporal instability; this tool reveals which
 # files are churned most + which have high complexity + co-change partners. Emits JSON lines.
 # Exits 0 ALWAYS. Usage: git-hotspots.sh <root> [months]
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 # shellcheck source=lib/untrusted-target.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
+. "$HERE/lib/untrusted-target.sh" || { echo "git-hotspots.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 ROOT="${1:-.}"
 guard_target "$ROOT"
 MONTHS="${2:-3}"
@@ -23,8 +24,14 @@ SINCE_DATE="$(date -v-${MONTHS}m +%Y-%m-%d 2>/dev/null || date -d "$MONTHS month
 
 # --relative keeps the paths readable from here and limits both lists to the target.
 # core.quotePath=false keeps a non-ASCII name as it is on disk.
-git -c core.quotePath=false log --since="$SINCE_DATE" --relative --name-only --format="" -- . 2>/dev/null \
-  | grep -vE '^\s*$' \
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/cklph-hotspots.XXXXXX")" || { echo "git-hotspots.sh: mktemp failed, history NOT CHECKED." >&2; exit 0; }
+trap 'rm -rf "$WORK"' EXIT
+git -c core.quotePath=false log --since="$SINCE_DATE" --relative --name-only --format="COMMIT:%H" -- . > "$WORK/log" 2> "$WORK/err"
+RC=$?
+if [ "$RC" -ne 0 ]; then
+  echo "git-hotspots.sh: git log failed (exit $RC): $(head -c 300 "$WORK/err"). Hotspots NOT CHECKED, or only from part of the history." >&2
+fi
+grep -vE '^([[:space:]]*|COMMIT:[0-9a-f]+)$' "$WORK/log" \
   | sort | uniq -c | sort -rn | head -30 \
   | while IFS= read -r line; do
     line="${line#"${line%%[![:space:]]*}"}"
@@ -40,10 +47,9 @@ git -c core.quotePath=false log --since="$SINCE_DATE" --relative --name-only --f
         file: process.argv[2], churn: parseInt(process.argv[1]), complexity: parseInt(process.argv[3]),
         rationale: "High-churn file — touched " + process.argv[1] + " times in the last " + process.argv[4] + " months; audit deeper"
       }) + "\n");' "$COUNT" "$FILE" "$LINES" "$MONTHS" || true
-  done
+  done | redact_out
 
-git -c core.quotePath=false log --since="$SINCE_DATE" --relative --name-only --format="COMMIT:%H" -- . 2>/dev/null \
-  | node -e '
+node -e '
     const lines = require("fs").readFileSync(0,"utf8").split("\n");
     const pairs = {}; const commits = []; let cur = [];
     for (const l of lines) {
@@ -64,6 +70,6 @@ git -c core.quotePath=false log --since="$SINCE_DATE" --relative --name-only --f
         severity: count >= 5 ? "medium" : "low",
         file: pair.split("||")[0], coChangedWith: pair.split("||")[1], churn: count,
         rationale: "Co-change: these files changed together " + count + " times — changing one without the other may be a risk"
-      }) + "\n");' || true
+      }) + "\n");' < "$WORK/log" | redact_out || true
 
 exit 0

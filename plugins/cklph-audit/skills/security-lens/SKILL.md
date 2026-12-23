@@ -39,10 +39,10 @@ rg -n -t ts -t js -e 'JSON\.stringify\(' -e 'Sentry\.(setContext|setExtra|setExt
 # Insecure defaults
 rg -n -t ts -t js -e "process\.env\.[A-Z0-9_]+\s*(\?\?|\|\|)\s*['\"\`]" -e '(REQUIRE_AUTH|AUTH_ENABLED|DISABLE_AUTH|SKIP_AUTH|DEBUG)' -e "origin:\s*(['\"]\*['\"]|true)"
 # Variant seeds from past security fixes
-git log -n 200 -i -E --grep='security|vuln|cve|xss|csrf|ssrf|idor|inject|auth(z|n|oriz)|bypass|leak' --format='%h %s'
+"${CLAUDE_PLUGIN_ROOT}/tools/safe-git.sh" . log -n 200 -i -E --grep='security|vuln|cve|xss|csrf|ssrf|idor|inject|auth(z|n|oriz)|bypass|leak' --format='%h %s'
 ```
 
-For each security-fix commit from the last command, read its diff (`git show <sha>`) and name the pattern it fixed. Then look at HEAD for unfixed siblings of the same pattern: the same sink, the same missing check, the same helper used elsewhere. Each sibling is a seed. It still needs its own anchor at HEAD.
+For each security-fix commit from the last command, read its diff (`"${CLAUDE_PLUGIN_ROOT}/tools/safe-git.sh" . show <sha>`) and name the pattern it fixed. Then look at HEAD for unfixed siblings of the same pattern: the same sink, the same missing check, the same helper used elsewhere. Each sibling is a seed. It still needs its own anchor at HEAD.
 
 ## Checklist (the judgment layer)
 

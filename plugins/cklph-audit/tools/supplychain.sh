@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # supplychain.sh — CI/CD pipeline + supply-chain security recall for the supply-chain lens.
 # Wraps semgrep CI rules (github-actions), checks for SLSA provenance/artifact signing,
 # dependency confusion, typosquatting. Emits JSON lines. Degrades gracefully. Exits 0 ALWAYS.
@@ -7,8 +7,9 @@
 # Usage: supplychain.sh <root>
 # Output schema per line: { tool, rule, severity, file, line, rationale }
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 # shellcheck source=lib/untrusted-target.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
+. "$HERE/lib/untrusted-target.sh" || { echo "supplychain.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 ARG="${1:-.}"
 # Resolve the target ONCE to an absolute path, so a relative root is not re-resolved after cd.
 if ! TARGET="$(cd -- "$ARG" 2>/dev/null && pwd)"; then
@@ -32,8 +33,15 @@ enter_own_dir "$WORK" || { echo "supplychain.sh: cannot use $WORK, nothing scann
 
 if command -v semgrep >/dev/null 2>&1; then
   REPORT="$WORK/semgrep.json"
-  note_ignore_file supplychain.sh semgrep .semgrepignore "$TARGET"
-  semgrep --json --quiet --disable-version-check \
+  # The repo can hide code from semgrep with nosem comments and with .semgrepignore files anywhere in
+  # the checkout. The switch for the files is internal to semgrep, so ask whether this version has it.
+  IGNORE_FLAGS=()
+  if ! repo_tools_trusted; then
+    IGNORE_FLAGS=(--disable-nosem)
+    case "$(semgrep scan --help 2>/dev/null)" in *--x-ignore-semgrepignore-files*) IGNORE_FLAGS+=(--x-ignore-semgrepignore-files) ;; esac
+  fi
+  case " ${IGNORE_FLAGS[*]:-} " in *" --x-ignore-semgrepignore-files "*) ;; *) note_ignore_file supplychain.sh semgrep .semgrepignore ;; esac
+  semgrep --json --quiet --disable-version-check ${IGNORE_FLAGS[@]+"${IGNORE_FLAGS[@]}"} \
     --config p/github-actions --config p/ci \
     "$TARGET" > "$REPORT" 2> "$WORK/semgrep.err"
   RC=$?
@@ -58,12 +66,12 @@ if command -v semgrep >/dev/null 2>&1; then
           file: res.path || "", line: res.start ? res.start.line : 0,
           rationale: "CI/CD finding — judge if an external contributor can trigger it"
         }) + "\n");
-      }' "$REPORT"
+      }' "$REPORT" | redact_out
   fi
 fi
 
-find "$TARGET" \( -path '*/.github/workflows/*.yml' -o -path '*/.github/workflows/*.yaml' \) -print 2>/dev/null \
-  | while IFS= read -r f; do
+find "$TARGET" \( -path '*/.github/workflows/*.yml' -o -path '*/.github/workflows/*.yaml' \) -print0 2>/dev/null \
+  | while IFS= read -r -d '' f; do
     [ -f "$f" ] || continue
     if grep -q 'pull_request_target' "$f" 2>/dev/null; then
       LN=$(grep -n 'pull_request_target' "$f" | head -1 | cut -d: -f1)
@@ -74,7 +82,7 @@ find "$TARGET" \( -path '*/.github/workflows/*.yml' -o -path '*/.github/workflow
           tool: "grep-ci", rule: "supplychain:pull-request-target",
           severity: "high", file: process.argv[1], line: parseInt(process.argv[2]) || 0,
           rationale: "pull_request_target trigger runs with secrets access" + process.argv[3]
-        }) + "\n");' "$f" "$LN" "$emit_secrets" || true
+        }) + "\n");' "$f" "$LN" "$emit_secrets" | redact_out || true
     fi
   done
 
@@ -92,7 +100,7 @@ if [ -f "$TARGET/package.json" ] && command -v node >/dev/null 2>&1; then
         tool: "dep-confusion", rule: "supplychain:dependency-confusion",
         severity: "medium", file: "package.json", line: 0,
         rationale: "Scoped package " + scope + " — verify it is not registered on public npm (dependency confusion attack)"
-      }) + "\n");' "$TARGET/package.json" || true
+      }) + "\n");' "$TARGET/package.json" | redact_out || true
 fi
 
 if [ -d "$TARGET/.github/workflows" ]; then
@@ -103,7 +111,7 @@ if [ -d "$TARGET/.github/workflows" ]; then
         tool: "slsa-check", rule: "supplychain:no-provenance",
         severity: "low", file: ".github/workflows", line: 0,
         rationale: "No SLSA provenance or artifact signing detected — consider adding cosign/sigstore"
-      }) + "\n");' || true
+      }) + "\n");' | redact_out || true
   fi
 fi
 

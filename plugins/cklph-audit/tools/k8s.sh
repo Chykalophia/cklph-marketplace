@@ -1,11 +1,12 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # k8s.sh — Kubernetes manifest scanning recall for the k8s lens.
 # Wraps Kubescape, kube-bench, kube-hunter. Emits JSON lines. Degrades gracefully. Exits 0 ALWAYS.
 # Usage: k8s.sh <root>
 # Output schema per line: { tool, rule, severity, file, resource, namespace, rationale }
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 # shellcheck source=lib/untrusted-target.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
+. "$HERE/lib/untrusted-target.sh" || { echo "k8s.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 ARG="${1:-.}"
 # Resolve the target ONCE to an absolute path, so a relative root is not re-resolved after cd.
 if ! TARGET="$(cd -- "$ARG" 2>/dev/null && pwd)"; then
@@ -39,23 +40,24 @@ no_output() {
 find_k8s_files() {
   find "$TARGET" \
     \( -name node_modules -o -name .git -o -name vendor \) -prune \
-    -o -type f \( -name '*.yaml' -o -name '*.yml' \) -print 2>/dev/null \
-    | while IFS= read -r f; do
-      if grep -qE '^(kind|apiVersion):' "$f" 2>/dev/null; then printf '%s\n' "$f"; fi
+    -o -type f \( -name '*.yaml' -o -name '*.yml' \) -print0 2>/dev/null \
+    | while IFS= read -r -d '' f; do
+      if grep -qE '^(kind|apiVersion):' "$f" 2>/dev/null; then printf '%s\0' "$f"; fi
     done
 }
 
 K8S_DIR=""
-K8S_FILES=$(find_k8s_files)
-if [ -n "$K8S_FILES" ]; then
+K8S_FILES="$WORK/manifest-list"
+find_k8s_files > "$K8S_FILES"
+if [ -s "$K8S_FILES" ]; then
   K8S_DIR="$WORK/manifests"
   if mkdir "$K8S_DIR"; then
     # Keep each file's repo path: two deployment.yaml files must not overwrite each other.
     STAGE_FAILED=0
-    while IFS= read -r f; do
+    while IFS= read -r -d '' f; do
       REL="${f#"$TARGET"/}"
       { mkdir -p "$K8S_DIR/$(dirname "$REL")" && cp "$f" "$K8S_DIR/$REL"; } 2>/dev/null || STAGE_FAILED=$((STAGE_FAILED + 1))
-    done <<<"$K8S_FILES"
+    done < "$K8S_FILES"
     [ "$STAGE_FAILED" -eq 0 ] || echo "k8s.sh: $STAGE_FAILED manifest(s) could not be staged — kubescape did NOT scan those." >&2
   else
     K8S_DIR=""
@@ -108,7 +110,7 @@ if command -v kubescape >/dev/null 2>&1 && [ -n "$K8S_DIR" ]; then
                   rationale: ac.testDescription || "K8s security finding — judge real cluster risk" });
         } else unknown++;
       }
-      if (unknown) process.stderr.write("k8s.sh: " + unknown + " kubescape result(s) have neither controls nor assessmentTests (unexpected shape) — those were NOT collected.\n");' "$REPORT" "$K8S_DIR"
+      if (unknown) process.stderr.write("k8s.sh: " + unknown + " kubescape result(s) have neither controls nor assessmentTests (unexpected shape) — those were NOT collected.\n");' "$REPORT" "$K8S_DIR" | redact_out
   fi
 fi
 
@@ -134,7 +136,7 @@ if command -v kube-bench >/dev/null 2>&1; then
                 severity: "medium", file: "", resource: ctrl.node_type || "",
                 namespace: "",
                 rationale: res.test_desc || "CIS Kubernetes Benchmark failure"
-              }) + "\n");' "$REPORT"
+              }) + "\n");' "$REPORT" | redact_out
   fi
 fi
 
@@ -156,11 +158,11 @@ if command -v kube-hunter >/dev/null 2>&1; then
           severity: (v.severity||"medium").toLowerCase(),
           file: "", resource: v.location || "", namespace: "",
           rationale: v.description || "K8s recon finding — verify cluster exposure"
-        }) + "\n");' "$WORK/kube-hunter.json"
+        }) + "\n");' "$WORK/kube-hunter.json" | redact_out
   fi
 fi
 
-if [ -z "$K8S_FILES" ]; then
+if [ ! -s "$K8S_FILES" ]; then
   echo "k8s.sh: no Kubernetes manifests (YAML with kind:/apiVersion:) under $TARGET — kubescape not run." >&2
 fi
 

@@ -39,7 +39,7 @@ console.log('opt-in docs');
 {
   for (const f of ['README.md', 'commands/run.md', 'commands/quick.md', 'skills/audit-run/SKILL.md', 'skills/architecture-lens/SKILL.md', 'skills/correctness-lens/SKILL.md'])
     ok(read(f).includes('--trust-repo-tools'), `${f} names --trust-repo-tools`);
-  ok(read('README.md').includes('CKLPH_AUDIT_TRUST_REPO_TOOLS=1'), 'README names the environment variable');
+  ok(!['README.md', 'skills/audit-run/SKILL.md', 'workflows/audit.workflow.js'].some(f => read(f).includes('CKLPH_AUDIT_TRUST_REPO_TOOLS')), 'no document offers an environment variable, which the repo could set, as the opt-in');
   ok(!/^\s*enabled:\s*false/m.test(/^patch:[\s\S]*?(?=^\S)/m.exec(read('templates/audit.config.example.yaml'))[0]), 'the config template leaves patch.enabled unset, since false always wins');
 }
 

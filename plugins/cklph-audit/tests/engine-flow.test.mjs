@@ -467,7 +467,7 @@ console.log('\n=== SCENARIO E: ambiguity lens ===');
       if (over[label] !== undefined) return typeof over[label] === 'function' ? over[label](prompt) : over[label];
       if (label.startsWith('verify:') && over.verify) return over.verify(prompt);
       if (label === 'recon:ambiguity') return { domain: 'ambiguity', denominators: [], seeds: SEEDS_E, safeControls: [] };
-      if (label.startsWith('review:')) return { findings: [], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0 } };
+      if (label.startsWith('review:')) return { findings: [], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, toolFailures: [], filesReviewed: ['docs/a.md'] } };
       if (label === 'synthesize:report') return { markdown: '# report', waves: [], counts: { critical: 0, high: 0, medium: 0, low: 0, info: 0 } };
       return agent(prompt, opts);
     };
@@ -877,7 +877,7 @@ console.log('\n=== SCENARIO E: ambiguity lens ===');
   const rCR = await runE({
     over: {
       ...RS,
-      [POL]: { findings: [mkF('RF1', 'low', { line: 5 }), mkF('RF2', 'medium', { line: 6 })], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0 } },
+      [POL]: { findings: [mkF('RF1', 'low', { line: 5 }), mkF('RF2', 'medium', { line: 6 })], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, filesReviewed: ['SECURITY.md'] } },
       verify: () => ({ refuted: true, reason: 'one reading only: the clause names its subject' }),
     },
   });
@@ -897,7 +897,7 @@ console.log('\n=== SCENARIO E: ambiguity lens ===');
 
   // TOOL-FAILURE CLEAN — kills: a run whose every reviewer said its recall tool scanned nothing
   // ("target not found") was written up as "result: clean ... reviewers raised nothing".
-  const dead = { findings: [], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, toolFailures: ['ambiguity.sh: target not found, nothing scanned'] } };
+  const dead = { findings: [], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, filesReviewed: ['docs/a.md'], toolFailures: ['ambiguity.sh: target not found, nothing scanned'] } };
   const rTF = await runE({ over: { [POL]: dead } });
   const tfr = rTF.res?.cleanReport || '';
   if (rTF.res?.report !== null) fail(`tool-failure probe produced a findings report (${JSON.stringify(rTF.res?.report)}), want the no-findings path`);
@@ -909,13 +909,13 @@ console.log('\n=== SCENARIO E: ambiguity lens ===');
   const dr = rDead.res?.cleanReport || '';
   if (!/result: incomplete/.test(dr) || !/reviewer returned nothing/.test(dr)) fail(`a dead reviewer still reads as clean: ${JSON.stringify(dr.slice(0, 300))}`);
   else ok('a reviewer that returned nothing makes the run result: incomplete and names the unit');
-  // partial coverage is reported but does not flip a clean run to incomplete
-  const part = { findings: [], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, toolFailures: [], partial: ['skipped docs/legacy.md: not valid UTF-8'] } };
+  // partial coverage is neither clean nor a failure
+  const part = { findings: [], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, toolFailures: [], filesReviewed: ['docs/a.md'], partial: ['skipped docs/legacy.md: not valid UTF-8'] } };
   const rPart = await runE({ over: { [POL]: part } });
   const prr = rPart.res?.cleanReport || '';
-  if (!/result: clean/.test(prr) || !/## Partially checked \(1\)/.test(prr) || !/not valid UTF-8/.test(prr) || (rPart.res?.partialCoverage ?? []).length !== 1)
+  if (!/result: partial/.test(prr) || !/## Partially checked \(1\)/.test(prr) || !/not valid UTF-8/.test(prr) || (rPart.res?.partialCoverage ?? []).length !== 1)
     fail(`partial coverage is lost or flips the run: ${JSON.stringify(prr.slice(0, 400))}`);
-  else ok('partial coverage stays result: clean, lists what was skipped, and returns partialCoverage');
+  else ok('partial coverage gives result: partial, lists what was skipped, and returns partialCoverage');
   if (!/result: clean/.test(r0.res?.cleanReport || '') || /Not checked: tool failures/.test(r0.res?.cleanReport || '') || (r0.res?.toolFailures ?? []).length)
     fail('paired: a truly clean run lost result: clean or gained a tool-failure section');
   else ok('paired: a truly clean run stays result: clean with no tool-failure section');

@@ -106,7 +106,8 @@ export function plan(ledger, current, lenses) {
   return Object.fromEntries(Object.entries(status(ledger, current, lenses)).map(([l, s]) => [l, s.covered]));
 }
 
-function globRe(glob) {
+/** A repo glob as an anchored RegExp: `**` crosses folders, `*` and `?` do not. */
+export function globRe(glob) {
   let re = '';
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i];
@@ -118,8 +119,14 @@ function globRe(glob) {
   return new RegExp(`^${re}$`);
 }
 
-function git(repo, args, input) {
-  const r = spawnSync('git', ['-c', 'core.fsmonitor=false', '-C', repo, ...args], { encoding: 'utf8', input, maxBuffer: 256 * 1024 * 1024 });
+// .git/config in the audited repo can name programs for each of these, and a missing object would be
+// fetched through a command it names.
+const SAFE = ['core.fsmonitor=false', 'core.hooksPath=/dev/null', 'log.showSignature=false', 'gpg.program=false'].flatMap(c => ['-c', c]);
+
+/** Read-only git on the audited repo. Throws when git fails. */
+export function git(repo, args, input) {
+  const env = { ...process.env, GIT_ALLOW_PROTOCOL: 'none', GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' };
+  const r = spawnSync('git', [...SAFE, '-C', repo, ...args], { encoding: 'utf8', env, input, maxBuffer: 256 * 1024 * 1024 });
   if (r.status !== 0) throw new Error(`git ${args[0]} failed: ${(r.stderr || '').trim()}`);
   return r.stdout;
 }
@@ -135,7 +142,8 @@ export function hashFiles(repo, files) {
   return out;
 }
 
-function trackedFiles(repo, globs) {
+/** Files in the git index, limited to `globs` when given. */
+export function trackedFiles(repo, globs) {
   const files = git(repo, ['ls-files', '-z']).split('\0').filter(Boolean);
   const res = (globs ?? []).map(globRe);
   return res.length ? files.filter(f => res.some(r => r.test(f))) : files;
