@@ -14,7 +14,19 @@ this forked from.
 
 - `self_check.py` accepts only the markup it knows, so a script inside an SVG
   `<style>`, an odd attribute or a parser difference can no longer pass. The bake
-  and export scripts apply the same rules before they write a file.
+  and export scripts apply the same rules before they write a file, and again to
+  what they write.
+- The safety rules are allow lists: CSS functions and at-rules, SMIL targets,
+  the approved font host. Every `srcset` candidate is read, strings and comments in
+  CSS are read as a browser reads them, and only UTF-8 is accepted. A reference to
+  a local file or another host is refused, except a plain relative link on `<a>`.
+- `export_svg.py` never lifts an SVG, a style or a font link out of a comment or an
+  attribute.
+- `page_guard.py` opens every page in Chrome inside a sandboxed frame with a content
+  security policy: no page script, no request except Google Fonts, no local file.
+  It holds even when the safety rules miss something.
+- The browser check takes its result only from its own script, so a page cannot
+  report a pass for itself.
 - `install.sh --bundle` packs tracked files and the four shipped brands only. A
   client brand or a licensed font never enters the bundle.
 - `install.sh --uninstall` refuses while the installed copy holds a brand file
@@ -25,7 +37,8 @@ this forked from.
 
 - The browser check measures the contrast of all visible text against the colours
   painted behind it, so faded text, paper on paper and text on a node are caught.
-- `scripts/verify-contrast.py`, run by `verify.sh`, measures every shipped page.
+- `scripts/verify-contrast.py`, run by `verify.sh`, measures every shipped
+  page, all of `gallery/` included.
 - `scripts/test-lint.py` and `scripts/test-extractors.py`.
 - A commands table in the README.
 
@@ -41,12 +54,17 @@ this forked from.
   with an earlier scaffold fail A8 until `scaffold.py` runs on them again.
 - `check.py` measures a true 375px page and checks the whole drawn route.
 - The docs say what the scripts check and that a person reviews the rest.
+- The README and `SKILL.md` say plainly that the shipped examples do not yet meet
+  the brand lint.
 
 ### Fixed
 
 - Text contrast in the shipped examples, the gallery index, the icon page and the
   style lab. The dark bar, Gantt and scatter examples drew light text on a light
   canvas.
+- Text contrast in 12 gallery pages, fixed in their build scripts. The caption of
+  Dark Node UI ran off its canvas, the sparklines of Annotated Report covered their
+  labels, and Depth of Field now names its blurred nodes in the prose.
 - The full examples put cards at heading level 2, and a keyboard can reach their
   scrollers.
 - The gallery index scrolls on a short window instead of hiding the preview.
@@ -54,6 +72,10 @@ this forked from.
 - Mermaid names with hyphens, sources with dots in the name, self-loops in
   `layout.py`, and a stale PNG after a failed export.
 - References no longer name checks that this fork does not ship.
+- Steps that wait in an animated diagram are fully hidden instead of faded to 12%,
+  which left text on screen that nobody could read. The contrast check reads
+  animated pages while they run, at every step.
+- `export_svg.py` exports a diagram that has an SVG nested inside its SVG.
 
 ### Removed
 

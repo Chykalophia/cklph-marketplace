@@ -104,7 +104,7 @@ def editorial():
                 f'<path d="{p}" fill="none" stroke="{stroke}" stroke-width="1" opacity=".45" '
                 f'transform="translate(2,2.5)"/>'
                 + txt(cx, cy - 2, label, 19, 600, "#2c2318", "Georgia,serif", "middle")
-                + txt(cx, cy + 20, sub, 13, 400, "#6b5c48", "Georgia,serif", "middle"))
+                + txt(cx, cy + 20, sub, 13, 400, "#574a39", "Georgia,serif", "middle"))
     b += blob(180, 140, 96, 56, "#e8c9a0", "#8a5a2b", "Idea", "unstructured")
     b += blob(450, 200, 104, 62, "#c9dcc4", "#3f6b46", "Structure", "shaped")
     b += blob(720, 140, 92, 54, "#d9c4dd", "#6b4270", "Artefact", "shipped")
@@ -114,7 +114,7 @@ def editorial():
               f'<path d="M{x2-9},{y2-4} L{x2},{y2} L{x2-6},{y2+8}" fill="none" stroke="#8a5a2b" stroke-width="2.2"/>')
     b += txt(60, 336, "Every idea passes through a shape before it becomes a thing.",
              17, 400, "#6b5c48", "Georgia,serif")
-    b += txt(60, 366, "— the only sentence on the page", 13, 400, "#8a7a63", "Georgia,serif")
+    b += txt(60, 366, "— the only sentence on the page", 13, 400, "#6f604b", "Georgia,serif")
     b += f'<line x1="60" y1="300" x2="240" y2="300" stroke="#8a5a2b" stroke-width="1.5"/>'
     return sv(b, d, bg="#f6f0e4", label="Three hand-drawn blobs showing idea becoming artefact")
 
@@ -197,7 +197,7 @@ def isometric():
                 f'<polygon points="{tp}" fill="{top}"/>'
                 f'<polygon points="{tp}" fill="none" stroke="{N[50]}" stroke-width="1" opacity=".5"/>'
                 + txt(cx, cy + 4, name, 15, 650, "#20242b", anc="middle")
-                + txt(cx, cy + 22, sub, 12, 400, "#4a5361", "ui-monospace,monospace", "middle"))
+                + txt(cx, cy + 22, sub, 12, 400, "#363e4a", "ui-monospace,monospace", "middle"))
     # three-tone face shading: top lightest, right mid, left darkest
     b += block(230, 130, 200, 92, 46, "#9ec2d6", "#4d7d96", "#6d9db4", "edge", "cdn · waf")
     b += block(230, 268, 200, 92, 46, "#c7b4d8", "#7a5f92", "#9a7fb0", "app", "8 pods")
@@ -207,7 +207,7 @@ def isometric():
         b += (f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="{N[700]}" stroke-width="2" '
               f'opacity=".55" stroke-dasharray="6,5"/>')
     b += txt(60, 400, "30° projection, three-tone faces, one ground shadow per block. "
-                      "The shadow is what stops it looking like flat clipart.", 14, 400, N[500])
+                      "The shadow is what stops it looking like flat clipart.", 14, 400, N[700])
     return sv(b, d, bg=N[100], label="Four extruded isometric blocks with ground shadows")
 
 
@@ -614,7 +614,7 @@ def beforeafter():
     # AFTER — the same content, nine fixes applied
     b += f'<rect x="450" y="0" width="450" height="{H}" fill="{N[50]}"/>'
     b += f'<rect x="450" y="0" width="450" height="{H}" fill="url(#rw2)"/>'
-    b += txt(474, 34, "AFTER", 12, 500, N[500], "ui-monospace,monospace", ls=".16em")
+    b += txt(474, 34, "AFTER", 12, 500, N[700], "ui-monospace,monospace", ls=".16em")
     cards = [(480, 74, "Ingest", "edge", A2), (620, 74, "Transform", "core", A1), (760, 74, "Serve", "api", "#3f6b46")]
     for x, y, name, kind, col in cards:
         b += f'<rect x="{x+1}" y="{y+3}" width="112" height="62" rx="10" fill="{N[900]}" opacity=".09" filter="url(#f4)"/>'
@@ -659,7 +659,7 @@ def edit_iso():
         b += (f'<path d="M{x1},{y1} C{(x1+x2)/2},{y1+14} {(x1+x2)/2},{y2+14} {x2},{y2}" fill="none" '
               f'stroke="#6b5433" stroke-width="2" stroke-linecap="round"/>')
     b += txt(60, 356, "Warm paper and a hand-set serif over a strict 30° projection.", 17, 400, "#5a4630", "Georgia,serif")
-    b += txt(60, 384, "Two families that are usually kept apart; the grain is what lets them sit together.", 13, 400, "#7d6a4e")
+    b += txt(60, 384, "Two families that are usually kept apart; the grain is what lets them sit together.", 13, 400, "#6b5a40")
     return sv(b, d, bg="#f4ecdd", label="Isometric blocks rendered in a warm editorial palette")
 
 
@@ -695,8 +695,8 @@ def dark_node():
               f'stroke="{DK["acc"]}" stroke-width="1.5" stroke-opacity=".75" stroke-dasharray="5,4"/>')
     b += txt(60, 316, "LINEAR × REACT FLOW", 11, 500, DK["dim"], "ui-monospace,monospace", ls=".18em")
     b += txt(60, 348, "Near-black ground, hairline borders, one indigo accent, port handles and a header "
-                      "tint per node. The two families share a grammar, so they combine cleanly.",
-             14, 400, DK["dim"])
+                      "tint per node.", 14, 400, DK["dim"])
+    b += txt(60, 370, "The two families share a grammar, so they combine cleanly.", 14, 400, DK["dim"])
     return sv(b, d, bg=DK["bg"], label="A dark node-based canvas combining Linear and React Flow conventions")
 
 
@@ -708,7 +708,7 @@ def social():
     Ws, Hs = 1200, 630
     b = (f'<rect width="{Ws}" height="{Hs}" fill="{N[50]}"/>'
          f'<rect width="{Ws}" height="{Hs}" fill="url(#sw)"/>')
-    b += txt(72, 96, "SYSTEM NOTE / 04", 15, 500, A1, "ui-monospace,monospace", ls=".2em")
+    b += txt(72, 96, "SYSTEM NOTE / 04", 15, 500, "#8f3822", "ui-monospace,monospace", ls=".2em")
     b += (f'<text x="72" y="176" font-size="58" font-weight="600" fill="{N[900]}" '
           f'letter-spacing="-.026em">Every retry is a</text>'
           f'<text x="72" y="240" font-size="58" font-weight="600" fill="{N[900]}" '
@@ -728,7 +728,7 @@ def social():
                   f'<path d="M{x+200},394 L{x+206},399 L{x+200},404" fill="none" stroke="{N[300]}" stroke-width="2"/>')
     b += txt(72, 526, "The backoff curve is a policy. Write it down or the queue writes it for you.",
              21, 400, N[700])
-    b += txt(72, 578, "yourhandle.example", 15, 500, N[500], "ui-monospace,monospace", ls=".08em")
+    b += txt(72, 578, "yourhandle.example", 15, 500, N[700], "ui-monospace,monospace", ls=".08em")
     b += f'<rect width="{Ws}" height="{Hs}" fill="{N[50]}" filter="url(#grain)" opacity=".5"/>'
     return sv(b, d, w=Ws, h=Hs, label="A social card with a headline and a five-stage retry sequence")
 

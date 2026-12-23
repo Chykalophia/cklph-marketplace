@@ -181,10 +181,12 @@ scripts/
 ├── export.py                   SVG, PNG, and GIF/MP4 from the source's steps
 ├── diagram_source.py           validate / embed / match / diff the JSON source
 ├── browser_check.py            measured in headless Chrome at 1440px and 375px
+├── page_guard.py               opens a page in Chrome with nothing allowed to run or load
 ├── test-check.py               planted defects, each caught at the right gate
 ├── test-lint.py                planted accessibility defects, each caught by the right rule
 ├── test-tools.py               outcome tests for scaffold, layout, safety and export
 ├── test-extractors.py          the draw.io, Excalidraw and Mermaid importers
+├── test-page-guard.py          hostile pages: refused by the checker, harmless in Chrome without it
 ├── verify-contrast.py          text contrast of every shipped page, measured in Chrome
 ├── self_check.py               single-file safety + accessible-SVG contract
 ├── verify-export.py            an SVG export keeps the brand's tokens and fonts
@@ -210,6 +212,13 @@ directory and pass the lint in both? Normal use of the skill is Claude authoring
 SVG by hand against the references — the harness is not a diagram generator.
 
 ## Status
+
+**The shipped examples do not yet meet the brand lint.** All 167
+`assets/example-*.html` files and all 59 gallery pages fail `lint-a11y.py`. The
+examples have labels under 12px, no prose alternative, no high-contrast variant
+and colours that are not brand tokens. Their text contrast does meet AA, and
+`verify.sh` holds it there. Use them to study layout. Do not publish one or copy
+its values.
 
 Phase 1 of the scoping spec is complete and verified, and the skill is synced
 with upstream 2.6.46. Phases 2–4 (the rest of the a11y hardening across the 167 inherited

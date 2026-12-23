@@ -27,6 +27,12 @@ Read [`references/design-thesis.md`](references/design-thesis.md) once before yo
 > quote its hexes and run 7–9px labels. Where they disagree with this file, this
 > file wins — colours come from the resolved brand (§0), and no rendered text goes
 > below 12px (§5). Read them for layout grammar, not for values.
+>
+> **The shipped examples do not yet meet the brand lint.** Every
+> `assets/example-*.html` file fails `lint-a11y.py`: labels under 12px, no prose
+> alternative, no high-contrast variant, colours that are not brand tokens. Only
+> their text contrast is checked. Never hand one over as a deliverable, and never
+> cite one as an accessible example.
 
 ---
 

@@ -6,9 +6,9 @@ Ships inside the skill so an installed agent can verify its own output:
     python3 <skill-dir>/scripts/self_check.py my-diagram.html
 
 Checks the accessible-SVG contract, the single-file safety rules (no remote
-assets beyond the approved Google Fonts stylesheet, no executable attributes,
-no elements outside a fixed list, no markup that a browser parses differently
-from this checker, no scripts other than the one canonical motion controller), and — when motion
+assets beyond the approved Google Fonts stylesheet, no local files, no executable
+attributes, no elements, SMIL targets or CSS functions outside a fixed list, no
+encoding but UTF-8, no markup that a browser parses differently from this checker, no scripts other than the one canonical motion controller), and — when motion
 markup is present — the structural motion contract. This is a distilled
 subset of the repository gates (`lint-a11y.py`, `verify-motion.py`), which
 remain the authority for contributions to the repository itself.
@@ -17,35 +17,66 @@ remain the authority for contributions to the repository itself.
 from __future__ import annotations
 
 import argparse
+import html as htmllib
 import json
 import re
 import sys
+import xml.etree.ElementTree as ET
 from collections import Counter
+from collections.abc import Iterator
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import page_guard  # noqa: E402
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
 MOTION_TEMPLATE = SKILL_DIR / "assets" / "template-motion.html"
 MODES = {"none", "reveal", "step", "loop"}
 ACTIONS = {"play", "pause", "replay", "prev", "next"}
 ASCII_DECIMAL_RE = re.compile(r"^[0-9]+$")
-CSS_ESCAPE_RE = re.compile(
-    r"\\(?:([0-9a-fA-F]{1,6})[ \t\r\n\f]?|(.))", re.DOTALL
-)
-CSS_IMPORT_RE = re.compile(r"@import\b", re.IGNORECASE)
-CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
-# An embedded font (scaffold.py writes the brand's licensed faces this way) is
-# inert data: allow it inside @font-face, and only as a font MIME type.
+XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8"?>\n'
+SVG_NS, XHTML_NS = "http://www.w3.org/2000/svg", "http://www.w3.org/1999/xhtml"
+XLINK_NS, XML_NS = "http://www.w3.org/1999/xlink", "http://www.w3.org/XML/1998/namespace"
+
+CSS_ESCAPE_RE = re.compile(r"\\(?:([0-9a-fA-F]{1,6})[ \t\n]?|([^\n]))")
+CSS_NAME_RE = re.compile(r"(?:[\w-]|[^\x00-\x7f]|\\(?:[0-9a-fA-F]{1,6}[ \t\n]?|[^\n]))+", re.ASCII)
+CSS_STRING_RE = re.compile(r"\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'", re.DOTALL)
+CSS_URL_ARG_RE = re.compile(rf"\s*({CSS_STRING_RE.pattern}|[^\s\"'()\\]*)\s*\)", re.DOTALL)
+CSS_AT_RULES = {
+    "media", "supports", "container", "layer", "font-face", "keyframes", "-webkit-keyframes", "page",
+    "property",
+}
+# A CSS function can fetch (image-set, src, cross-fade), so only these may appear.
+CSS_FUNCTIONS = {
+    # values
+    "var", "env", "calc", "min", "max", "clamp", "round", "abs", "sign", "counter", "counters", "attr",
+    "rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix", "light-dark",
+    "linear-gradient", "radial-gradient", "conic-gradient", "repeating-linear-gradient",
+    "repeating-radial-gradient", "repeating-conic-gradient", "repeat", "minmax", "fit-content",
+    "cubic-bezier", "steps", "linear", "format", "tech", "local",
+    # transforms, filters and shapes
+    "translate", "translatex", "translatey", "translatez", "translate3d", "scale", "scalex", "scaley",
+    "scalez", "scale3d", "rotate", "rotatex", "rotatey", "rotatez", "rotate3d", "skew", "skewx", "skewy",
+    "matrix", "matrix3d", "perspective", "blur", "brightness", "contrast", "drop-shadow", "grayscale",
+    "hue-rotate", "invert", "opacity", "saturate", "sepia", "circle", "ellipse", "inset", "polygon", "path",
+    "rect", "xywh",
+    # selectors and conditions
+    "not", "is", "where", "has", "nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type", "lang",
+    "dir", "and", "or", "selector", "style",
+}
+# An embedded font (scaffold.py writes the brand's licensed faces this way) is inert.
 CSS_FONT_DATA_RE = re.compile(
-    r"url\(\s*['\"]?data:(?:font/(?:woff2|woff|ttf|otf)|application/font-woff2?);base64,[A-Za-z0-9+/=]+['\"]?\s*\)",
-    re.IGNORECASE,
-)
-FONT_PRECONNECT_HOSTS = {"fonts.googleapis.com", "fonts.gstatic.com"}
-CSS_URL_RE = re.compile(r"url\(\s*([^)]+?)\s*\)", re.IGNORECASE)
-CSS_IMAGE_SET_RE = re.compile(r"(?:-webkit-)?image-set\s*\(", re.IGNORECASE)
-CSS_REMOTE_RE = re.compile(r"(?:https?:)?//", re.IGNORECASE)
-CSS_REFERENCE_ATTRS = {
+    r"data:(?:font/(?:woff2|woff|ttf|otf)|application/font-woff2?);base64,[A-Za-z0-9+/=]+", re.IGNORECASE)
+# Attributes whose value is prose, a name or a number. Every other one may be CSS.
+PLAIN_ATTRS = {
+    "class", "id", "alt", "title", "content", "name", "lang", "d", "points", "datetime", "summary",
+    "attributename", "xmlns",
+}
+PLAIN_PREFIXES = ("aria-", "data-", "xmlns:")
+GOOGLE_FONTS_RE = re.compile(r"https://fonts\.googleapis\.com/css2\?[A-Za-z0-9=&:;,@+%._|~-]+")
+FONT_PRECONNECT_RE = re.compile(r"https://fonts\.(?:googleapis|gstatic)\.com/?")
+REFERENCE_ATTRS = {
     "style",
     "fill",
     "stroke",
@@ -69,7 +100,13 @@ REFERENCE_ATTRS = {
     "ping",
     "background",
     "imagesrcset",
+    "data",
+    "manifest",
+    "cite",
+    "longdesc",
+    "attributionsrc",
 }
+SRCSET_ATTRS = {"srcset", "imagesrcset"}
 # A data: image is inert in <img> and <image>. Anywhere else it is a document.
 DATA_IMAGE_TAGS = {"img", "image", "feimage", "source", "link"}
 
@@ -96,6 +133,15 @@ ALLOWED_TAGS = {
     "fespotlight", "fetile", "feturbulence",
 }
 SMIL_TAGS = {"animate", "animatetransform", "animatemotion", "set"}
+SMIL_TARGETS = {
+    "opacity", "fill", "fill-opacity", "stroke", "stroke-opacity", "stroke-width", "stroke-dasharray",
+    "stroke-dashoffset", "stop-color", "stop-opacity", "color", "visibility", "display", "font-size",
+    "transform", "gradienttransform", "patterntransform", "d", "points", "pathlength", "startoffset",
+    "offset", "viewbox", "x", "y", "x1", "x2", "y1", "y2", "cx", "cy", "r", "rx", "ry", "dx", "dy",
+    "width", "height",
+}
+DATA_IMAGE_RE = re.compile(r"data:image/(?:png|jpe?g|gif|webp|avif|svg\+xml)[;,]", re.IGNORECASE)
+RELATIVE_LINK_RE = re.compile(r"[\w.-]+(?:/[\w.-]+)*(?:\?[\w=&%.-]*)?(?:#[\w%.-]*)?", re.ASCII)
 
 # Python and browsers disagree on where some tags, comments and raw text end.
 # markup_errors() accepts only markup that both read the same way.
@@ -108,6 +154,10 @@ STRICT_START_RE = re.compile(
 STRICT_END_RE = re.compile(r"</[A-Za-z][A-Za-z0-9:_-]*\s*>", re.ASCII)
 DOCTYPE_RE = re.compile(r"<!doctype\s+html\s*>", re.IGNORECASE)
 TAG_LIKE_RE = re.compile(r"<[A-Za-z/!?]")
+RAW_TAGS = {"style", "title", "noscript", "script"}
+CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\ufeff]")
+CHARSET_RE = re.compile(r"<meta\s+charset\s*=\s*([\"']?)utf-8\1\s*/?>", re.IGNORECASE)
+CHARSET_WITHIN = 1024
 NOSCRIPT_BODY_RE = re.compile(r"(?:[^<]|</?(?:p|br|strong|em)>)*", re.IGNORECASE)
 
 
@@ -155,8 +205,12 @@ def markup_errors(source: str) -> list[str]:
         pos = match.end()
         tag = (match.group(1) if match.re is STRICT_START_RE else "").casefold()
         seen_svg = seen_svg or tag == "svg"
-        if tag not in {"style", "title", "noscript", "script"}:
+        if tag not in RAW_TAGS:
             continue
+        if match.group(0).endswith("/>"):
+            # Python reads <style/> as empty. A browser reads what follows as its content.
+            errors.append(f"<{tag}/> does not close itself, {at(match.start())}")
+            return errors
         close = re.compile(rf"</{tag}(?=[\s/>])", re.IGNORECASE).search(source, pos)
         if close is None:
             errors.append(f"<{tag}> is never closed")
@@ -176,6 +230,72 @@ def markup_errors(source: str) -> list[str]:
         pos = close.start()
 
 
+def elements(source: str) -> Iterator[tuple[str, int, int]]:
+    """(tag, start, end) of every <style> and every outermost <svg>, in closing order.
+
+    For a source that markup_errors() accepts. Comments, attribute values and raw
+    text are skipped, so markup that a browser never builds is never returned.
+    """
+    pos = depth = svg_start = 0
+    while (pos := source.find("<", pos)) != -1:
+        if source.startswith("<!--", pos):
+            end = source.find("-->", pos + 4)
+            if end == -1:
+                return
+            pos = end + 3
+            continue
+        start = pos
+        if match := STRICT_END_RE.match(source, pos):
+            pos = match.end()
+            if depth and match.group(0)[2:-1].strip().casefold() == "svg":
+                depth -= 1
+                if depth == 0:
+                    yield "svg", svg_start, pos
+            continue
+        match = STRICT_START_RE.match(source, pos)
+        if match is None:
+            pos += 1
+            continue
+        pos, tag = match.end(), match.group(1).casefold()
+        closed = match.group(0).endswith("/>")
+        if tag == "svg" and not closed:
+            svg_start = svg_start if depth else start
+            depth += 1
+        elif tag in RAW_TAGS and not closed:
+            close = re.compile(rf"</{tag}\s*>", re.IGNORECASE).search(source, pos)
+            if close is None:
+                return
+            pos = close.end()
+            if tag == "style":
+                yield "style", start, pos
+
+
+def encoding_errors(source: str) -> list[str]:
+    """Reasons a browser could decode the file as something other than UTF-8."""
+    if match := CONTROL_RE.search(source):
+        return [f"control character or byte order mark U+{ord(match.group(0)):04X}"]
+    visible = re.sub(r"<!--.*?-->", lambda m: " " * len(m.group(0)), source, flags=re.DOTALL)
+    first = re.search(r"<meta\b", visible, re.IGNORECASE)
+    declared = CHARSET_RE.match(source, first.start()) if first else None
+    if declared is None:
+        return ['the first <meta> must be <meta charset="utf-8">']
+    if len(source[: declared.end()].encode("utf-8", "surrogatepass")) > CHARSET_WITHIN:
+        return [f"the charset is declared after the first {CHARSET_WITHIN} bytes, where a browser may miss it"]
+    return []
+
+
+def read_source(path: Path) -> str:
+    """The text of a page, or ValueError when it is not plain UTF-8 without a byte order mark."""
+    raw = path.read_bytes()
+    if raw.startswith((b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff")):
+        raise ValueError(f"{path.name} starts with a byte order mark; save it as UTF-8 without one")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{path.name} is not UTF-8: {exc}") from exc
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 class DiagramParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -188,6 +308,7 @@ class DiagramParser(HTMLParser):
         self.scripts: list[dict[str, object]] = []
         self.styles: list[str] = []
         self.css_attributes: list[str] = []
+        self.charsets: list[str] = []
         self.svgs: list[dict[str, object]] = []
         self.unsafe: list[str] = []
         self.references: list[tuple[str, str, str]] = []
@@ -212,16 +333,20 @@ class DiagramParser(HTMLParser):
             self.unsafe.append("<meta http-equiv> is not allowed in a diagram file")
         if tag in SMIL_TAGS:
             target = data.get("attributename", "").strip().casefold()
-            if target in REFERENCE_ATTRS or target.startswith("on"):
-                self.unsafe.append(f"<{tag}> may not animate {target}")
+            if target not in SMIL_TARGETS and (target or tag != "animatemotion"):
+                self.unsafe.append(f"<{tag}> may not animate {target or 'an unnamed attribute'}")
         for key, value in normalized_attrs:
             if key.startswith("on"):
                 self.unsafe.append(f"executable attribute {key} on <{tag}>")
-            if key == "srcdoc":
-                self.unsafe.append(f"srcdoc attribute on <{tag}>")
-            if key in REFERENCE_ATTRS:
-                self.references.append((tag, data.get("rel", ""), value))
-            if key in CSS_REFERENCE_ATTRS:
+            if key in {"srcdoc", "xml:base"} or (key == "name" and tag in {"img", "image"}):
+                self.unsafe.append(f"{key} attribute on <{tag}>")
+            if key == "charset":
+                self.charsets.append(value)
+            # A prefix is only a name: in XML, any prefix can stand for xlink.
+            if key.rpartition(":")[2] in REFERENCE_ATTRS:
+                urls = srcset_urls(value) if key in SRCSET_ATTRS else [value]
+                self.references += [(tag, data.get("rel", ""), url) for url in urls]
+            elif key not in PLAIN_ATTRS and not key.startswith(PLAIN_PREFIXES):
                 self.css_attributes.append(value)
         if "data-motion-root" in data:
             self.roots.append(data)
@@ -250,6 +375,7 @@ class DiagramParser(HTMLParser):
             self.scripts.append(self._current_script)
         if tag == "style":
             self._in_style = True
+            self.styles.append("")
         self._element_stack.append(tag)
         if tag == "svg" and self._svg_depth == 0:
             self._svg_depth = 1
@@ -299,7 +425,7 @@ class DiagramParser(HTMLParser):
             assert isinstance(body, list)
             body.append(data)
         if self._in_style:
-            self.styles.append(data)
+            self.styles[-1] += data
         if self._capture and self._current_svg:
             node = self._current_svg[self._capture]
             assert isinstance(node, dict)
@@ -317,90 +443,147 @@ def parsed_document(source: str) -> DiagramParser:
     return parser
 
 
+def srcset_urls(value: str) -> list[str]:
+    """Every candidate URL of a srcset, split the way the HTML standard splits it."""
+    urls, pos = [], 0
+    while match := re.compile(r"[\s,]*([^\s]+)").match(value, pos):
+        url, pos = match.group(1), match.end()
+        if url.endswith(","):
+            url = url.rstrip(",")
+        else:
+            comma = value.find(",", pos)
+            pos = len(value) if comma == -1 else comma
+        urls.append(url)
+    return urls
+
+
 def is_approved_google_fonts_stylesheet(value: str) -> bool:
-    try:
-        parsed = urlparse(value)
-    except ValueError:
-        return False
-    return (
-        parsed.scheme == "https"
-        and parsed.hostname is not None
-        and parsed.hostname.casefold() == "fonts.googleapis.com"
-        and parsed.port is None
-        and parsed.path == "/css2"
-        and not parsed.fragment
-    )
+    return GOOGLE_FONTS_RE.fullmatch(value) is not None
 
 
 def reference_error(tag: str, rel: str, value: str) -> str | None:
-    stripped = value.strip()
-    lowered = stripped.casefold()
-    if not stripped or stripped.startswith("#"):
-        return None
-    if lowered.startswith("javascript:") or lowered.startswith("data:text/html"):
-        return f"executable URL on <{tag}>: {stripped[:80]}"
-    remote = lowered.startswith(("http://", "https://", "//")) or (
-        ":" in stripped.split("/", 1)[0] and not lowered.startswith("data:")
-    )
-    if not remote:
-        if lowered.startswith("data:") and not (
-            lowered.startswith("data:image/") and tag in DATA_IMAGE_TAGS
-        ):
-            return f"non-image data URL on <{tag}>: {stripped[:80]}"
-        return None
+    """Why this URL may not be in a diagram file, or None.
+
+    Allowed: a fragment, an inline image, the approved font host, and on <a> a
+    plain relative link, which loads only when a reader follows it.
+    """
+    # A browser drops tabs and newlines inside a URL and trims controls around it.
+    url = re.sub(r"[\t\n\r]", "", value).strip("".join(map(chr, range(0x21))))
     rels = rel.casefold().split()
-    if tag == "link" and rels == ["preconnect"]:
-        # A connection hint for the approved stylesheet: fetches nothing itself.
-        parsed = urlparse(stripped)
-        if parsed.scheme == "https" and (parsed.hostname or "").casefold() in FONT_PRECONNECT_HOSTS \
-                and parsed.path in ("", "/") and not parsed.query:
-            return None
+    if not url or url.startswith("#"):
+        return None
+    if DATA_IMAGE_RE.match(url) and tag in DATA_IMAGE_TAGS and (tag != "link" or rels in (["icon"], ["shortcut", "icon"])):
+        return None
+    if tag == "a" and RELATIVE_LINK_RE.fullmatch(url):
+        return None
+    if tag == "link" and rels == ["preconnect"] and FONT_PRECONNECT_RE.fullmatch(url):
+        return None
     if tag == "link" and "stylesheet" in rels:
-        if is_approved_google_fonts_stylesheet(stripped):
+        if rels == ["stylesheet"] and is_approved_google_fonts_stylesheet(url):
             return None
-        return f"remote stylesheet is not the approved Google Fonts /css2 URL: {stripped[:80]}"
-    return f"remote reference on <{tag}>: {stripped[:80]}"
+        return f"stylesheet is not the approved Google Fonts /css2 URL: {url[:80]}"
+    return f"reference to another file or host on <{tag}>: {url[:80]}"
 
 
-def normalize_css_escapes(source: str) -> str:
-    source = source.replace("\r\n", "\n").replace("\r", "\n").replace("\f", "\n")
-
-    def replace(match: re.Match[str]) -> str:
+def css_name(raw: str) -> str:
+    def char(match: re.Match[str]) -> str:
         if match.group(1) is None:
-            escaped = match.group(2)
-            return "" if escaped == "\n" else escaped
-        codepoint = int(match.group(1), 16)
-        if codepoint == 0 or codepoint > 0x10FFFF:
-            return "\N{REPLACEMENT CHARACTER}"
-        return chr(codepoint)
+            return match.group(2)
+        code = int(match.group(1), 16)
+        return chr(code) if 0 < code <= 0x10FFFF else "\N{REPLACEMENT CHARACTER}"
 
-    return CSS_ESCAPE_RE.sub(replace, source)
+    return CSS_ESCAPE_RE.sub(char, raw)
 
 
-def check_css_references(parser: DiagramParser, errors: list[str]) -> None:
-    # Match the repository linter's fail-closed treatment of CSS loader syntax.
-    source = normalize_css_escapes("\n".join(parser.styles + parser.css_attributes))
-    # A comment cannot load anything. brand-tokens.py records provenance (the
-    # brand's source site and webfont link) in comments, so leaving them in would
-    # fail every brand-resolved diagram on a URL the browser never fetches.
-    source = CSS_COMMENT_RE.sub(" ", source)
-    # Strip embedded fonts before the loader checks: base64 can contain "//",
-    # which would otherwise read as a protocol-relative remote URL.
-    source = CSS_FONT_DATA_RE.sub(" ", source)
-    found_loader = False
-    if CSS_IMPORT_RE.search(source):
-        errors.append("CSS @import is not allowed")
-        found_loader = True
-    for match in CSS_URL_RE.finditer(source):
-        value = match.group(1).strip().strip("'\"").strip()
-        if not value.startswith("#"):
+def css_tokens(css: str) -> Iterator[tuple[str, str, int, int]]:
+    """(kind, value, start, end) for the parts of CSS that matter here.
+
+    Kinds: comment, string, at, function, url, slashes, name and broken. Strings
+    and comments are read as a browser reads them, so neither can hide the other.
+    What a browser would have to repair is "broken".
+    """
+    css = css.replace("\f", "\n")
+    pos = 0
+    while pos < len(css):
+        start, char = pos, css[pos]
+        if css.startswith("/*", pos):
+            end = css.find("*/", pos + 2)
+            pos = len(css) if end == -1 else end + 2
+            yield ("broken" if end == -1 else "comment"), css[start:pos], start, pos
+        elif char in "\"'":
+            match = CSS_STRING_RE.match(css, pos)
+            pos = match.end() if match else len(css)
+            yield ("string" if match else "broken"), css[start:pos], start, pos
+        elif css.startswith("//", pos):
+            pos += 2
+            yield "slashes", "//", start, pos
+        elif char == "@" and (match := CSS_NAME_RE.match(css, pos + 1)):
+            pos = match.end()
+            yield "at", css_name(match.group(0)).casefold(), start, pos
+        elif match := CSS_NAME_RE.match(css, pos):
+            pos, name = match.end(), css_name(match.group(0)).casefold()
+            if not css.startswith("(", pos):
+                yield "name", name, start, pos
+                continue
+            pos += 1
+            if name != "url":
+                yield "function", name, start, pos
+                continue
+            arg = CSS_URL_ARG_RE.match(css, pos)
+            pos = arg.end() if arg else len(css)
+            value = arg.group(1) if arg else ""
+            value = css_name(value[1:-1]) if value[:1] in {"'", '"'} else value
+            yield ("url" if arg else "broken"), value, start, pos
+        elif char == "\\":
+            pos += 1
+            yield "broken", char, start, pos
+        else:
+            pos += 1
+
+
+def strip_css_comments(css: str) -> str:
+    out, pos = [], 0
+    for kind, _value, start, end in css_tokens(css):
+        if kind == "comment":
+            out.append(css[pos:start])
+            pos = end
+    return "".join(out) + css[pos:]
+
+
+def css_errors(css: str, exported: bool = False) -> list[str]:
+    """Why this CSS could load something. ``exported`` allows the font @import that
+    export_svg.py writes, because a standalone SVG has no <link>."""
+    errors: list[str] = []
+    previous = ""
+    for kind, value, _start, _end in css_tokens(css):
+        if kind == "comment":
+            continue
+        if kind == "broken":
+            errors.append(f"CSS that a browser has to repair: {value[:40]!r}")
+        elif kind == "slashes":
+            errors.append("remote reference in CSS is not allowed")
+        elif kind == "at" and value not in CSS_AT_RULES and not (exported and value == "import"):
+            errors.append(f"CSS @{value} is not allowed")
+        elif kind == "function" and value not in CSS_FUNCTIONS:
+            errors.append(f"CSS {value}() is not allowed")
+        elif kind == "url" and not (
+            value.startswith("#")
+            or CSS_FONT_DATA_RE.fullmatch(value)
+            or (previous == "@import" and is_approved_google_fonts_stylesheet(htmllib.unescape(value)))
+        ):
             errors.append("non-fragment CSS url() is not allowed")
-            found_loader = True
-    if CSS_IMAGE_SET_RE.search(source):
-        errors.append("CSS image-set() is not allowed")
-        found_loader = True
-    if CSS_REMOTE_RE.search(source) and not found_loader:
-        errors.append("remote reference in CSS is not allowed")
+        elif previous == "@import" and kind != "url":
+            errors.append("CSS @import is not allowed")
+        previous = "@import" if (kind, value) == ("at", "import") else kind
+    return errors
+
+
+def check_css_references(parser: DiagramParser, errors: list[str], exported: bool = False) -> None:
+    # Each block on its own: a comment or string left open in one ends with it.
+    for css in parser.styles + parser.css_attributes:
+        # A browser decodes entities in a <style> inside <svg>, and Python does not.
+        for reading in dict.fromkeys((css, htmllib.unescape(css))):
+            errors.extend(e for e in css_errors(reading, exported) if e not in errors)
 
 
 def canonical_controller() -> str:
@@ -415,6 +598,12 @@ def canonical_controller() -> str:
     body = parser.scripts[0]["body"]
     assert isinstance(body, list)
     return normalized_controller("".join(body))
+
+
+def controller_hashes(source: str) -> tuple[str, ...]:
+    """Policy sources for page_guard.py: the canonical motion controller, if the page has it."""
+    bodies = ("".join(map(str, s["body"])) for s in parsed_document(source).scripts if not is_source_block(s))
+    return tuple(page_guard.script_hash(b) for b in bodies if normalized_controller(b) == canonical_controller())
 
 
 def check_svgs(parser: DiagramParser, errors: list[str]) -> None:
@@ -585,16 +774,18 @@ def check_motion(parser: DiagramParser, source: str, errors: list[str]) -> None:
             errors.append("motion file needs a <noscript> explanation of the complete static frame")
 
 
-def safety_errors(source: str, parser: DiagramParser | None = None) -> list[str]:
+def safety_errors(source: str, parser: DiagramParser | None = None, exported: bool = False) -> list[str]:
     """The single-file safety rules alone: nothing executes, nothing loads.
 
-    The exporters run this before they open a page in Chrome or write a file
-    from it.
+    The tools run this on what they open in Chrome and again on what they write.
+    ``exported`` is for the text of a standalone SVG, on its own or inline.
     """
     parser = parser or parsed_document(source)
-    errors = markup_errors(source)
+    errors = [] if exported else encoding_errors(source)
+    errors.extend(markup_errors(source))
     errors.extend(parser.unsafe)
-    check_css_references(parser, errors)
+    errors.extend(f"charset {name!r} is not utf-8" for name in parser.charsets if name.strip().casefold() != "utf-8")
+    check_css_references(parser, errors, exported)
     for tag, rel, value in parser.references:
         finding = reference_error(tag, rel, value)
         if finding:
@@ -603,8 +794,47 @@ def safety_errors(source: str, parser: DiagramParser | None = None) -> list[str]
     return errors
 
 
+def exported_svg_errors(document: str) -> list[str]:
+    """safety_errors() for a standalone SVG file, read both as text and as XML.
+
+    XML gives some markup a meaning it does not have in HTML: a namespace prefix
+    can turn any attribute into a link and any element into a script.
+    """
+    text = document.removeprefix(XML_DECLARATION)
+    errors = ["control character or byte order mark"] if CONTROL_RE.search(text) else []
+    if DOCTYPE_RE.search(text):
+        errors.append("a DOCTYPE is not allowed in an exported SVG")
+    errors.extend(safety_errors(text, exported=True))
+    if errors:
+        return errors
+    parser = DiagramParser()
+
+    def visit(element: ET.Element) -> None:
+        namespace, _, tag = element.tag.rpartition("}")
+        if namespace.lstrip("{") not in {SVG_NS, XHTML_NS} or tag == "script":
+            errors.append(f"<{tag}> is not allowed in an exported SVG")
+        attrs = []
+        for key, value in element.attrib.items():
+            owner, _, name = key.rpartition("}")
+            prefix = {"": "", XLINK_NS: "xlink:", XML_NS: "xml:"}.get(owner.lstrip("{"))
+            if prefix is None:
+                errors.append(f"attribute {name} from an unknown namespace")
+            attrs.append(((prefix or "") + name, value))
+        parser.handle_starttag(tag, attrs)
+        parser.handle_data(element.text or "")
+        for child in element:
+            visit(child)
+        parser.handle_endtag(tag)
+
+    visit(ET.fromstring(document))
+    errors.extend(parser.unsafe)
+    check_css_references(parser, errors, exported=True)
+    errors.extend(filter(None, (reference_error(*reference) for reference in parser.references)))
+    return errors
+
+
 def verify(path: Path) -> list[str]:
-    source = path.read_text(encoding="utf-8")
+    source = read_source(path)
     parser = parsed_document(source)
     errors = safety_errors(source, parser)
     check_svgs(parser, errors)
@@ -620,7 +850,7 @@ def main() -> int:
     for path in args.files:
         try:
             errors = verify(path)
-        except (OSError, UnicodeError) as exc:
+        except (OSError, ValueError) as exc:
             errors = [str(exc)]
         if errors:
             failed = True
