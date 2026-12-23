@@ -6,6 +6,8 @@ ROOT="${BATS_TEST_DIRNAME}/.."
 setup() {
   TMP="$(mktemp -d)"; R="$TMP/repo"
   mkdir -p "$R/scripts"; git -C "$R" init -q
+  # The scanner refuses to run when git has no identity, and a CI machine has none.
+  git -C "$R" config user.name t; git -C "$R" config user.email t@example.com
   cp "$ROOT/scripts/scan-credentials.sh" "$ROOT/scripts/scan_identifiers.py" "$R/scripts/"
   git -C "$R" add -A
 }
