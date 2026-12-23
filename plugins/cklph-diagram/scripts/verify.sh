@@ -186,8 +186,8 @@ for v in dumbbell heatmap; do
   python3 "scripts/verify-$v.py" >/dev/null 2>&1 || { echo "FAIL verify-$v"; fail=1; continue; }
   echo "ok   verify-$v"
 done
-# The inherited examples do not pass the lint, but their text contrast is held
-# at AA. Only a browser can measure it, so a run without Chrome says so.
+# The shipped examples and gallery pages do not pass the brand lint, but their
+# text contrast is held at AA. Only a browser can measure it, so a run without Chrome says so.
 if [ "${ALLOW_NO_BROWSER:-0}" = "1" ]; then
   echo "SKIPPED verify-contrast (ALLOW_NO_BROWSER=1): shipped pages were not measured"
 elif out="$(python3 scripts/verify-contrast.py 2>&1)"; then

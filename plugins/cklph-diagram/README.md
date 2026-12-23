@@ -211,6 +211,13 @@ SVG by hand against the references — the harness is not a diagram generator.
 
 ## Status
 
+**The shipped examples do not yet meet the brand lint.** All 167
+`assets/example-*.html` files and all 59 gallery pages fail `lint-a11y.py`. The
+examples have labels under 12px, no prose alternative, no high-contrast variant
+and colours that are not brand tokens. Their text contrast does meet AA, and
+`verify.sh` holds it there. Use them to study layout. Do not publish one or copy
+its values.
+
 Phase 1 of the scoping spec is complete and verified, and the skill is synced
 with upstream 2.6.46. Phases 2–4 (the rest of the a11y hardening across the 167 inherited
 example assets, whose text contrast is done, the orthogonal connector routing engine, and the remaining new

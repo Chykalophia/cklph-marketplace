@@ -25,7 +25,8 @@ this forked from.
 
 - The browser check measures the contrast of all visible text against the colours
   painted behind it, so faded text, paper on paper and text on a node are caught.
-- `scripts/verify-contrast.py`, run by `verify.sh`, measures every shipped page.
+- `scripts/verify-contrast.py`, run by `verify.sh`, measures every shipped
+  page, all of `gallery/` included.
 - `scripts/test-lint.py` and `scripts/test-extractors.py`.
 - A commands table in the README.
 
@@ -41,12 +42,17 @@ this forked from.
   with an earlier scaffold fail A8 until `scaffold.py` runs on them again.
 - `check.py` measures a true 375px page and checks the whole drawn route.
 - The docs say what the scripts check and that a person reviews the rest.
+- The README and `SKILL.md` say plainly that the shipped examples do not yet meet
+  the brand lint.
 
 ### Fixed
 
 - Text contrast in the shipped examples, the gallery index, the icon page and the
   style lab. The dark bar, Gantt and scatter examples drew light text on a light
   canvas.
+- Text contrast in 12 gallery pages, fixed in their build scripts. The caption of
+  Dark Node UI ran off its canvas, the sparklines of Annotated Report covered their
+  labels, and Depth of Field now names its blurred nodes in the prose.
 - The full examples put cards at heading level 2, and a keyboard can reach their
   scrollers.
 - The gallery index scrolls on a short window instead of hiding the preview.

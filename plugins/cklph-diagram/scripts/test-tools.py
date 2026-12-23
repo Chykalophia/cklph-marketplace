@@ -374,6 +374,16 @@ def test_fonts(tmp: Path) -> None:
     case("non-font data in CSS is still rejected", sc.returncode != 0, sc.stdout[-200:])
 
 
+def test_contrast_gate_covers_every_page() -> None:
+    spec = importlib.util.spec_from_file_location("verify_contrast", ROOT / "scripts/verify-contrast.py")
+    vc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(vc)
+    pages = {p for d in ("gallery", "skills/diagram/assets") for p in (ROOT / d).rglob("*.html")}
+    missed = sorted(str(p.relative_to(ROOT)) for p in pages - set(vc.shipped()))
+    case("the contrast gate measures every page in the gallery and the assets", bool(pages) and not missed,
+         f"{len(missed)} left out: {missed[:3]}")
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
@@ -385,6 +395,7 @@ def main() -> int:
         test_fonts(tmp)
         test_safety(tmp)
         test_svg_css()
+        test_contrast_gate_covers_every_page()
         test_dotted_names(tmp)
         test_failed_chrome(tmp)
         if not STATIC:
