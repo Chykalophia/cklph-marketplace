@@ -53,6 +53,7 @@ Situation → skill. Every cklph-os skill except this one has a row here (STANDA
 | New feature scope with gaps across users, devices, edges | `survey` |
 | New or inherited client codebase or site | `survey` (brownfield mode → gap register) |
 | Bug, failing test, unexpected behavior | `debugging` |
+| A chore with a pass/fail check to run to the finish, no check-ins | `goal` (Ralph loop) |
 | UI does the wrong thing but every function works | `click-path-audit` |
 | UI bug or console error in a running app | `browser-debug` |
 | Contract or API surface shared by parallel work | `api-design` |
