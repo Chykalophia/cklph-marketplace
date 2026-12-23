@@ -275,8 +275,9 @@ def width_cases() -> list[str]:
         if got != width:
             failed.append(f"measured at {width}px")
         print(f"{'ok  ' if got == width else 'FAIL'} the page is measured at {width}px")
-    frame = check.browser_check.FRAME
-    check.browser_check.FRAME = frame.replace("{width}px", "500px")
+    guard = check.browser_check.page_guard
+    frame = guard.FRAME
+    guard.FRAME = frame.replace("{width}px", "500px")
     try:
         check.browser_check.measure(chrome, page, 375)
         failed.append("wrong width refused")
@@ -284,7 +285,7 @@ def width_cases() -> list[str]:
         if "500px" not in str(exc):
             failed.append("wrong width refused")
     finally:
-        check.browser_check.FRAME = frame
+        guard.FRAME = frame
     print(f"{'FAIL' if 'wrong width refused' in failed else 'ok  '} a page laid out at another width is refused")
     return failed
 
@@ -315,6 +316,30 @@ def paint_cases() -> list[str]:
         print(f"{'ok  ' if ok else 'FAIL'} contrast probe: {text}")
         if not ok:
             failed.append(text)
+    return failed
+
+
+MOTION_PAGE = ROOT / "skills/diagram/assets/example-queue-animated.html"
+
+
+def motion_cases() -> list[str]:
+    """Contrast is read as a reader meets an animated page: running, from step 0."""
+    page = MOTION_PAGE.read_text(encoding="utf-8")
+    hidden = ".motion-ready [data-motion-item] {\n      opacity: 0;"
+    late = '<text x="40" y="40" font-size="16" fill="#eeeeee">pale in step 3</text>'
+    third = re.search(r'<g data-motion-item data-step="3"[^>]*>', page)
+    assert hidden in page and third
+    failed = []
+    for name, html, want in (
+        ("steps that wait at opacity 0 pass", page, False),
+        ("steps that wait at opacity .12 are reported", page.replace(hidden, hidden.replace("0;", ".12;")), True),
+        ("pale text that a later step brings in is reported", page.replace(third.group(0), third.group(0) + late), True),
+    ):
+        faint = check.browser_check.measure(check.browser_check.find_chrome(), html, 1440)["faint"]
+        ok = bool(faint) == want
+        print(f"{'ok  ' if ok else 'FAIL'} {name}")
+        if not ok:
+            failed.append(name)
     return failed
 
 
@@ -353,7 +378,7 @@ def main() -> int:
             if not ok:
                 failures.append(name)
     if not static:
-        failures += width_cases() + paint_cases()
+        failures += width_cases() + paint_cases() + motion_cases()
     print(f"\n{'all cases pass' if not failures else f'{len(failures)} case(s) failed'}")
     return 1 if failures else 0
 

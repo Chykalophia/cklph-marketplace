@@ -1,7 +1,7 @@
 /* Line-style bake engine. Runs once in headless Chrome, driven by bake.py.
  *
  * It reads the rendered diagram, decides what to draw for the requested line
- * style, and reports patches as JSON in a pre element (id cklph-bake-out). It never
+ * style, and passes the patches to the report function in its config. It never
  * edits the page: bake.py applies the patches to the source text, so the
  * deliverable carries plain SVG and no script.
  *
@@ -406,6 +406,5 @@
     report.shapes = n;
     report.total = all.length;
   }
-  var pre = document.createElement("pre"); pre.id = "cklph-bake-out"; pre.textContent = JSON.stringify(report);
-  document.body.appendChild(pre);
+  CFG.report(report);
 })();

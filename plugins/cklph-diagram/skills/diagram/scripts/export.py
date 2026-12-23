@@ -43,6 +43,8 @@ sys.path.insert(0, str(HERE))
 import bake  # noqa: E402
 import browser_check  # noqa: E402
 import export_svg  # noqa: E402
+import page_guard  # noqa: E402
+import self_check  # noqa: E402
 
 HOLD_S = 1.0       # each step holds this long
 FADE_S = 0.35      # cross-fade between steps
@@ -52,7 +54,10 @@ GIF_WIDTH_CAP = 1200  # px: email clients choke on very large GIFs
 
 
 def standalone_svg(html_path: Path, line: str | None = None, fills: str = "flat") -> str:
-    text = html_path.read_text(encoding="utf-8")
+    try:
+        text = self_check.read_source(html_path)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     line = line or bake.declared_line(text)
     if line and line != "clean":
         text, _ = bake.bake_text(html_path, text, line, fills)
@@ -93,19 +98,16 @@ def render_png(svg: str, out: Path, scale: float, extra_css: str = "") -> Path:
     page = (f"<!DOCTYPE html><html><head><meta charset='utf-8'><style>"
             f"html,body{{margin:0;padding:0;background:transparent}} svg{{display:block}} {extra_css}"
             f"</style></head><body>{sized}</body></html>")
+    errors = self_check.safety_errors(page, exported=True)
+    if errors:
+        raise SystemExit(f"{out.name}: the drawing fails the safety check: {'; '.join(errors[:3])}")
     with tempfile.TemporaryDirectory() as tmp:
-        f = Path(tmp) / "frame.html"
-        f.write_text(page, encoding="utf-8")
         shot = Path(tmp) / "shot.png"
         why = ""
         for _attempt in range(2):
             shot.unlink(missing_ok=True)
             try:
-                run = subprocess.run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars",
-                                "--default-background-color=00000000", f"--force-device-scale-factor={scale}",
-                                f"--window-size={w},{h}", "--virtual-time-budget=5000",
-                                f"--screenshot={shot}", f.as_uri()],
-                                     capture_output=True, text=True, timeout=45)
+                run = page_guard.screenshot(chrome, page, shot, width=w, height=h, scale=scale, timeout=45)
             except subprocess.TimeoutExpired:
                 why = "timed out"
                 continue

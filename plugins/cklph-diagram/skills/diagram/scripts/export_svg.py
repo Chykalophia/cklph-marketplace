@@ -19,8 +19,9 @@ Fixes the export gaps that make a fragment unsafe to open or inline:
 4. HTML-only attribute syntax (``<g data-motion-item>``, ``data-step=1``) is
    rewritten as XML so the standalone file parses.
 
-A source that breaks the single-file safety rules (self_check.py) is refused: an
-export must never carry markup that runs or loads something.
+A source that breaks the single-file safety rules (self_check.py) is refused, and
+so is a result that does: an export must never carry markup that runs or loads
+something. Its one request is the Google Fonts @import.
 
 The algorithm matches ``references/export.md``. No third-party deps.
 """
@@ -68,7 +69,6 @@ SVG_TYPE_PREFIX_RE = re.compile(r"^svg(?![\w-])", re.IGNORECASE)
 # `stroke="currentColor"` reads `color`, and text without its own font rule
 # reads `font-family`.
 BODY_INHERITED_RE = re.compile(r"(?:^|;)\s*(color|font-family)\s*:\s*([^;]+)", re.IGNORECASE)
-CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
 
 # HTML-only attribute syntax that strict XML rejects: a valueless attribute
 # (`<g data-motion-item>`) or an unquoted value (`data-step=1`).
@@ -94,7 +94,6 @@ DEFS_ID_TAGS = (
 )
 
 STYLE_BLOCK_RE = re.compile(r"<style\b[^>]*>(.*?)</style>", re.IGNORECASE | re.DOTALL)
-SVG_BLOCK_RE = re.compile(r"<svg\b[^>]*>.*?</svg>", re.IGNORECASE | re.DOTALL)
 RULE_RE = re.compile(r"([^{}]+)\{([^{}]*)\}", re.DOTALL)
 # At-rules whose body is itself a list of rules.
 NESTED_AT_RULE_RE = re.compile(r"@(?:media|supports|container|layer)\b", re.IGNORECASE)
@@ -117,10 +116,10 @@ def slug_for(path: Path) -> str:
 
 
 def extract_first_svg(html: str) -> str:
-    match = SVG_BLOCK_RE.search(html)
-    if not match:
-        raise ValueError("no <svg> block found in source")
-    return match.group(0)
+    for tag, start, end in self_check.elements(html):
+        if tag == "svg":
+            return html[start:end]
+    raise ValueError("no <svg> block found in source")
 
 
 def _xml_start_tag(match: re.Match[str]) -> str:
@@ -296,31 +295,29 @@ def scoped_rules(css: str, root_id: str, context: str = "") -> list[str]:
     return kept
 
 
+def page_styles(html: str) -> list[str]:
+    return [STYLE_BLOCK_RE.sub(r"\1", html[start:end])
+            for tag, start, end in self_check.elements(html) if tag == "style"]
+
+
 def diagram_css_from_html(html: str, root_id: str) -> str:
     """Filter page <style> rules down to diagram rules, scoped under root_id."""
     kept: list[str] = []
-    for block in STYLE_BLOCK_RE.findall(html):
+    for block in page_styles(html):
         # A comment before a rule would otherwise become part of its selector
         # (`/* Tokens */ :root` is not recognised as `:root`).
-        block = CSS_COMMENT_RE.sub("", block)
+        block = self_check.strip_css_comments(block)
         # Escape rule text before it lands in SVG XML (e.g. content:"R&D").
         kept.extend(escape_css_for_xml(rule) for rule in scoped_rules(block, root_id))
     return "\n      ".join(kept)
 
 
-FONT_LINK_RE = re.compile(
-    r"<link\b[^>]*\bhref=[\"'](https://fonts\.googleapis\.com/css2?\?[^\"']+)[\"']",
-    re.IGNORECASE,
-)
-
-
 def fonts_import_from_html(html: str) -> str:
     """The source page's own Google Fonts stylesheet as an @import, else the fallback."""
-    match = FONT_LINK_RE.search(html)
-    if not match:
-        return GOOGLE_FONTS_IMPORT
-    url = match.group(1).replace("&amp;", "&").replace("&", "&amp;").replace("'", "%27")
-    return f"@import url('{url}');"
+    for tag, _rel, value in self_check.parsed_document(html).references:
+        if tag == "link" and self_check.is_approved_google_fonts_stylesheet(value):
+            return f"@import url('{value.replace('&', '&amp;')}');"
+    return GOOGLE_FONTS_IMPORT
 
 
 def merge_style_into_defs(svg: str, style_css: str, fonts_import: str = GOOGLE_FONTS_IMPORT) -> str:
@@ -459,6 +456,11 @@ def export_svg_document(html: str, source_path: Path) -> str:
         ET.fromstring(document)
     except ET.ParseError as exc:
         raise ValueError(f"exported SVG is not well-formed XML: {exc}") from exc
+    # The checked source is not the exported text: the drawing was cut out of it,
+    # rewritten as XML and given new CSS. So the result is checked as it is.
+    errors = self_check.exported_svg_errors(document)
+    if errors:
+        raise ValueError(f"the exported SVG fails the safety check: {'; '.join(errors[:3])}")
     return document
 
 
@@ -488,7 +490,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
-        html = source.read_text(encoding="utf-8")
+        html = self_check.read_source(source)
         document = export_svg_document(html, source)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)

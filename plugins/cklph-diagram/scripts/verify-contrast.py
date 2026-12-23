@@ -8,8 +8,9 @@ Each page is drawn at 1440px. Every visible text node, in HTML and in SVG, is
 compared with the colours painted behind it: 4.5:1, or 3:1 for large text. The
 measurement is the one check.py uses, so its limits apply here too: it does not
 follow filters (so blurred text is measured as if it were sharp), masks or blend
-modes, and it skips aria-hidden text inside an
-SVG. The style lab is measured in its light and dark themes.
+modes, and it skips aria-hidden text inside an SVG. An animated page is measured
+with its controller running, at step 0 and at every step after it; a step that is
+still at opacity 0 is skipped until it shows. The style lab is measured in its light and dark themes.
 
 Exits 1 on any failing node, and on any page that could not be measured.
 """
@@ -30,6 +31,8 @@ LAB = GALLERY / "lab/diagram-lab.html"
 WIDTH = 1440
 # Each worker is a whole browser. More than this starves a small CI runner.
 WORKERS = 2
+# Pages with a script of their own. Any other page may run only the motion controller.
+SCRIPTED = {LAB, ASSETS / "index.html"}
 
 
 def shipped() -> list[Path]:
@@ -52,7 +55,10 @@ def findings(chrome: str, path: Path) -> list[str]:
     out = []
     try:
         for name, html in variants(path):
-            for node in browser_check.measure(chrome, html, WIDTH)["faint"]:
+            result = browser_check.measure(chrome, html, WIDTH, page_scripts=path in SCRIPTED)
+            if not result["read"]:
+                out.append(f"{name}: no visible text was found, so nothing was measured")
+            for node in result["faint"]:
                 ratio = f"{node['ratio']:.2f}:1" if node["known"] else "unmeasurable"
                 out.append(f"{name}: \"{node['s']}\" {ratio}, needs {node['need']}:1")
     except (OSError, RuntimeError, ValueError) as exc:

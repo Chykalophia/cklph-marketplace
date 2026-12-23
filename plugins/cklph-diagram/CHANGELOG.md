@@ -14,7 +14,19 @@ this forked from.
 
 - `self_check.py` accepts only the markup it knows, so a script inside an SVG
   `<style>`, an odd attribute or a parser difference can no longer pass. The bake
-  and export scripts apply the same rules before they write a file.
+  and export scripts apply the same rules before they write a file, and again to
+  what they write.
+- The safety rules are allow lists: CSS functions and at-rules, SMIL targets,
+  the approved font host. Every `srcset` candidate is read, strings and comments in
+  CSS are read as a browser reads them, and only UTF-8 is accepted. A reference to
+  a local file or another host is refused, except a plain relative link on `<a>`.
+- `export_svg.py` never lifts an SVG, a style or a font link out of a comment or an
+  attribute.
+- `page_guard.py` opens every page in Chrome inside a sandboxed frame with a content
+  security policy: no page script, no request except Google Fonts, no local file.
+  It holds even when the safety rules miss something.
+- The browser check takes its result only from its own script, so a page cannot
+  report a pass for itself.
 - `install.sh --bundle` packs tracked files and the four shipped brands only. A
   client brand or a licensed font never enters the bundle.
 - `install.sh --uninstall` refuses while the installed copy holds a brand file
@@ -60,6 +72,10 @@ this forked from.
 - Mermaid names with hyphens, sources with dots in the name, self-loops in
   `layout.py`, and a stale PNG after a failed export.
 - References no longer name checks that this fork does not ship.
+- Steps that wait in an animated diagram are fully hidden instead of faded to 12%,
+  which left text on screen that nobody could read. The contrast check reads
+  animated pages while they run, at every step.
+- `export_svg.py` exports a diagram that has an SVG nested inside its SVG.
 
 ### Removed
 

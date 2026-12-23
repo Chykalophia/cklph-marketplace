@@ -151,6 +151,9 @@ echo "=============================================="
 # PNG size and a GIF/MP4 that actually animates.
 python3 scripts/test-tools.py $test_flag | tail -1
 python3 scripts/test-tools.py $test_flag >/dev/null || fail=1
+# Hostile pages against the safety checker, then against page_guard.py with the
+# checker switched off.
+if out="$(python3 scripts/test-page-guard.py $test_flag 2>&1)"; then echo "$out" | tail -1; else echo "$out" | grep '^FAIL' || true; echo "$out" | tail -1; fail=1; fi
 # The importers read files that other people made, so their limits and their
 # refusals are tested as well as their output.
 if out="$(python3 scripts/test-extractors.py 2>&1)"; then echo "$out" | tail -1; else echo "$out" | grep '^FAIL' || true; echo "$out" | tail -1; fail=1; fi
