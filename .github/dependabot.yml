@@ -1,0 +1,18 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: npm
+    directories:
+      - /plugins/vuln-intel-ext
+      - /plugins/cklph-regression-watch
+      - /docs/proof/testing/rollback-harness
+      - /docs/proof/architecture/dependency-cruiser
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
