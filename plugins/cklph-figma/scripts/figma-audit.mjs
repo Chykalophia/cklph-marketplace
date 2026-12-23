@@ -571,8 +571,13 @@ function need(a, keys) {
   for (const k of keys) if (!a[k] || a[k] === true) throw new Error('missing --' + k);
 }
 
-/** Uploads files with ClickUp MCP upload tickets; returns { shots, failed }. */
-export async function uploadWithTickets(tickets, dir, fetchImpl) {
+const UPLOAD_TIMEOUT_MS = 60000;
+
+/**
+ * Uploads files with ClickUp MCP upload tickets; returns { shots, failed }. onShot(shots) runs after
+ * each success: a ticket works once, so a URL the caller has not saved yet cannot be fetched again.
+ */
+export async function uploadWithTickets(tickets, dir, fetchImpl, onShot = () => {}) {
   const doFetch = fetchImpl || fetch;
   const shots = {};
   const failed = [];
@@ -588,13 +593,15 @@ export async function uploadWithTickets(tickets, dir, fetchImpl) {
       const form = new FormData();
       const type = t.file.endsWith('.json') ? 'application/json' : 'image/png';
       form.append(t.multipart_field || 'attachment', new Blob([fs.readFileSync(file)], { type }), t.file);
-      const res = await doFetch(t.upload_url, { method: 'POST', headers: { 'X-Upload-Ticket': t.upload_ticket }, body: form });
+      const res = await doFetch(t.upload_url, { method: 'POST', headers: { 'X-Upload-Ticket': t.upload_ticket }, body: form, signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) });
       const body = await res.json().catch(() => ({}));
       if (!res.ok || !body.url) throw new Error('HTTP ' + res.status + ' ' + JSON.stringify(body).slice(0, 200));
       shots[t.file.replace(/\.[a-z]+$/, '')] = { url: body.url, thumb: body.thumbnail_small || body.url, id: body.id };
     } catch (e) {
       failed.push({ file: t.file, error: e.message });
+      continue;
     }
+    onShot(shots);
   }
   return { shots, failed };
 }
@@ -755,9 +762,11 @@ async function main(argv) {
   }
   if (cmd === 'upload') {
     need(a, ['tickets', 'dir', 'out']);
-    const { shots, failed } = await uploadWithTickets(readJson(a.tickets), a.dir);
+    // Read and write the output before the first upload: a bad --out must not cost the tickets.
     const prev = fs.existsSync(a.out) ? readJson(a.out) : {};
-    fs.writeFileSync(a.out, JSON.stringify({ ...prev, ...shots }, null, 1));
+    const save = (done) => fs.writeFileSync(a.out, JSON.stringify({ ...prev, ...done }, null, 1));
+    save({});
+    const { shots, failed } = await uploadWithTickets(readJson(a.tickets), a.dir, undefined, save);
     process.stdout.write(JSON.stringify({ uploaded: Object.keys(shots), failed }, null, 1) + '\n');
     return failed.length ? 1 : 0;
   }

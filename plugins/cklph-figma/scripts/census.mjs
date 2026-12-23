@@ -22,8 +22,9 @@
 //   off-scale radius  only when DESIGN.md has `rounded` tokens
 //   off-scale spacing only when DESIGN.md has `spacing` tokens
 // A value under --min-share percent of its kind (default 0.5) is counted as rare, not a finding.
-// A color the parser can't read is listed as unreadable, never dropped silently. A typography
-// size such as clamp() can't be compared and is named under "Not checked".
+// A color the parser can't read is listed as unreadable, never dropped silently. A color token
+// it can't read, or a typography size such as clamp(), can't be compared and is named under
+// "Not checked".
 //
 // Exit codes: 0 nothing off-token, 2 findings, 1 bad input.
 // Node 22 or later, no dependencies.
@@ -70,7 +71,7 @@ export function familyKey(stack) {
   return stack.split(',')[0].trim().replace(/^["']|["']$/g, '').replace(/\s+(variable|vf)$/i, '').toLowerCase();
 }
 
-/** The token sets a census is compared with. Unresolvable or non-color values are skipped. */
+/** The token sets a census is compared with. Values that cannot be read are named in `dropped`. */
 export function tokensFrom(tree) {
   const resolve = (v, seen = new Set()) => {
     const m = typeof v === 'string' && v.match(/^\{colors\.([^}]+)\}$/);
@@ -80,13 +81,19 @@ export function tokensFrom(tree) {
     return resolve(tree.colors?.[m[1]], seen);
   };
   const colors = [];
+  const dropped = [];
   for (const [name, raw] of Object.entries(tree.colors || {})) {
-    const c = parseColor(String(resolve(raw) ?? ''));
-    if (c && c.a > 0) colors.push({ name, color: composite(c, { r: 255, g: 255, b: 255, a: 1 }) });
+    let c;
+    try {
+      c = parseColor(resolve(raw));
+    } catch {
+      dropped.push(`color: ${name} is ${typeof raw === 'string' ? raw : JSON.stringify(raw)}, not a color this can read, so not compared`);
+      continue;
+    }
+    if (c.a > 0) colors.push({ name, color: composite(c, { r: 255, g: 255, b: 255, a: 1 }) });
   }
   const families = new Set();
   const sizes = [];
-  const dropped = [];
   for (const [name, t] of Object.entries(tree.typography || {})) {
     if (t && typeof t === 'object') {
       if (t.fontFamily) families.add(familyKey(String(t.fontFamily)));

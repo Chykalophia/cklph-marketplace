@@ -7,7 +7,8 @@
 // grouped, what the report links to, and what a recheck calls each change.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync, execFileSync } from 'node:child_process';
+import http from 'node:http';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -720,6 +721,42 @@ test('brand fonts match regardless of case', async () => {
 test('layer names cannot smuggle ImageMagick escapes into captions', () => {
   assert.equal(magickText('%[fx:6*7] 50%'), '%%[fx:6*7] 50%%');
   assert.equal(magickText('@/etc/passwd'), ' @/etc/passwd');
+});
+
+test('upload saves each URL as it arrives, and a bad --out stops it before a ticket is spent', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'figma-audit-'));
+  const out = path.join(dir, 'shots.json');
+  for (const f of ['a.png', 'b.png']) fs.writeFileSync(path.join(dir, f), 'png');
+  let hits = 0;
+  let savedBeforeSecond;
+  const server = http.createServer((req, res) => {
+    hits++;
+    if (hits === 2) savedBeforeSecond = JSON.parse(fs.readFileSync(out, 'utf8'));
+    req.resume().on('end', () => res.end(JSON.stringify({ id: String(hits), url: 'https://x.test/' + hits })));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const upload_url = 'http://127.0.0.1:' + server.address().port;
+    fs.writeFileSync(path.join(dir, 'tickets.json'), JSON.stringify(['a.png', 'b.png'].map((file) => ({ file, upload_url, upload_ticket: 'T' }))));
+    const run = () => new Promise((r) => spawn(process.execPath, [CLI, 'upload', '--tickets', path.join(dir, 'tickets.json'), '--dir', dir, '--out', out], { stdio: 'ignore' }).on('close', r));
+    fs.writeFileSync(out, '{ not json');
+    assert.equal(await run(), 1);
+    assert.equal(hits, 0);
+    fs.writeFileSync(out, '{"old":{"url":"https://x.test/old"}}');
+    assert.equal(await run(), 0);
+    assert.deepEqual(Object.keys(savedBeforeSecond), ['old', 'a']);
+    assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(out, 'utf8'))), ['old', 'a', 'b']);
+  } finally {
+    server.close();
+  }
+});
+
+test('upload gives each request a time limit', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'figma-audit-'));
+  fs.writeFileSync(path.join(dir, 'a.png'), 'png');
+  let signal;
+  await uploadWithTickets([{ file: 'a.png', upload_url: 'https://up.test', upload_ticket: 'T' }], dir, async (url, init) => { signal = init.signal; return { ok: false, status: 500, json: async () => ({}) }; });
+  assert.ok(signal instanceof AbortSignal);
 });
 
 test('upload refuses a ticket that names a file outside the folder', async () => {

@@ -42,6 +42,13 @@ test('toPx reads px, rem and bare numbers', () => {
   assert.equal(toPx('clamp(1rem, 2vw, 2rem)'), null);
 });
 
+test('an unreadable color token is named and skipped, and the rest are still compared', () => {
+  const t = tokensFrom({ colors: { navy: '#09182f', gone: '{colors.missing}', hue: 'hsl(0 100% 50%)', loop: '{colors.loop}', group: { a: '#fff' } } });
+  assert.deepEqual(t.colors.map((c) => c.name), ['navy']);
+  assert.deepEqual(t.dropped.map((d) => d.split(' ')[1]), ['gone', 'hue', 'loop', 'group']);
+  assert.ok(analyze(census(), t).skipped.some((s) => s.includes('{colors.missing}')));
+});
+
 test('a color within 2 Delta E of a token is the token, not a finding', () => {
   const r = analyze(census(), tokens());
   assert.equal(find(r, 'off-token color', '#09182f'), undefined);
