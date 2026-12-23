@@ -33,7 +33,7 @@ ID=$("${CLAUDE_PLUGIN_ROOT}/scripts/cwp" wp post create --post_type=page --post_
 "${CLAUDE_PLUGIN_ROOT}/scripts/cwp" wp post meta update 218 _wp_page_template default
 ```
 
-## Protected / large / serialized meta
+## Protected / large / array meta
 
 For `_*` keys, big JSON blobs, or anything with quotes/backslashes, **do not** pass the value on the
 command line — use the streamed write so it is `wp_slash()`-ed correctly:
@@ -44,8 +44,18 @@ command line — use the streamed write so it is `wp_slash()`-ed correctly:
 ```
 
 Why: `_*` keys are REST-hidden, and WP's `update_metadata()` unslashes — passing a raw blob mangles
-backslashes/quotes. `cwp meta-write` base64-streams over stdin and `wp_slash`es server-side. See the
-gotchas in `wp-connect` (@../wp-connect/references/hosting-gotchas.md).
+backslashes/quotes. `cwp meta-write` base64-streams over stdin and `wp_slash`es server-side. The
+server checks the byte count before it writes and reads the value back; exit 2 means it did not
+confirm. See the gotchas in `wp-connect` (@../wp-connect/references/hosting-gotchas.md).
+
+Some keys hold a PHP array (`_elementor_page_settings`, ACF groups). Plain `meta-read` refuses those,
+and `meta-write` refuses to put text over one. Use `--json` on both. `_elementor_data` is a JSON
+**string**, so leave the flag off for it:
+
+```bash
+"${CLAUDE_PLUGIN_ROOT}/scripts/cwp" meta-read  --json 218 _elementor_page_settings settings.json
+"${CLAUDE_PLUGIN_ROOT}/scripts/cwp" meta-write --json 218 _elementor_page_settings settings.json
+```
 
 ## Seed data (reviews, terms, etc.)
 

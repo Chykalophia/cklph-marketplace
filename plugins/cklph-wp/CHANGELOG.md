@@ -3,6 +3,27 @@
 All notable changes to `cklph-wp` are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com); versioning follows [SemVer](https://semver.org).
 
+## [0.4.0] — 2026-12-23
+
+### Security
+- **`./.cklph-wp` is read as data, not sourced.** It comes with the project, so any `cwp` command in
+  someone else's folder ran their shell code. `cwp` now takes only `KEY=VALUE` lines for
+  `CKLPH_WP_HOST`, `CKLPH_WP_MUX`, `CKLPH_WP_PERSIST` and `CKLPH_WP_MAXLIFE`, and exits 2 on anything
+  else. Export other variables, `CKLPH_WP_CM` included, in your shell.
+- A host that starts with `-` is rejected: ssh reads it as an option. The watchdog gets its values as
+  arguments instead of spliced into a command string.
+
+### Added
+- `meta-read --json` and `meta-write --json` round-trip array (serialized) meta.
+
+### Fixed
+- **`meta-write` could blank a page and exit 0.** A payload the gateway dropped was written as an empty
+  value. The server now checks the byte count before it writes, reads the value back, and `cwp` exits 2
+  unless the server confirms.
+- Plain `meta-read` printed a PHP dump for an array, and `meta-write` then replaced the array with that
+  text. Both now stop and name `--json`.
+- `put` says the file is missing when the remote size check fails, instead of exiting with no message.
+
 ## [0.3.2] — 2026-11-25
 
 ### Fixed

@@ -12,7 +12,7 @@ you write *correct* code for *this* install instead of generic code.
 
 ## Where it lives
 `./.cklph-wp.d/site-profile.md`. Project-scoped, committed, loaded at task start. One per site.
-The `.d` matters: `./.cklph-wp` is the connection-config **file** that `cwp` sources, so it can't also
+The `.d` matters: `./.cklph-wp` is the connection-config **file** that `cwp` reads, so it can't also
 be a directory (if it is, `cwp` loads no config and warns).
 
 ## Generate the baseline
