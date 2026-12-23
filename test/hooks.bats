@@ -616,6 +616,78 @@ make_clean_repo() {  # a repo with one commit, whose SKILL.md is then broken in 
   done
 }
 
+@test "pre-commit-gate: asks to stage first when another git command changes the index (exit 2)" {
+  make_clean_repo
+  git -C "$REPO" branch feature
+  for c in 'git merge --squash feature' 'git merge --no-commit feature' 'git cherry-pick -n feature' \
+           'git cherry-pick --no-commit feature' 'git revert -n HEAD' 'git checkout feature -- skills' \
+           'git checkout feature skills' 'git restore --source=feature --staged --worktree skills' \
+           'git restore -S skills' 'git reset --soft HEAD~1' 'git reset skills' 'git apply --index p.patch' \
+           'git apply --cached p.patch' 'git rm --cached skills/x/SKILL.md' 'git stash pop --index' \
+           'git add -A && git restore --staged skills' "bash -c 'git reset -q'" 'out=$(git reset)' \
+           'git ls-files -m | xargs git add' 'find . -name "*.md" -exec git add {} \;'; do
+    gate "$c && git commit -m x" "$REPO"
+    [ "$status" -eq 2 ] || { echo "not blocked: $c" >&2; return 1; }
+    has "Stage in one call"
+  done
+}
+
+@test "pre-commit-gate: git commands that leave the index alone, or come after the commit, pass (exit 0)" {
+  make_clean_repo
+  git -C "$REPO" branch feature
+  mkdir "$TMP/other"; git -C "$TMP/other" init -q
+  for c in 'git checkout -b new' 'git checkout -b new feature' 'git checkout feature' 'git checkout -- skills' \
+           'git checkout skills sub' 'git restore skills' 'git fetch' 'git merge feature' 'git stash list' \
+           'git cherry-pick feature' "git -C $TMP/other reset" 'git log -n 1'; do
+    gate "$c && git commit -m x" "$REPO"
+    [ "$status" -eq 0 ] || { echo "blocked: $c: $output" >&2; return 1; }
+  done
+  gate 'git commit -m x && git add -A && git reset' "$REPO"
+  [ "$status" -eq 0 ]
+}
+
+@test "pre-commit-gate: quoted text that mentions a commit is not one, a live \$( ) or backtick is" {
+  make_bad_repo
+  mkdir "$TMP/clean"; git -C "$TMP/clean" init -q
+  for c in "git commit -m 'use \`cd app && git commit\` here'" 'git commit -m "say \`cd repo && git commit\`"' \
+           "gh pr create --body 'Run \`git -C \$DIR commit\` first'" "grep -rn 'x=\$(git -C \"\$d\" commit' src"; do
+    gate "$c" "$TMP/clean"
+    [ "$status" -eq 0 ] || { echo "blocked: $c: $output" >&2; return 1; }
+  done
+  for c in 'echo "$(git commit -m "it'"'"'s")"' 'x=`git commit -m x`' 'echo "`git commit -m x`"' \
+           'x=${A:-$(git commit -m x)}' $'x="$(\n  # don\'t stop\n  git commit -m x\n)"' $'x="`\ngit commit -m x\n`"' \
+           'x=$(echo $(git commit -m x))' $'x=$(cat <<EOF\nit\'s\nEOF\ngit commit -m x)'; do
+    gate "$c" "$REPO"
+    [ "$status" -eq 2 ] || { echo "not gated: $c" >&2; return 1; }
+    has "colon-space"
+  done
+}
+
+@test "pre-commit-gate: an add of a quoted \$ path, and a cd to the repo top, are checked in one call (exit 2)" {
+  make_clean_repo
+  mkdir "$REPO/skills/\$id"; cp "$REPO/skills/x/SKILL.md" "$REPO/skills/\$id/SKILL.md"
+  for c in "git add 'skills/\$id/SKILL.md' && git commit -m x" 'git add "skills/\$id" && git commit --mess x' \
+           'cd "$(git rev-parse --show-toplevel)" && git add skills && git commit -m x' \
+           'git add "$(git rev-parse --show-toplevel)/skills" && git commit -m x'; do
+    gate "$c" "$REPO/sub"
+    [[ "$c" == *show-toplevel* ]] || gate "$c" "$REPO"
+    [ "$status" -eq 2 ] || { echo "not blocked: $c" >&2; return 1; }
+    has "colon-space"
+  done
+}
+
+@test "pre-commit-gate: the replay writes no shared index in a split-index repo" {
+  make_clean_repo
+  git -C "$REPO" config core.splitIndex true; git -C "$REPO" update-index --split-index
+  # Enough entries that git would write a new shared file.
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo "$i" > "$REPO/f$i.md"; done
+  local before; before=$(ls "$REPO/.git" | sort)
+  gate 'git add -A && git commit -m x' "$REPO"
+  [ "$status" -eq 2 ]
+  has "colon-space"
+  [ "$before" = "$(ls "$REPO/.git" | sort)" ]
+}
+
 @test "pre-commit-gate: an add never runs the shell text around it" {
   make_clean_repo
   gate "git add \"\$(touch $TMP/ran)\" && git commit -m x" "$REPO"

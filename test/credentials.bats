@@ -23,7 +23,8 @@ scan() { run bash -c 'cd "$1" && shift && bash scripts/scan-credentials.sh "$@"'
 
 @test "credentials: each key format is found, by file and line only (exit 1)" {
   local p
-  for p in sk-ant- sk-proj- sk- sk_live_ rk_live_ ghp_ github_pat_ xoxb- AIza; do
+  for p in sk-ant- sk-proj- sk- sk_live_ rk_live_ sk_test_ whsec_ ghp_ github_pat_ xoxb- xoxe- xapp-1- AIza GOCSPX- \
+           sb_secret_ glpat- npm_ SG.aB3aB3aB3aB3aB3aB3. hooks.slack.com/services/T0ABCDEF/; do
     printf 'first\nkey = "%s"\n' "$(fake_key "$p")" > "$R/a.txt"; git -C "$R" add a.txt
     scan
     [ "$status" -eq 1 ] || { echo "missed: $p" >&2; return 1; }
@@ -32,6 +33,44 @@ scan() { run bash -c 'cd "$1" && shift && bash scripts/scan-credentials.sh "$@"'
   printf -- '-----BEGIN RSA %s KEY-----\n' PRIVATE > "$R/a.txt"
   scan
   [ "$status" -eq 1 ]
+}
+
+@test "credentials: AWS temporary keys, Supabase tokens and service-role keys are found, an anon key is not" {
+  command -v python3 >/dev/null || skip "python3 required"
+  local v
+  jwt() { python3 -c 'import base64, json, sys
+e = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")
+print(e({"alg": "HS256", "typ": "JWT"}) + "." + e({"iss": "supabase", "ref": "r" * int(sys.argv[2]), "role": sys.argv[1]}) + "." + "aB3" * 14)' "$1" "$2"; }
+  # The padding moves the role through all three base64 offsets.
+  for v in "ASIA$(printf 'ABCD%.0s' 1 2 3 4)" "sbp_$(printf 'ab12%.0s' 1 2 3 4 5 6 7 8 9 10)" \
+           "$(jwt service_role 18)" "$(jwt service_role 19)" "$(jwt service_role 20)"; do
+    printf '%s\n' "$v" > "$R/a.txt"; git -C "$R" add a.txt
+    scan; [ "$status" -eq 1 ] || { echo "missed: ${v:0:8}" >&2; return 1; }
+  done
+  jwt anon 20 > "$R/a.txt"
+  scan; [ "$status" -eq 0 ]
+}
+
+@test "credentials: a database URL with a password is found, a local or placeholder one is not" {
+  local u pw=s3cr3tPw   # apart from the URLs, so this file holds none
+  for u in "postgres://app:$pw@db.abcdef.supabase.co:5432/postgres" "postgresql+asyncpg://app:$pw@10.0.0.4/x" \
+           "mysql://root:$pw@prod-host/x" "mongodb+srv://a:$pw@c0.mongodb.net" "redis://:$pw@cache.internal:6379"; do
+    printf 'DATABASE_URL="%s"\n' "$u" > "$R/a.txt"; git -C "$R" add a.txt
+    scan; [ "$status" -eq 1 ] || { echo "missed: $u" >&2; return 1; }
+  done
+  # shellcheck disable=SC2016
+  printf '%s\n' 'postgres://postgres:postgres@localhost:54322/postgres' 'postgres://user:pass@host/db' \
+    'postgresql://postgres:[YOUR-PASSWORD]@db.abcdef.supabase.co:5432/postgres' 'postgres://app:$PW@prod.net/x' \
+    'postgres://app:${DB_PASS}@prod.net/x' 'redis://:<password>@cache.net' 'postgres://prod.net/x' \
+    'mysql://root:hunter2@127.0.0.1/x' 'postgres://a:b1@db.example.com/x' > "$R/a.txt"
+  scan; [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+}
+
+@test "credentials: --message reads one file, and a missing one is not a pass" {
+  fake_key ghp_ > "$TMP/msg"
+  scan --message "$TMP/msg"; [ "$status" -eq 1 ]; hasnt "aB3aB3"
+  scan --message "$TMP/gone"; [ "$status" -eq 2 ]
+  scan --message; [ "$status" -eq 2 ]
 }
 
 @test "credentials: AWS's documentation key passes, a real-shaped one beside it does not" {

@@ -24,7 +24,7 @@ web), apply them manually:
 - No absolute paths in configs/hooks — use `$CLAUDE_PROJECT_DIR` or `${CLAUDE_PLUGIN_ROOT}`.
 - Skill usage is logged locally for the weekly review; nothing leaves the machine.
 - No destructive commands without the user's OK for that exact command: `rm -r` / `rm -rf` on `/`,
-  `~`, `$HOME`, `.`, `..`, `*`, `/*`, `.*` or the repo root; `git push --force` / `-f` / `+branch` (use `--force-with-lease`) and
+  `~`, `$HOME`, `.`, `..`, `*`, `/*`, `.*`, the repo root or its `.git`; `git push --force` / `-f` / `+branch` (use `--force-with-lease`) and
   `git push --mirror` / `--prune`; `git reset --hard`, `git checkout .`, `git restore .`, `git clean -f` (stash or
   `git clean -n` first); `git … --no-verify` and `git commit -n`; `DROP TABLE` / `DROP DATABASE` /
   `DROP SCHEMA` / `TRUNCATE` via a SQL client; `wp db drop` / `wp db reset`; `docker system prune` /

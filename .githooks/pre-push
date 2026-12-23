@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Refuses a push that would publish a credential or a client name. It reads every commit the remote does not
+# have yet: message, author, paths and file contents, plus the branch and tag names. It also covers what
+# pre-commit does not see: cherry-picks, rebases, and commits made with --no-verify. Enable once per clone:
+#   git config core.hooksPath .githooks
+# The same file is in both cklph marketplaces: change both.
+# Skip in an emergency with `git push --no-verify`.
+set -uo pipefail
+repo=$(git rev-parse --show-toplevel) || exit 1
+refs=$(cat)
+[ -n "$refs" ] || exit 0
+bad=0
+bash "$repo/scripts/scan-credentials.sh" --push "$1" <<< "$refs" || { echo "pre-push: the push holds a credential, or the credential scan did not run."; bad=1; }
+python3 "$repo/scripts/scan_identifiers.py" --push "$1" <<< "$refs" || { echo "pre-push: the push names a client, or the name scan did not run."; bad=1; }
+[ $bad = 0 ] || echo "pre-push: nothing was pushed. A later commit does not remove it from the history: amend or rebase the commit named above."
+exit $bad

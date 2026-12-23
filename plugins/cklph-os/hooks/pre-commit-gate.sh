@@ -13,7 +13,9 @@
 #   git commit`, `commit -a`, `commit <path>`) is checked against a temporary index: a copy of the
 #   real one with those same adds replayed into it. The real index and object store are not touched.
 #   Only the literal words of `git add` are replayed; the user's shell text is never run. When the
-#   adds can't be replayed that way, the gate blocks and asks for staging in a call of its own.
+#   adds can't be replayed that way, or another git command in the call changes the index (reset,
+#   rm, merge --squash, checkout <ref> -- <path>, …), the gate blocks and asks for staging in a call
+#   of its own. It also blocks a call it cannot read: awk failed, or an open quote or $( ) at the end.
 #
 # TRUST
 #   This gate runs the project's own tsc, eslint and eslint config, on purpose: they are the
@@ -51,8 +53,8 @@ fi
 INPUT=$(cat 2>/dev/null || true)
 COMMAND=$(field .tool_input.command)
 [[ $COMMAND == *commit* ]] || exit 0
-# The tokenizer uses \036 and \037 as separators, so input may not contain them.
-case "$COMMAND" in *$'\036'*|*$'\037'*) COMMAND=$(printf '%s' "$COMMAND" | tr '\036\037' '__') ;; esac
+# The tokenizer marks its output with \033 to \037, so input may not contain them.
+case "$COMMAND" in *[$'\033\034\035\036\037']*) COMMAND=$(printf '%s' "$COMMAND" | tr '\033\034\035\036\037' '_____') ;; esac
 
 # Fail CLOSED when the repo or its future index can't be worked out without running the shell,
 # rather than quietly checking something else and letting the commit through.
@@ -64,6 +66,10 @@ unstaged() {
     echo "pre-commit-gate: BLOCKED: can't tell what this commit will hold ($1). Stage in one call, then run git commit in the next." >&2
     exit 2
 }
+unread() {
+    echo "pre-commit-gate: BLOCKED: this command could not be read ($1)" >&2
+    exit 2
+}
 
 case "$0" in */*) TOKENIZER="${0%/*}/lib/shell-tokenizer.awk" ;; *) TOKENIZER="lib/shell-tokenizer.awk" ;; esac
 if [ ! -r "$TOKENIZER" ]; then
@@ -71,10 +77,11 @@ if [ ! -r "$TOKENIZER" ]; then
     exit 2
 fi
 
-US=$'\037'
+US=$'\037'; GS=$'\035'
 ASSIGN_RE='^[A-Za-z_][A-Za-z0-9_]*\+?='
 REDIR_RE='^[0-9]*[<>]'; BARE_REDIR_RE='^[0-9]*[<>]+[&|]?$'
 SHELL_C_RE='^-[A-Za-z]*c[A-Za-z]*$'
+WALK_RE='git.*(add|stage|commit|reset|rm|mv|read-tree|update-index|stash|merge|pull|cherry-pick|revert|apply|restore|checkout)'
 
 # The walk below follows the call command by command and fills these in.
 DIR=$(field .cwd)              # where the next command runs
@@ -82,17 +89,31 @@ DIR=$(field .cwd)              # where the next command runs
 LOST=""                        # why DIR is unknown, or empty
 COMMIT_DIR=""; COMMITS=0
 ADD_DIRS=(); ADD_ARGS=()       # adds to replay: folder, and arguments joined by \037
-ADD_BAD=""                     # why the adds can't be replayed, or empty
+BAD_DIRS=(); BAD_WHY=()        # index changes that can't be replayed: folder ("" if unknown), and why
+NADD=0; NBAD=0                 # how many of each came before the last commit; later ones don't matter
 STDIN_SHELL=0                  # a shell that reads its script from stdin was seen
 
-# One word -> path in $WP, with a leading ~ and $HOME filled in. Fails on any other expansion.
+cannot() {   # cannot WHY: the index changes in DIR, in a way the replay can't follow
+    local d="$DIR"
+    [ -n "$LOST" ] && d=""
+    BAD_DIRS+=("$d"); BAD_WHY+=("$1")
+}
+# One word -> path in $WP, with a leading ~, $HOME or $(git rev-parse --show-toplevel) filled in.
+# Fails on any other expansion. The tokenizer writes a quoted $ or ` as a mark, so 'app/$id.tsx' is
+# a plain path.
 word_path() {
-    local s="$1"
+    local s="$1" top='$(git rev-parse --show-toplevel)'
     WP=""
+    if [[ $s == "$top"* ]]; then
+        s="${s#"$top"}"
+        [ -z "$LOST" ] && top=$(cd "$DIR" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || return 1
+        s="$top$s"
+    fi
     case "$s" in \~|\~/*) s="$HOME${s#\~}" ;; esac
     s="${s//\$\{HOME\}/$HOME}"
     while [[ $s =~ ^(.*)\$HOME([^A-Za-z0-9_].*)?$ ]]; do s="${BASH_REMATCH[1]}$HOME${BASH_REMATCH[2]}"; done
     [[ $s == *[\$\`]* ]] && return 1
+    s="${s//$'\034'/\$}"; s="${s//$'\033'/\`}"
     WP="$s"
 }
 enter() {   # move DIR to the folder named by one word
@@ -103,13 +124,13 @@ queue_add() {   # queue_add ARG...: replay `git add ARG...` in DIR
     local x joined="" p
     for x in "$@"; do
         case "$x" in
-            -p|--patch|-i|--interactive|-e|--edit|--pathspec-from-file*) ADD_BAD="git add $x" ;;
-            *\{*,*\}*) ADD_BAD="'$x' needs the shell to expand it" ;;
+            -p|--patch|-i|--interactive|-e|--edit|--pathspec-from-file*) cannot "git add $x" ;;
+            *\{*,*\}*) cannot "'$x' needs the shell to expand it" ;;
         esac
-        if word_path "$x"; then p="$WP"; else ADD_BAD="'$x' needs the shell to expand it"; p="$x"; fi
+        if word_path "$x"; then p="$WP"; else cannot "'$x' needs the shell to expand it"; p="$x"; fi
         joined="$joined$US$p"
     done
-    [ -n "$LOST" ] && ADD_BAD="$LOST"
+    [ -n "$LOST" ] && cannot "$LOST"
     ADD_DIRS+=("$DIR"); ADD_ARGS+=("${joined#"$US"}")
 }
 found_commit() {
@@ -122,6 +143,42 @@ found_commit() {
         exit 2
     fi
     COMMIT_DIR="$d"
+    NADD=${#ADD_DIRS[@]}; NBAD=${#BAD_DIRS[@]}
+}
+
+# Does this git subcommand, with its arguments, change the index? add and commit are replayed instead.
+changes_index() {   # changes_index SUB ARG...
+    local sub="$1" a refs=0 paths=0 eo=0 made=0 patch=0 first=""
+    shift
+    case "$sub" in
+        reset|rm|mv|read-tree|update-index) return 0 ;;
+        stash) case "${1:-}" in list|show|drop|clear|create|store) return 1 ;; esac; return 0 ;;
+        submodule) [ "${1:-}" = add ]; return ;;
+        merge|pull) for a in "$@"; do case "$a" in --sq*|--no-c*) return 0 ;; esac; done ;;
+        cherry-pick|revert) for a in "$@"; do case "$a" in --no-c*) return 0 ;; --*) ;; -*n*) return 0 ;; esac; done ;;
+        apply) for a in "$@"; do case "$a" in --index|--cached|--3way|-3) return 0 ;; esac; done ;;
+        restore) for a in "$@"; do case "$a" in --) break ;; --st*) return 0 ;; --*) ;; -*S*) return 0 ;; esac; done ;;
+        checkout)
+            # Paths taken from a commit are staged. Paths alone come from the index and leave it as it is.
+            while [ $# -gt 0 ]; do
+                a="$1"; shift
+                if [ "$eo" = 1 ]; then paths=$((paths + 1)); continue; fi
+                case "$a" in
+                    --) eo=1 ;;
+                    -b|-B|--orphan) made=1; [ $# -gt 0 ] && shift ;;
+                    -p|--patch) patch=1 ;;
+                    -*) ;;
+                    *) refs=$((refs + 1)); [ -n "$first" ] || first="$a" ;;
+                esac
+            done
+            [ "$refs" -gt 0 ] || return 1
+            [ "$paths" -gt 0 ] || [ "$patch" = 1 ] && return 0
+            # checkout A B: B is a path from the commit A, or both are paths.
+            [ "$refs" -gt 1 ] && [ "$made" = 0 ] || return 1
+            [ -n "$LOST" ] || (cd "$DIR" 2>/dev/null && git rev-parse -q --verify "$first^{commit}" >/dev/null 2>&1)
+            return ;;
+    esac
+    return 1
 }
 
 # git, with its words in the caller's `w` from index $1 on.
@@ -140,7 +197,6 @@ git_command() {
     sub="${w[$i]:-}"; i=$((i + 1))
     case "$sub" in
         add|stage) queue_add ${w[@]+"${w[@]:$i}"} ;;
-        mv) ADD_BAD="git mv in the same call" ;;
         commit)
             # -a stages every tracked change; -i, -o or a bare path stages those paths.
             while [ "$i" -lt "$n" ]; do
@@ -149,13 +205,15 @@ git_command() {
                 case "$a" in
                     --) eo=1 ;;
                     --all) all=1 ;;
-                    --patch|--interactive|--pathspec-from-file|--pathspec-from-file=*) ADD_BAD="git commit $a" ;;
-                    --message|--file|--author|--date|--template|--reuse-message|--reedit-message|--fixup|--squash|--trailer|--cleanup) i=$((i + 1)) ;;
+                    --patch|--interactive|--pathspec-from-file|--pathspec-from-file=*) cannot "git commit $a" ;;
+                    --*=*) ;;
+                    # These take the next word. git accepts any unique start of a long option (--mess).
+                    --m*|--fil*|--fix*|--au*|--da*|--te*|--tr*|--reu*|--ree*|--sq*|--cl*) i=$((i + 1)) ;;
                     --*) ;;
                     -?*) for ((q = 1; q < ${#a}; q++)); do
                              case "${a:$q:1}" in
                                  a) all=1 ;;
-                                 p) ADD_BAD="git commit -p" ;;
+                                 p) cannot "git commit -p" ;;
                                  [mFCct]) [ "$q" -eq $((${#a} - 1)) ] && i=$((i + 1)); break ;;
                                  [uS]) break ;;   # an attached value only
                              esac
@@ -166,6 +224,7 @@ git_command() {
             [ "$all" = 1 ] && queue_add -u :/
             [ ${#args[@]} -gt 0 ] && queue_add -- "${args[@]}"
             found_commit ;;
+        *) changes_index "$sub" ${w[@]+"${w[@]:$i}"} && cannot "git $sub in the same call" ;;
     esac
     DIR="$save"; LOST="$save_lost"
 }
@@ -174,15 +233,6 @@ one_command() {   # $1 = one tokenized command, $2 = depth
     local -a raw w=()
     local i j n a cmd inner
     IFS="$US" read -r -a raw <<< "$1"
-    # A $( ) or backtick stays inside its word, and it can hold a commit: out=$(git commit …).
-    for a in ${raw[@]+"${raw[@]}"}; do
-        case "$a" in
-            *'$('*commit*) inner="${a#*'$('}" ;;
-            *'`'*commit*) inner="${a#*'`'}"; inner="${inner%%'`'*}" ;;
-            *) continue ;;
-        esac
-        nested "$inner" "$2"
-    done
     n=${#raw[@]}
     for ((i = 0; i < n; i++)); do
         if [[ ${raw[$i]} =~ $REDIR_RE ]]; then
@@ -211,9 +261,15 @@ one_command() {   # $1 = one tokenized command, $2 = depth
             done
             while [ "${w[$((j + 1))]:-}" = git ]; do j=$((j + 1)); done   # sudo -u git git commit
             [ "$j" -lt "$n" ] || return 0
+            # xargs adds paths that are not in the text.
+            [ "$cmd" = xargs ] && [[ ${w[$((j + 1))]:-} =~ ^(add|stage)$ ]] && cannot "xargs git add"
             i=$j; cmd="${w[$i]##*/}" ;;
     esac
     case "$cmd" in
+        find)
+            for ((j = i + 1; j < n - 1; j++)); do
+                [ "${w[$j]##*/}" = git ] && [[ ${w[$((j + 1))]} =~ ^(add|stage|rm)$ ]] && cannot "find -exec git ${w[$((j + 1))]}"
+            done ;;
         cd|pushd)
             for ((j = i + 1; j < n; j++)); do [[ ${w[$j]} == -?* ]] || break; done
             if [ "$j" -ge "$n" ]; then enter "~"
@@ -240,14 +296,22 @@ nested() {   # a shell of its own: its cd ends with it
     DIR="$save"; LOST="$save_lost"
 }
 walk() {   # $1 = shell text, $2 = depth
-    [[ $1 == *commit* || $2 -eq 0 ]] || return 0
-    [ "$2" -gt 3 ] && unresolved "a command nested more than 3 levels deep"
-    local line text="$1"
+    # Text that names no git command changes_index or git_command acts on needs no tokenizer run.
+    [[ $2 -eq 0 || $1 =~ $WALK_RE ]] || return 0
+    if [ "$2" -gt 3 ]; then
+        [[ $1 == *commit* ]] && unresolved "a command nested more than 3 levels deep"
+        return 0
+    fi
+    local line text="$1" segs ended=""
     local -a stack=()
-    case "$text" in *$'\036'*) text=$(printf '%s' "$text" | tr '\036' '\n') ;; esac
+    # Back to source text: a word's marks are $, ` and newline.
+    case "$text" in *[$'\033\034\036']*) text=$(printf '%s' "$text" | tr '\033\034\036' '`$\n') ;; esac
+    segs=$(printf '%s\n' "$text" | awk -v PAREN=1 -v SUBS=1 -f "$TOKENIZER")
     while IFS= read -r line; do
         case "$line" in
             '') ;;
+            "$GS$GS"*) ended="${line#"$GS$GS"}" ;;
+            "$GS"*) nested "${line#"$GS"}" "$2" ;;   # $( ) and `...`: out=$(git commit …)
             '(') stack+=("$DIR$US$LOST") ;;
             ')') if [ ${#stack[@]} -gt 0 ]; then
                      DIR="${stack[${#stack[@]}-1]}"; LOST="${DIR#*"$US"}"; DIR="${DIR%%"$US"*}"
@@ -255,13 +319,18 @@ walk() {   # $1 = shell text, $2 = depth
                  fi ;;
             *) one_command "$line" "$2" ;;
         esac
-    done < <(printf '%s\n' "$text" | awk -v PAREN=1 -f "$TOKENIZER")
+    done <<< "$segs"
+    case "$ended" in
+        END) ;;
+        OPEN) unread "it ends inside an open quote or \$( ). Close it. If it is closed, write the message to a file and use git commit -F" ;;
+        *) unread "awk failed. Check that awk works, and reinstall the cklph-os plugin if it does" ;;
+    esac
 }
 walk "$COMMAND" 0
 # A script fed to a shell on stdin (bash <<EOF) is not tokenized, so match its text instead.
 if [ "$COMMITS" = 0 ] && [ "$STDIN_SHELL" = 1 ] \
     && [[ ${COMMAND//$'\n'/;} =~ (^|[\;\&\|\(])[[:space:]]*([^[:space:]\;\&\|]*/)?git([[:space:]]+-[^\;\&\|]*)?[[:space:]]+commit([[:space:]]|$) ]]; then
-    ADD_BAD="the commit is in a script on stdin"
+    cannot "the commit is in a script on stdin"
     found_commit
 fi
 [ "$COMMITS" -gt 0 ] || exit 0
@@ -297,21 +366,25 @@ index_env() {
 # so its new content is checked too.
 staged() { index_env git -C "$TOP" diff --cached --no-renames --diff-filter=ACMT -z --name-only -- "$@" 2>/dev/null; }
 
-[ -n "$ADD_BAD" ] && unstaged "$ADD_BAD"
-if [ ${#ADD_DIRS[@]} -gt 0 ]; then
+for ((k = 0; k < NBAD; k++)); do
+    # A change in some other repo does not change this commit.
+    [ -d "${BAD_DIRS[$k]}" ] && [ "$(cd "${BAD_DIRS[$k]}" && git rev-parse --show-toplevel 2>/dev/null)" != "$TOP" ] && continue
+    unstaged "${BAD_WHY[$k]}"
+done
+if [ "$NADD" -gt 0 ]; then
     OBJECTS=$(cd "$(git rev-parse --git-path objects 2>/dev/null)" 2>/dev/null && pwd -P) \
         || unstaged "'$COMMIT_DIR' is not a git repository yet"
     NEXT=$(mktemp -d "${TMPDIR:-/tmp}/cklph-gate-index.XXXXXX") && mkdir "$NEXT/objects" || unstaged "no temporary folder"
     REAL_INDEX=$(git rev-parse --git-path index)
     # -p keeps the timestamp, which git compares with each file's to notice a same-second edit.
     if [ -f "$REAL_INDEX" ]; then cp -p "$REAL_INDEX" "$NEXT/index" || unstaged "the index could not be copied"; fi
-    for ((k = 0; k < ${#ADD_DIRS[@]}; k++)); do
+    for ((k = 0; k < NADD; k++)); do
         d="${ADD_DIRS[$k]}"
         [ -d "$d" ] || unstaged "'$d' does not exist yet"
         # An add in some other repo does not change this commit.
         [ "$(cd "$d" && git rev-parse --show-toplevel 2>/dev/null)" = "$TOP" ] || continue
         IFS="$US" read -r -a args <<< "${ADD_ARGS[$k]}"
-        (cd "$d" && index_env git -c core.hooksPath=/dev/null -c core.fsmonitor=false add ${args[@]+"${args[@]}"}) > "$GATE_LOG" 2>&1 \
+        (cd "$d" && index_env git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.splitIndex=false add ${args[@]+"${args[@]}"}) > "$GATE_LOG" 2>&1 \
             || unstaged "git add ${args[*]-} fails before the call runs: $(head -1 "$GATE_LOG")"
     done
 fi
@@ -576,6 +649,7 @@ echo "=== GATE COMPLETE ==="
 
 if [ $FAILURES -gt 0 ]; then
     echo "BLOCKED: $FAILURES check(s) failed. Fix issues before committing." >&2
+    [ "$NADD" -gt 0 ] && echo "The files were read as they are now. If this call deletes or rewrites one before it stages, do that and the staging in one call, then run git commit in the next." >&2
     exit 2
 fi
 
