@@ -46,7 +46,8 @@ command line — use the streamed write so it is `wp_slash()`-ed correctly:
 Why: `_*` keys are REST-hidden, and WP's `update_metadata()` unslashes — passing a raw blob mangles
 backslashes/quotes. `cwp meta-write` base64-streams over stdin and `wp_slash`es server-side. The
 server checks the byte count before it writes and reads the value back; exit 2 means it did not
-confirm. See the gotchas in `wp-connect` (@../wp-connect/references/hosting-gotchas.md).
+confirm. An empty file (what a failed `jq ... > layout.json` leaves) is refused; pass `--allow-empty`
+only when you mean to blank the value. See the gotchas in `wp-connect` (@../wp-connect/references/hosting-gotchas.md).
 
 Some keys hold a PHP array (`_elementor_page_settings`, ACF groups). Plain `meta-read` refuses those,
 and `meta-write` refuses to put text over one. Use `--json` on both. `_elementor_data` is a JSON
@@ -56,6 +57,9 @@ and `meta-write` refuses to put text over one. Use `--json` on both. `_elementor
 "${CLAUDE_PLUGIN_ROOT}/scripts/cwp" meta-read  --json 218 _elementor_page_settings settings.json
 "${CLAUDE_PLUGIN_ROOT}/scripts/cwp" meta-write --json 218 _elementor_page_settings settings.json
 ```
+
+JSON does not carry every PHP type. An array with PHP objects inside is refused: change it with
+`cwp eval`. Whole-number floats come back as integers (`1.0` becomes `1`).
 
 ## Seed data (reviews, terms, etc.)
 

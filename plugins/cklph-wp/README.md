@@ -32,7 +32,8 @@ watchdog; `cwp down` when done). Commands: `up`/`status`/`down` (connection), `w
    itself, see `wp-connect`).
 2. `export CKLPH_WP_HOST=my-wp`, or put `CKLPH_WP_HOST=my-wp` in a `./.cklph-wp` **file** in the project.
    The file also takes `CKLPH_WP_MUX`, `CKLPH_WP_PERSIST` and `CKLPH_WP_MAXLIFE`. It is read as
-   `KEY=VALUE` data, never run as shell, and any other line is an error. Per-site notes go in the `./.cklph-wp.d/` directory.
+   `KEY=VALUE` data, never run as shell, and any other line is an error. It cannot name another host than
+   one you exported (exit 2), and it can only lower the two time limits. Per-site notes go in the `./.cklph-wp.d/` directory.
 3. `cwp env` to confirm.
 
 ### Running `cwp` (PATH)

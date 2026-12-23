@@ -148,18 +148,33 @@ want "put names a file that is missing on the server" "$(grep -c 'is missing byt
 
 echo "== ./.cklph-wp is read as data, never run"
 CFG="$TMP/proj/.cklph-wp"
+NOHOST="CKLPH_WP_HOST="   # the harness exports a host, and a different one in the file is an error
 cfg_host() { grep -o 'cfg-[a-z]*' "$LOG" | sort -u; }
 for line in 'CKLPH_WP_HOST=cfg-host' 'export CKLPH_WP_HOST="cfg-host"' "CKLPH_WP_HOST='cfg-host'  # staging" 'CKLPH_WP_HOST=cfg-host # staging' $'CKLPH_WP_HOST=cfg-host\r'; do
     printf '# connection\n\n%s' "$line" > "$CFG"
-    run_cwp unset wp option get siteurl >/dev/null 2>&1
+    EXTRA_ENV="$NOHOST" run_cwp unset wp option get siteurl >/dev/null 2>&1
     want "config accepted: ${line%$'\r'}" "$(cfg_host)" cfg-host
 done
 printf 'CKLPH_WP_HOST=cfg-host\nCKLPH_WP_MUX=1\nCKLPH_WP_PERSIST=45\n' > "$CFG"
-run_cwp unset up >/dev/null 2>&1
+EXTRA_ENV="$NOHOST" run_cwp unset up >/dev/null 2>&1
 want "config sets MUX and PERSIST" "$(grep -o 'ControlPersist=[0-9]*' "$LOG" | sort -u)" "ControlPersist=45"
-run_cwp unset down >/dev/null 2>&1
+EXTRA_ENV="$NOHOST" run_cwp unset down >/dev/null 2>&1
+run_cwp unset wp option get siteurl >/dev/null 2>"$TMP/err"
+want "a host that differs from the exported one exits 2" "$?" 2
+want "and names both hosts" "$(grep -c "cfg-host.*fake-host" "$TMP/err")" 1
+want "and never reaches ssh" "$(wc -l < "$LOG" | tr -d ' ')" 0
+printf 'CKLPH_WP_HOST=fake-host\nCKLPH_WP_MUX=1\n' > "$CFG"
+run_cwp unset wp option get siteurl >/dev/null 2>&1
+want "the same host in both places is fine" "$?" 0
+run_cwp 0 wp option get siteurl >/dev/null 2>&1
+want "an exported MUX=0 beats the file" "$(cm_mode)" "ControlMaster=no"
+printf 'CKLPH_WP_MUX=1\nCKLPH_WP_PERSIST=999999999\nCKLPH_WP_MAXLIFE=999999999\n' > "$CFG"
+EXTRA_ENV="CKLPH_WP_PERSIST= CKLPH_WP_MAXLIFE=" run_cwp unset up >/dev/null 2>"$TMP/err"
+want "the file cannot raise the default limits" "$(grep -c 'idle-close 90s, hard cap 600s' "$TMP/err")" 1
+want "and cwp says so for each one" "$(grep -c 'can only lower it' "$TMP/err")" 2
+EXTRA_ENV="CKLPH_WP_PERSIST= CKLPH_WP_MAXLIFE=" run_cwp unset down >/dev/null 2>&1
 for line in 'touch PWNED' 'CKLPH_WP_HOST=x; touch PWNED' 'CKLPH_WP_HOST=$(touch PWNED)' 'CKLPH_WP_HOST="$(touch PWNED)"' 'CKLPH_WP_HOST=x touch PWNED' \
-            'PATH=.' 'CKLPH_WP_CM=/etc/passwd' 'CKLPH_WP_HOST=-oProxyCommand=x' "CKLPH_WP_HOST=a'b"; do
+            'CKLPH_WP_MAXLIFE=99999999999999999999' 'CKLPH_WP_PERSIST=0' 'PATH=.' 'CKLPH_WP_CM=/etc/passwd' 'CKLPH_WP_HOST=-oProxyCommand=x' "CKLPH_WP_HOST=a'b"; do
     printf '%s\n' "$line" > "$CFG"
     run_cwp unset wp option get siteurl >/dev/null 2>&1
     want "config rejected (exit 2): $line" "$?" 2
@@ -207,7 +222,23 @@ if command -v php >/dev/null 2>&1; then
     want "an array round-trips unchanged" "$(stored settings)" "$before"
     run_cwp unset meta-write --json 12 _elementor_data "$TMP/arr.json" >/dev/null 2>&1
     want "--json over a string value is refused" "$?" 2
+    printf ' \n' > "$TMP/blank"
+    before=$(stored _elementor_data)
+    run_cwp unset meta-write 12 _elementor_data "$TMP/blank" >/dev/null 2>"$TMP/err"
+    want "a whitespace-only file is refused" "$?" 2
+    want "and the message names --allow-empty" "$(grep -c -- '--allow-empty' "$TMP/err")" 1
+    want "the live value survives a blank file" "$(stored _elementor_data)" "$before"
+    : > "$TMP/empty"
+    run_cwp unset meta-write --allow-empty 12 _elementor_data "$TMP/empty" >/dev/null 2>&1
+    want "--allow-empty blanks the value" "$?:$(stored _elementor_data)" '0:""'
+    # shellcheck disable=SC2016  # PHP variables
+    php -r '$m=unserialize(file_get_contents(getenv("FAKE_META"))); $m[12]["settings"]=["a"=>"\xff"]; file_put_contents(getenv("FAKE_META"),serialize($m));'
+    rm -f "$TMP/bad.json"
+    run_cwp unset meta-read --json 12 settings "$TMP/bad.json" >/dev/null 2>&1
+    want "meta-read --json exits 2 on a value that JSON cannot hold" "$?:$([ -e "$TMP/bad.json" ] && echo file || echo none)" 2:none
     unset FAKE_META
+    bash "$HERE/meta-write-loss.test.sh"
+    want "meta-write-loss.test.sh" "$?" 0
 else
     fail=$((fail + 1)); echo "FAIL  php not found: the meta-write checks need it"
 fi

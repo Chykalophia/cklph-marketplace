@@ -18,7 +18,8 @@
 #   export CKLPH_WP_HOST=my-wp      (or put it + other vars in ./.cklph-wp)
 #
 # ./.cklph-wp is a FILE of KEY=VALUE lines, read as data and never run as shell. It takes
-# CKLPH_WP_HOST, CKLPH_WP_MUX, CKLPH_WP_PERSIST and CKLPH_WP_MAXLIFE. Per-site notes live in
+# CKLPH_WP_HOST, CKLPH_WP_MUX, CKLPH_WP_PERSIST and CKLPH_WP_MAXLIFE. A host that differs from an
+# exported one is an error, and the two time limits can only go down. Per-site notes live in
 # ./.cklph-wp.d/ (e.g. ./.cklph-wp.d/site-profile.md), never inside ./.cklph-wp.
 #
 # Usage:  cwp <command> [args]      (run `cwp help` for the list)
@@ -26,10 +27,15 @@ set -euo pipefail
 
 _die(){ echo "cwp: $*" >&2; exit 2; }
 
+DEFAULT_PERSIST=90    # seconds idle before the master auto-closes
+DEFAULT_MAXLIFE=600   # seconds, the hard ceiling on one connection's lifetime
+
 # The file comes with the project, so whoever wrote the project wrote it. Sourcing it would run
 # their code. CKLPH_WP_CM is not accepted here: cwp deletes that path when it closes a master.
+# For the same reason the file cannot redirect a host exported in the shell, turn on multiplexing
+# that the shell turned off, or raise a time limit.
 _load_config(){
-  local line key val n=0 sq="'"
+  local line key val limit n=0 sq="'" shell_host="${CKLPH_WP_HOST:-}" shell_mux="${CKLPH_WP_MUX:-}"
   local assign='^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$'
   local dquoted='^"([^"]*)"[[:space:]]*(#.*)?$'
   local squoted="^${sq}([^${sq}]*)${sq}[[:space:]]*(#.*)?\$"
@@ -45,6 +51,22 @@ _load_config(){
     esac
     if [[ "$val" =~ $dquoted ]] || [[ "$val" =~ $squoted ]] || [[ "$val" =~ $bare ]]; then val="${BASH_REMATCH[1]}"
     else _die "./.cklph-wp line $n has a value cwp cannot read; write $key=value with no spaces or commands"; fi
+    case "$key" in
+      CKLPH_WP_HOST)
+        [ -z "$shell_host" ] || [ "$val" = "$shell_host" ] \
+          || _die "./.cklph-wp names host '$val', but your shell exports CKLPH_WP_HOST='$shell_host'. Unset one, so a command cannot reach the wrong site" ;;
+      CKLPH_WP_MUX) [ -z "$shell_mux" ] || continue ;;
+      *)
+        [[ "$val" =~ ^[1-9][0-9]{0,8}$ ]] || _die "./.cklph-wp line $n: $key must be whole seconds > 0, got '$val'"
+        limit=$DEFAULT_PERSIST; [ "$key" = CKLPH_WP_PERSIST ] || limit=$DEFAULT_MAXLIFE
+        limit="${!key:-$limit}"
+        # An invalid exported value is left for the check below to report.
+        [[ "$limit" =~ ^[1-9][0-9]*$ ]] || continue
+        if [ "$val" -gt "$limit" ]; then
+          echo "cwp: ./.cklph-wp asks for $key=$val; the file can only lower it, so ${limit}s stays (export it in your shell to raise it)" >&2
+          continue
+        fi ;;
+    esac
     printf -v "$key" '%s' "$val"
   done < ./.cklph-wp
 }
@@ -100,8 +122,8 @@ if [ "$MUX" != 1 ]; then
   _alive(){ return 1; }; _close(){ :; }; _open(){ :; }; _ensure(){ :; }
 else
   # --- CKLPH_WP_MUX=1: bounded multiplexing (opt-in, for speed) ------------
-  PERSIST="${CKLPH_WP_PERSIST:-90}"          # seconds idle before the master auto-closes
-  MAXLIFE="${CKLPH_WP_MAXLIFE:-600}"         # seconds — hard ceiling on one connection's lifetime
+  PERSIST="${CKLPH_WP_PERSIST:-$DEFAULT_PERSIST}"
+  MAXLIFE="${CKLPH_WP_MAXLIFE:-$DEFAULT_MAXLIFE}"
   [[ "$PERSIST" =~ ^[1-9][0-9]*$ ]] || _die "CKLPH_WP_PERSIST must be whole seconds > 0 (OpenSSH reads ControlPersist=0 as forever), got '$PERSIST'"
   [[ "$MAXLIFE" =~ ^[1-9][0-9]*$ ]] || _die "CKLPH_WP_MAXLIFE must be whole seconds > 0, got '$MAXLIFE'"
   CM="${CKLPH_WP_CM:-$HOME/.ssh/cm-cwp-${HOST//[^a-zA-Z0-9]/_}}"
@@ -186,11 +208,13 @@ case "$sub" in
 
   # --- meta read/write -----------------------------------------------------
   # wp-cli prints an array value as a PHP dump, which cannot be written back. Refuse that and
-  # point at --json, which round-trips with `meta-write --json`.
+  # point at --json, which `meta-write --json` takes back. Empty --json output means that wp-cli could
+  # not encode the value (invalid UTF-8), so it must not reach a file that gets written back.
   meta-read)
     json=0; [ "${1:-}" = --json ] && { json=1; shift; }
     _need_id "${1:-}"; key="${2:?usage: cwp meta-read [--json] <id> <key> [outfile]}"; _need_key "$key"
     if [ "$json" = 1 ]; then val="$(_ssh "wp post meta get $1 $(_q "$key") --format=json")"
+      [ -n "$val" ] || _die "$key on post $1 came back empty as JSON (it may hold invalid UTF-8); nothing was saved"
     else
       val="$(_ssh "wp post meta get $1 $(_q "$key")")"
       case "$val" in
@@ -207,11 +231,16 @@ case "$sub" in
   # values and every managed-gateway quirk (no scp, no &&, no shared /tmp). The server checks the
   # byte count before it touches the meta, so a payload a gateway drops cannot blank a live page,
   # then reads the value back. update_post_meta's own return is no use here: it is false for an
-  # unchanged value too. The stored type must match, since a string over an array breaks its reader.
+  # unchanged value too. The stored type must match, since a string over an array breaks its reader,
+  # and JSON cannot carry a PHP object, so an array that holds one is refused. A blank file is what a
+  # failed `jq ... > file` leaves behind, so blanking a value takes an explicit flag.
   meta-write)
-    json=0; [ "${1:-}" = --json ] && { json=1; shift; }
-    _need_id "${1:-}"; key="${2:?usage: cwp meta-write [--json] <id> <key> <file>}"; file="${3:?need <file>}"; _need_key "$key"
+    json=0; allow_empty=0
+    while :; do case "${1:-}" in --json) json=1; shift ;; --allow-empty) allow_empty=1; shift ;; *) break ;; esac; done
+    _need_id "${1:-}"; key="${2:?usage: cwp meta-write [--json] [--allow-empty] <id> <key> <file>}"; file="${3:?need <file>}"; _need_key "$key"
     [ -f "$file" ] || _die "no file: $file"
+    [ "$allow_empty" = 1 ] || [ "$(LC_ALL=C tr -d '[:space:]' < "$file" | wc -c)" -gt 0 ] \
+      || _die "$file is empty, and writing it would blank $key on post $1. Pass --allow-empty if you mean that"
     want=$(wc -c < "$file" | tr -d '[:space:]')
     # shellcheck disable=SC2016  # the $names are PHP variables; cwp's own values are spliced in
     php='$id=(int)"'"$1"'"; $key="'"$key"'"; $want='"$want"'; $json='"$json"';
@@ -222,6 +251,9 @@ case "$sub" in
         $v=json_decode($v,true);
         if(!is_array($v)){WP_CLI::error("--json needs a file holding a JSON array or object; nothing was written");}
         if(!is_array($old) and $old!==""){WP_CLI::error($key." holds a ".gettype($old).", not an array; nothing was written");}
+        $objects=0;
+        if(is_array($old)){array_walk_recursive($old,function($x) use(&$objects){if(is_object($x)){$objects++;}});}
+        if($objects){WP_CLI::error($key." holds ".$objects." PHP object(s) inside its array, and JSON would turn them into arrays; nothing was written. Change it with cwp eval");}
       }elseif(is_array($old) or is_object($old)){WP_CLI::error($key." holds an ".gettype($old).", and this would replace it with text; nothing was written. For an array use meta-read --json and meta-write --json");}
       update_post_meta($id,$key,wp_slash($v));
       if(get_post_meta($id,$key,true)!==$v){WP_CLI::error("the value was written, but reads back different from the one sent");}
@@ -253,9 +285,11 @@ cwp — cklph WordPress helper (wp-cli over SSH; fresh connection per command by
   cwp profile                     markdown snapshot of the install (-> .cklph-wp.d/site-profile.md)
   cwp meta-read [--json] <id> <key> [out]
                                   read a post meta value (incl. protected _* keys)
-  cwp meta-write [--json] <id> <key> <file>
+  cwp meta-write [--json] [--allow-empty] <id> <key> <file>
                                   write a meta value from a file (protected-safe, read back and
-                                  compared). --json: the value is a PHP array, passed as JSON
+                                  compared). --json: the value is a PHP array, passed as JSON; an
+                                  array with PHP objects inside is refused, and whole-number floats
+                                  come back as integers. A blank file needs --allow-empty
   cwp eval '<php>'                run a PHP snippet remotely (single-quote it locally)
   cwp put <local> <remote-abs>    upload a file into the SHARED webroot (not /tmp); base64 on the
                                   wire (gateways drop raw binary), remote size verified
@@ -265,7 +299,8 @@ Default = NO shared socket (secure): a fresh connection per command, so nothing
 persists for another same-user process to ride. Slower; bursts may hit rate limits.
 For speed on a machine you trust:  CKLPH_WP_MUX=1  — bounded multiplexing (idle-close
 CKLPH_WP_PERSIST 90s, hard cap CKLPH_WP_MAXLIFE 600s w/ rotate + watchdog; cwp down when done).
-Connection: export CKLPH_WP_HOST=<~/.ssh/config alias>  (or ./.cklph-wp).
+Connection: export CKLPH_WP_HOST=<~/.ssh/config alias>  (or ./.cklph-wp, which must not name another
+host than an exported one, and can only lower the two time limits).
 EOF
     ;;
   *) _die "unknown command '$sub' (try: cwp help)" ;;
