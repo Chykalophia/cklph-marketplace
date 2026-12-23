@@ -8,15 +8,16 @@ Format: [Keep a Changelog](https://keepachangelog.com); versioning follows [SemV
 ### Security
 - `design-md` runs the design.md linter from its own directory. `npx` prefers a copy in the project's
   `node_modules` that claims the pinned version, so a hostile checkout could run its own code. The
-  directory gets a `package.json`, so npm does not pick up a copy planted in the shared `/tmp` either.
+  directory gets a `package.json`, so npm does not pick up a copy planted in the shared `/tmp` either, and
+  is removed after the run.
 
 ### Fixed
 - `contrast` and `census` read an empty color part, such as `rgb(,,)`, as 0 and so as black. It is now
   an error.
 - `census` stopped on the first color token it could not read. It now names the token under "Not
-  checked" and compares the rest.
+  checked" and compares the rest. When it can read no color token at all, it exits 1.
 - `figma-audit upload` checks `--out` before the first upload and saves each URL as it arrives, so a bad
-  file or a stop halfway no longer costs single-use tickets. Each upload has a 60 second limit.
+  file or a stop halfway no longer costs single-use tickets. It refuses the tickets file as `--out`. Each upload has a 60 second limit.
 
 ## [0.6.2] - 2026-11-28
 

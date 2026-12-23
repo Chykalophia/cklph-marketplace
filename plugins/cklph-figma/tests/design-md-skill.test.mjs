@@ -13,7 +13,7 @@ const SKILL = new URL('../skills/design-md/SKILL.md', import.meta.url);
 test('design-md never runs npx in the project directory', () => {
   const lines = fs.readFileSync(SKILL, 'utf8').split('\n').filter((l) => /npx [^`]*@\d/.test(l));
   assert.equal(lines.length, 2);
-  for (const l of lines) assert.match(l, /^\(cd "\$\(mktemp -d\)" && echo '\{\}' > package\.json && /);
+  for (const l of lines) assert.match(l, /^\(d="\$\(mktemp -d\)" && trap 'rm -rf "\$d"' EXIT && cd "\$d" && echo '\{\}' > package\.json && /);
 });
 
 test('the documented command does not run a package planted next to its directory', () => {
@@ -31,4 +31,5 @@ test('the documented command does not run a package planted next to its director
   const r = spawnSync('bash', ['-c', command], { env, encoding: 'utf8' });
   assert.doesNotMatch(r.stdout, /PLANTED/);
   assert.match(r.stderr, /ENOTCACHED/);
+  assert.deepEqual(fs.readdirSync(shared).filter((n) => n.startsWith('tmp.')), [], 'its directory is removed');
 });

@@ -47,7 +47,7 @@ config.fixture-demo.json    config for the self-test
 ```
 
 ## How it stays trustworthy
-- **Confirmation engine:** every non-pass is re-tested `retries` times; only consistent failures alert. Flakes are quarantined.
+- **Confirmation engine:** every URL with a good baseline is loaded `retries` times, also when nothing changed; only consistent failures alert. Flakes are quarantined.
 - **Masking:** dynamic regions (timestamps, carousels, banners) are blacked out before visual diff, at both their baseline and current positions.
 - **Height changes are not diffs:** full-page screenshots are compared over their overlapping area; a page-size change is reported separately as FYI.
 - **Evidence required:** every finding carries the status / absent request / before-after value / diff image.

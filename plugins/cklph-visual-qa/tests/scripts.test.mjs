@@ -43,6 +43,41 @@ test("shot shows Chrome's error when Chrome fails", () => {
   assert.match(r.stderr, /Running as root/);
 });
 
+test('shot refuses a directory and takes a file name that starts with a dash', () => {
+  const dir = tmp();
+  const chrome = exe(path.join(dir, 'chrome'), '#!/bin/bash\nfor a in "$@"; do case "$a" in --screenshot=*) echo img > "${a#--screenshot=}";; esac; done');
+  fs.mkdirSync(path.join(dir, 'shots'));
+  const r = run('shot', ['https://x.test/', 'shots'], { CKLPH_CHROME: chrome }, dir);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /shots is a directory/);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'shots')), []);
+  assert.equal(run('shot', ['https://x.test/', '-now.png'], { CKLPH_CHROME: chrome }, dir).status, 0);
+  assert.ok(fs.existsSync(path.join(dir, '-now.png')));
+});
+
+test('shot keeps the URL out of its error output', () => {
+  const dir = tmp();
+  const chrome = exe(path.join(dir, 'chrome'), '#!/bin/bash\necho "cannot load ${!#} now" >&2; exit 1');
+  const r = run('shot', ['https://user:hunter2@x.test/?sig=abc', path.join(dir, 'o.png')], { CKLPH_CHROME: chrome });
+  assert.equal(r.status, 1);
+  assert.doesNotMatch(r.stderr, /hunter2|sig=abc/);
+  assert.match(r.stderr, /cannot load <url> now/);
+});
+
+test('shot says so when it turns the sandbox off by itself', () => {
+  const dir = tmp();
+  const bin = tmp();
+  const chrome = exe(path.join(dir, 'chrome'), '#!/bin/bash\nfor a in "$@"; do case "$a" in --screenshot=*) echo "$*" > "${a#--screenshot=}";; esac; done');
+  for (const [uid, off] of [[0, true], [1000, false]]) {
+    exe(path.join(bin, 'id'), `#!/bin/sh\necho ${uid}\n`);
+    const out = path.join(dir, uid + '.png');
+    const r = run('shot', ['https://x.test/', out], { CKLPH_CHROME: chrome, CKLPH_NO_SANDBOX: '', PATH: bin + ':' + process.env.PATH });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(/without its sandbox/.test(r.stderr), off);
+    assert.equal(/--no-sandbox/.test(fs.readFileSync(out, 'utf8')), off);
+  }
+});
+
 function hallmark(report) {
   const dir = tmp();
   const src = fs.readFileSync(path.join(SCRIPTS, 'hallmark-lint'), 'utf8');
@@ -107,11 +142,22 @@ test('impeccable gets the project settings and nothing else from the project', (
   assert.match(r.stderr, /applying .*config\.json, which can hide findings/);
 });
 
-test('no skill runs npx in the project directory', () => {
+test('impeccable takes no settings through a symlinked .impeccable directory', () => {
+  const project = tmp();
+  const outside = tmp();
+  const bin = tmp();
+  exe(path.join(bin, 'npx'), '#!/bin/bash\nfind . -type f\n');
+  fs.writeFileSync(path.join(outside, 'config.json'), '{}');
+  fs.symlinkSync(outside, path.join(project, '.impeccable'));
+  const r = run('impeccable', ['detect'], { PATH: bin + ':' + process.env.PATH }, project);
+  assert.equal(r.stdout, './package.json\n');
+});
+
+test('skills run impeccable through scripts/impeccable, never npx directly', () => {
   const skills = path.join(SCRIPTS, '..', 'skills');
   for (const f of fs.readdirSync(skills, { recursive: true }).filter((n) => n.endsWith('.md'))) {
     for (const line of fs.readFileSync(path.join(skills, f), 'utf8').split('\n')) {
-      if (/npx [^`]*@\d/.test(line)) assert.match(line, /cd "\$\(mktemp -d\)" && echo '\{\}' > package\.json && /, `${f}: ${line}`);
+      assert.doesNotMatch(line, /npx [^`]*@\d/, `${f}: ${line}`);
     }
   }
 });

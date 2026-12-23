@@ -22,9 +22,9 @@ export function loadConfig(file) {
   // Without a base, "/" is the root folder of this machine.
   else if (!c.baseUrl && !c.urls.every(isAbsolute)) bad.push(`baseUrl must be set, because urls holds ${JSON.stringify(c.urls.find((u) => !isAbsolute(u)))}`);
   const retries = c.retries ?? 3;
-  if (!Number.isInteger(retries) || retries < 1) bad.push(`retries must be a whole number of at least 1, got ${JSON.stringify(c.retries)}`);
+  if (!Number.isInteger(retries) || retries < 2) bad.push(`retries must be a whole number of at least 2, because one load cannot tell a flake from a regression (3 is the default), got ${JSON.stringify(c.retries)}`);
   const tol = c.visual?.tolerancePct;
-  if (tol != null && !(typeof tol === 'number' && Number.isFinite(tol) && tol >= 0)) bad.push(`visual.tolerancePct must be a number of at least 0, got ${JSON.stringify(tol)}`);
+  if (tol != null && !(typeof tol === 'number' && Number.isFinite(tol) && tol >= 0 && tol < 100)) bad.push(`visual.tolerancePct must be a number from 0 to below 100 (1 is the default; to switch the visual check off, set visual.enabled to false), got ${JSON.stringify(tol)}`);
   if (c.visual?.masks != null && !strings(c.visual.masks)) bad.push('visual.masks must be a list of CSS selectors');
   const expected = c.expectedStatus ?? {};
   if (typeof expected !== 'object' || Array.isArray(expected)) bad.push('expectedStatus must map a URL from urls to its HTTP status');
@@ -38,20 +38,29 @@ export function loadConfig(file) {
 /** The address to open for one entry of config.urls. */
 export function resolveUrl(config, u) {
   if (isAbsolute(u)) return u;
-  const joined = (config.baseUrl || '') + u;
+  const base = config.baseUrl || '';
+  // Without a slash, "https://site.example" + "pricing" is another host. A base such as "/?p=" takes the entry as is.
+  const slash = base && !/[?#]|[\\/]$/.test(base) && !/^[/?#]/.test(u) ? '/' : '';
+  const joined = base + slash + u;
   return isAbsolute(joined) ? joined : pathToFileURL(path.resolve(joined)).href;
 }
 
-/** A file name for one URL. The hash keeps apart URLs that differ only in punctuation or after 60 characters. */
+/**
+ * A file name for one URL, without its login, query or fragment: those can hold secrets, and an image gets
+ * shared on its own. The hash keeps apart URLs that then read the same.
+ */
 export function slugFor(u) {
-  return `${u.replace(/[^a-z0-9]+/gi, '_').slice(0, 60)}-${crypto.createHash('sha256').update(u).digest('hex').slice(0, 8)}`;
+  const shown = u.replace(/^([a-z]+:\/\/)[^/?#]*@/i, '$1').replace(/[?#].*$/s, '');
+  return `${shown.replace(/[^a-z0-9]+/gi, '_').slice(0, 60) || 'page'}-${crypto.createHash('sha256').update(u).digest('hex').slice(0, 8)}`;
 }
 
 /** Why a snapshot is no known-good state (the page failed to load or answered an error), or null. */
 export function notGood(config, u, sig) {
   if (sig.error) return `page failed to load (${sig.error})`;
   if (!(sig.status > 0)) return 'no page answered (a folder on this machine opens as a file list)';
-  const want = config.expectedStatus[u];
-  if (want !== undefined) return sig.status === want ? null : `status ${sig.status}, expectedStatus says ${want}`;
+  if (Object.hasOwn(config.expectedStatus, u)) {
+    const want = config.expectedStatus[u];
+    return sig.status === want ? null : `status ${sig.status}, expectedStatus says ${want}`;
+  }
   return sig.status >= 400 ? `status ${sig.status} (if that is right for this URL, set it in expectedStatus)` : null;
 }

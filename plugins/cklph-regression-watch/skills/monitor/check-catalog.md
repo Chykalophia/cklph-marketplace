@@ -9,7 +9,7 @@ Severity-weighted. ✅ = implemented in v1 engine. ◑ = scaffolded, needs the s
 | AV2 | Redirect / final-URL integrity | High | Final URL differs from baseline | ✅ (flagged as change) |
 | AV3 | Broken internal links | High | A link that was 200 now 4xx/5xx | ◑ v1.1 |
 | AV4 | Console errors | Low | New console errors vs baseline | ◑ captured, not yet scored |
-| BASELINE | URL in config but not in the baseline, or the baseline holds an error page | — | Never regressed; reported as FYI and in the headline (`checked X of Y URLs`). When no URL was checked, the run is an engine error (exit 2) | ✅ |
+| BASELINE | URL in config but not in the baseline, or the baseline holds an error page that `expectedStatus` does not allow | — | Never regressed; reported as FYI and in the headline (`checked X of Y URLs`). When no URL was checked, the run is an engine error (exit 2) | ✅ |
 
 ## 🟧 SEO integrity
 | ID | Check | Severity | Regressed when | Status |
@@ -36,7 +36,7 @@ Severity-weighted. ✅ = implemented in v1 engine. ◑ = scaffolded, needs the s
 |---|---|---|---|---|
 | VR1 | Full-page visual diff vs baseline | High | Diff % over tolerance after masking dynamic regions, measured over the area both screenshots share. A missing current screenshot is a regression, never a pass | ✅ (pixelmatch + masks) |
 | VR1-size | Page size changed | Low | Never regressed; reported as FYI (`changed`) | ✅ |
-| MASK | Mask selector matched nothing on any URL | — | Never regressed; reported as FYI. A selector that cannot be parsed is an engine error (exit 2) | ✅ |
+| MASK | Mask selector matched no visible element on any URL | — | Never regressed; reported as FYI. A selector that cannot be parsed is an engine error (exit 2) | ✅ |
 | VR2 | Key element presence (logo/nav/hero/footer) | High | A required element's box vanishes | ◑ v1.1 |
 
 ## 🟪 Journeys (staging pilot — full journeys)

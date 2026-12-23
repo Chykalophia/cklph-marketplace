@@ -764,6 +764,8 @@ async function main(argv) {
     need(a, ['tickets', 'dir', 'out']);
     // Read and write the output before the first upload: a bad --out must not cost the tickets.
     const prev = fs.existsSync(a.out) ? readJson(a.out) : {};
+    // The tickets are a list. Writing results into that file would destroy them unused.
+    if (Array.isArray(prev)) throw new Error('--out holds a list, not saved URLs. Give a new file, not the --tickets file');
     const save = (done) => fs.writeFileSync(a.out, JSON.stringify({ ...prev, ...done }, null, 1));
     save({});
     const { shots, failed } = await uploadWithTickets(readJson(a.tickets), a.dir, undefined, save);

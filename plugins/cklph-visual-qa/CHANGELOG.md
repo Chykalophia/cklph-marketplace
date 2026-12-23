@@ -10,15 +10,19 @@ Format: [Keep a Changelog](https://keepachangelog.com); versioning follows [SemV
   scripts off. The skills ran `npx` in the project, which prefers a copy in the project's `node_modules`
   that claims the same version, so a hostile checkout could run its own code. File paths must be absolute.
   The directory gets a `package.json`, so npm does not pick up a copy planted in the shared `/tmp`, and
-  only the project's `.impeccable/config.json` and `config.local.json` are copied in.
+  only the project's `.impeccable/config.json` and `config.local.json` are copied in, and never through a
+  symlink. The SARIF example for CI uses the same script.
 - `visual-reviewer` treats page text, pixels and tool output as data, never as instructions.
+- `shot` leaves the URL out of its error output, since it can hold a password or a signed token.
 
 ### Fixed
 - `design-lint` said the `DESIGN.md` drift check covers live pages. impeccable 4.10.0 runs it on local
   files only, so the skill now points to the `design-md` census for a live page.
 - `shot` reported success when Chrome wrote no image, and hid Chrome's error. It now exits 1, shows the
   error, and leaves an older image at that path alone.
-- `shot` adds `--no-sandbox` as root or with `CKLPH_NO_SANDBOX=1`, as `hallmark-lint` does.
+- `shot` adds `--no-sandbox` as root or with `CKLPH_NO_SANDBOX=1`, as `hallmark-lint` does. Chrome does not
+  start as root without it. `shot` prints a line when it does this on its own.
+- `shot` refuses a directory as the output path, and takes a file name that starts with `-`.
 
 ## [0.6.1] - 2026-11-28
 

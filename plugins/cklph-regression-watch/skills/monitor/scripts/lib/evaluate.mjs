@@ -57,6 +57,15 @@ export function visualDiff(baseShot, curShot, maskBoxes = [], outDiffPath = null
   };
 }
 
+// "/pricing" and "https://site.example/pricing" are one target.
+function canonicalTarget(snap) {
+  try {
+    return new URL(snap.canonical, snap.finalUrl || snap.url).href;
+  } catch {
+    return snap.canonical;
+  }
+}
+
 export function evaluate(base, cur, opts = {}) {
   const f = [];
   const cfg = opts.config || {};
@@ -83,7 +92,7 @@ export function evaluate(base, cur, opts = {}) {
 
   // SE2 — canonical
   if (base.canonical && !cur.canonical) add('SE2', SEV.high, 'regressed', 'Canonical tag removed', { baseline: base.canonical, current: null });
-  else if (base.canonical && cur.canonical && base.canonical !== cur.canonical) add('SE2', SEV.high, 'regressed', 'Canonical target changed', { baseline: base.canonical, current: cur.canonical });
+  else if (base.canonical && cur.canonical && base.canonical !== cur.canonical && canonicalTarget(base) !== canonicalTarget(cur)) add('SE2', SEV.high, 'regressed', 'Canonical target changed', { baseline: base.canonical, current: cur.canonical });
 
   // SE3 — h1
   if (base.h1Count >= 1 && cur.h1Count === 0) add('SE3', SEV.medium, 'regressed', 'H1 lost', { baseline: base.h1Count, current: cur.h1Count });
