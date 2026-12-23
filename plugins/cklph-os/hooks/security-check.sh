@@ -4,28 +4,10 @@
 
 set -uo pipefail
 
-# Resolve the edited file path. Prefer the JSON payload on stdin (modern hook
-# contract); fall back to the legacy env var, then a positional arg. The legacy
-# CLAUDE_TOOL_FILE_PATH env var is not reliably set, so stdin is the source of truth.
-# The payload is read with jq, else python3 (stdlib json), as destructive-command-gate does.
-INPUT=$(cat 2>/dev/null || true)
-FILE_PATH=""
-if command -v jq >/dev/null 2>&1; then
-    FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty' 2>/dev/null) || FILE_PATH=""
-elif command -v python3 >/dev/null 2>&1; then
-    FILE_PATH=$(printf '%s' "$INPUT" | python3 -I -c '
-import json, sys
-try:
-    d = json.load(sys.stdin)
-    p = (d.get("tool_input") or {}).get("file_path") or ""
-    sys.stdout.write(p if isinstance(p, str) else "")
-except Exception:
-    pass
-' 2>/dev/null) || FILE_PATH=""
-fi
-if [[ -z "$FILE_PATH" ]]; then
-    FILE_PATH="${CLAUDE_TOOL_FILE_PATH:-${1:-}}"
-fi
+case "$0" in */*) LIB="${0%/*}/lib/edit-payload.sh" ;; *) LIB="lib/edit-payload.sh" ;; esac
+# shellcheck source=lib/edit-payload.sh
+. "$LIB" || { echo "security-check: SKIPPED: $LIB is missing. Reinstall the cklph-os plugin." >&2; exit 2; }
+edited_file security-check "$@"
 
 if [[ -z "$FILE_PATH" ]] || [[ ! -f "$FILE_PATH" ]]; then
     exit 0
@@ -56,12 +38,29 @@ check() {  # check <i|-> <ERE> <label>
         warn "Warning: Possible hardcoded $3 detected (line ${lines% })"
     fi
 }
+# Q closes a quoted key ("api_key": "..."); a notebook stores its quotes as \", hence the backslashes.
 SP='[[:space:]]*'
-check i $'api[_-]?key'"${SP}[:=]${SP}"$'["\'][A-Za-z0-9]{20,}' "API key"
-check i $'password'"${SP}[:=]${SP}"$'["\'][^"\']{8,}' "password"
-check i $'(secret|token)'"${SP}[:=]${SP}"$'["\'][A-Za-z0-9_-]{16,}' "secret/token"
+Q=$'\\\\?["\']'
+IS="($Q)?${SP}[:=]${SP}$Q"
+check i "api[_-]?key${IS}[A-Za-z0-9]{20,}" "API key"
+check i "password${IS}"$'[^"\']{8,}' "password"
+check i "(secret|token)${IS}[A-Za-z0-9_-]{16,}" "secret/token"
 check - 'AKIA[0-9A-Z]{16}' "AWS access key (AKIA...)"
+check - 'sk-(ant|proj|svcacct|admin)-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9]{40,}' "Anthropic or OpenAI key (sk-...)"
+check - '[sr]k_live_[A-Za-z0-9]{16,}' "Stripe live key"
+check - 'gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}' "GitHub token"
+check - 'xox[abprs]-[A-Za-z0-9-]{10,}' "Slack token"
+check - 'AIza[0-9A-Za-z_-]{35}' "Google API key"
 check - 'BEGIN.*PRIVATE KEY' "private key"
+# An env file holds bare values. That is the right place for a secret when git ignores the file, and a
+# leak waiting to happen when it does not. Example files hold placeholders by design.
+case "${FILE_PATH##*/}" in
+    *.example|*.sample|*.template|*.dist) ;;
+    .env|.env.*|*.env)
+        if ! (cd "${FILE_PATH%/*}" 2>/dev/null; git check-ignore -q "${FILE_PATH##*/}" 2>/dev/null); then
+            check - '^[[:space:]]*(export[[:space:]]+)?[A-Z0-9_]*(API_?KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY)[A-Z0-9_]*=[^[:space:]"$<'"']{8,}" "value in an env file git does not ignore"
+        fi ;;
+esac
 
 # Run gitleaks if available (advisory — findings are reported but non-blocking)
 if command -v gitleaks >/dev/null 2>&1; then
@@ -79,7 +78,8 @@ if [[ "$FILE_PATH" =~ \.py$ ]] && command -v bandit >/dev/null 2>&1; then
 fi
 
 if [[ $WARNINGS -eq 0 ]]; then
-    printf '%s\nPassed: No secrets detected\n' "$REPORT"
+    # Says what ran: a few known patterns, not every secret.
+    printf '%s\nPassed: no match for the built-in secret patterns\n' "$REPORT"
     exit 0
 fi
 

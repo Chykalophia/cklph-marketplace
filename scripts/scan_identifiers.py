@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when a git-tracked file names a client from the hashed denylist.
+"""Fail when a git-tracked file, or its path, names a client from the hashed denylist.
 
 Usage:
   python3 scripts/scan_identifiers.py                  scan every tracked file in the working tree
@@ -9,11 +9,13 @@ Usage:
   python3 scripts/scan_identifiers.py --add -          same, reading the name from stdin
   python3 scripts/scan_identifiers.py --add ... --local   write to the gitignored local denylist instead
 
-Exit 0 clean, 1 a hit, 2 no denylist could be loaded (fail closed: a missing list must never pass).
+Exit 0 clean, 1 a hit, 2 a denylist is missing (fail closed: a missing list must never pass). The local
+list is the only optional one.
 
 Text is lowercased and split into [a-z0-9]+ words. Every run of 1 to 4 consecutive words is joined with
 no separator and hashed with sha256, so "Acme Corp", "acme-corp", "AcmeCorp" and "acmecorp.com" all hash
-the entry "acmecorp". The denylist holds only those hex digests, one per line; '#' starts a comment.
+the entry "acmecorp". Paths and symlink targets are read the same way, for every tracked file. The contents
+of binary files are not read. The denylist holds only those hex digests, one per line; '#' starts a comment.
 
 Denylists, in order (all that exist are loaded):
   --denylist PATH (repeatable), else $CKLPH_IDENTIFIER_DENYLIST, else
@@ -23,11 +25,11 @@ Denylists, in order (all that exist are loaded):
   Plus the local list: $CKLPH_IDENTIFIER_DENYLIST_LOCAL, else scripts/.identifier-denylist.local here.
 
 Files where naming clients is the point (an internal ops reference, say) are listed in the scanned
-checkout's scripts/.identifier-allow: one path per line, a trailing / for a whole folder, globs allowed.
+checkout's scripts/.identifier-allow (with --staged, the staged version of it): one path per line, a trailing / for a whole folder, globs allowed.
 That file holds paths only, never a name.
 
-Hits print path:line and the matched text. With $CI set only path:line is printed, so a CI log never
-copies the name. Idea from elementalsouls/Claude-BugHunter (MIT), scripts/scan_identifiers.py.
+Hits print path:line and the matched text; line 0 is the path itself. With $CI set only path:line is
+printed, with any name in the path masked, so a CI log never copies the name. Idea from elementalsouls/Claude-BugHunter (MIT), scripts/scan_identifiers.py.
 """
 import fnmatch
 import hashlib
@@ -87,6 +89,15 @@ def local_list():
     return os.environ.get("CKLPH_IDENTIFIER_DENYLIST_LOCAL") or os.path.join(HERE, LOCAL_LIST)
 
 
+def missing_primary(explicit, root):
+    """What stops the required denylist from loading, or None. A local list never stands in for it."""
+    paths = primary_lists(explicit, root)
+    if not paths:
+        return "no identifier denylist loaded"
+    gone = [p for p in paths if not os.path.isfile(p)]
+    return f"no identifier denylist at {', '.join(gone)}" if gone else None
+
+
 def load(paths):
     hashes, used = set(), []
     for p in paths:
@@ -105,7 +116,7 @@ def load(paths):
     return hashes, used
 
 
-def hits_in_line(line, hashes):
+def spans_in_line(line, hashes):
     low = line.lower()
     words = [(m.group(), m.start(), m.end()) for m in WORD.finditer(low)]
     found = []
@@ -114,8 +125,24 @@ def hits_in_line(line, hashes):
         for j in range(i, min(i + MAX_WORDS, len(words))):
             joined += words[j][0]
             if digest(joined) in hashes:
-                found.append(line[words[i][1]:words[j][2]])
+                found.append((words[i][1], words[j][2]))
     return found
+
+
+def hits_in_line(line, hashes):
+    return [line[a:b] for a, b in spans_in_line(line, hashes)]
+
+
+def mask(path, hashes):
+    chars = list(path)
+    for a, b in spans_in_line(path, hashes):
+        chars[a:b] = "*" * (b - a)
+    return "".join(chars)
+
+
+def scan_path(path, hashes, out):
+    for match in hits_in_line(path, hashes):
+        out.append((path, 0, match))
 
 
 def scan_text(path, data, hashes, out):
@@ -126,16 +153,22 @@ def scan_text(path, data, hashes, out):
             out.append((path, n, match))
 
 
-def load_allow(root):
-    try:
-        with open(os.path.join(root, ALLOW)) as f:
-            return [p for p in (line.split("#", 1)[0].strip() for line in f) if p]
-    except FileNotFoundError:
-        return []
+def load_allow(root, staged):
+    if staged:
+        # The commit is judged by the allow list it holds, so a reviewer sees every exemption.
+        rel = ALLOW.replace(os.sep, "/")
+        text = git(root, "show", ":" + rel).decode() if git(root, "ls-files", "--", rel) else ""
+    else:
+        try:
+            with open(os.path.join(root, ALLOW)) as f:
+                text = f.read()
+        except FileNotFoundError:
+            text = ""
+    return [p for p in (line.split("#", 1)[0].strip() for line in text.splitlines()) if p]
 
 
-def skipper(root):
-    allow = load_allow(root)
+def skipper(root, staged=False):
+    allow = load_allow(root, staged)
 
     def skip(path):
         if os.path.basename(path) in (TRACKED_LIST, LOCAL_LIST):
@@ -146,11 +179,15 @@ def skipper(root):
 
 def scan_worktree(root, hashes):
     out, skip = [], skipper(root)
-    for path in git(root, "ls-files", "-z").decode().split("\0"):
+    for path in os.fsdecode(git(root, "ls-files", "-z")).split("\0"):
         if not path or skip(path):
             continue
+        scan_path(path, hashes, out)
         full = os.path.join(root, path)
-        if os.path.islink(full) or not os.path.isfile(full):
+        if os.path.islink(full):
+            scan_text(path, os.fsencode(os.readlink(full)), hashes, out)
+            continue
+        if not os.path.isfile(full):
             continue
         with open(full, "rb") as f:
             scan_text(path, f.read(), hashes, out)
@@ -158,18 +195,21 @@ def scan_worktree(root, hashes):
 
 
 def scan_staged(root, hashes):
-    entries, skip = [], skipper(root)
-    for rec in git(root, "ls-files", "-s", "-z").decode().split("\0"):
+    entries, out, skip = [], [], skipper(root, staged=True)
+    for rec in os.fsdecode(git(root, "ls-files", "-s", "-z")).split("\0"):
         if not rec:
             continue
         meta, path = rec.split("\t", 1)
         mode, sha, _ = meta.split()
-        if mode in ("100644", "100755") and not skip(path):
+        if skip(path):
+            continue
+        scan_path(path, hashes, out)
+        if mode != "160000":   # a submodule entry names a commit of another repo, not a blob
             entries.append((path, sha))
     if not entries:
-        return []
+        return out
     blob = git(root, "cat-file", "--batch", data="".join(s + "\n" for _, s in entries).encode())
-    out, pos = [], 0
+    pos = 0
     for path, _ in entries:
         nl = blob.index(b"\n", pos)
         size = int(blob[pos:nl].split()[2])
@@ -235,15 +275,17 @@ def main(argv):
     if name is not None:
         return add(name, local, explicit, root)
 
-    hashes, used = load(primary_lists(explicit, root) + [local_list()])
-    if not hashes:
-        print("FAIL CLOSED: no identifier denylist loaded. Set $CKLPH_IDENTIFIER_DENYLIST or check out "
+    problem = missing_primary(explicit, root)
+    hashes, _ = load(primary_lists(explicit, root) + [local_list()])
+    if problem or not hashes:
+        print(f"FAIL CLOSED: {problem or 'the identifier denylist is empty'}. Set $CKLPH_IDENTIFIER_DENYLIST or check out "
               "cklph-marketplace-private beside this repo.", file=sys.stderr)
         return 2
     hits = scan_staged(root, hashes) if staged else scan_worktree(root, hashes)
     quiet = bool(os.environ.get("CI"))
     for path, n, match in hits:
-        print(f"{path}:{n}" if quiet else f"{path}:{n}: {match}")
+        line = f"{mask(path, hashes)}:{n}" if quiet else f"{path}:{n}: {match}"
+        print(line.encode("utf-8", "replace").decode())
     return 1 if hits else 0
 
 
