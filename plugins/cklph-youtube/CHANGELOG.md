@@ -14,6 +14,8 @@ Format: [Keep a Changelog](https://keepachangelog.com); versioning follows [SemV
 ### Fixed
 - A virtualenv left half-built by a failed or interrupted first run was reused forever, with no pip in
   it. It is now completed, or skipped in favor of the documented fallback.
+- `YT_COOKIES_FILE` and `CKLPH_YT_VENV` expand `~` when no shell did, as in `settings.json`. A cookies file
+  that does not exist is an error instead of an unexplained bot check.
 - A failed `pip install` is reported with pip's own error instead of a later import error.
 - The watch-page method reads caption tracks that hold a nested list.
 - The skill description is shorter; the trigger phrases stay.

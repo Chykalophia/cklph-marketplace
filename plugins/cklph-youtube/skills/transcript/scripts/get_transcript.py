@@ -34,8 +34,12 @@ def proxy_url():
     """One proxy for both schemes: HTTPS wins, HTTP alone is enough."""
     return os.environ.get("YT_PROXY_HTTPS") or os.environ.get("YT_PROXY_HTTP")
 
-VENV = os.path.abspath(os.environ.get("CKLPH_YT_VENV") or os.path.join(
-    os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "cklph-youtube", "venv"))
+def user_path(path):
+    """Absolute, with ~ expanded: a value from settings.json or .env never passes through a shell."""
+    return os.path.abspath(os.path.expanduser(path))
+
+VENV = user_path(os.environ.get("CKLPH_YT_VENV") or os.path.join(
+    os.environ.get("XDG_CACHE_HOME") or "~/.cache", "cklph-youtube", "venv"))
 
 def log(msg): print(f"[transcript] {msg}", file=sys.stderr, flush=True)
 
@@ -176,13 +180,17 @@ def via_ytdlp(vid, langs, proxy=False):
         shutil.rmtree(tmp, ignore_errors=True)
 
 def _ytdlp_into(tmp, vid, langs, proxy):
+    cookies = os.environ.get("YT_COOKIES_FILE")
+    # yt-dlp treats a missing file as an empty one, and the run then ends in an unexplained bot check.
+    if cookies and not os.path.isfile(user_path(cookies)):
+        raise RuntimeError(f"YT_COOKIES_FILE does not exist: {user_path(cookies)}")
     pip_install("yt-dlp")
     # Run as a module of THIS Python: the venv's yt-dlp is not on PATH.
     base = ["yt_dlp", "--skip-download", "--write-subs", "--write-auto-subs",
             "--sub-langs", ",".join(langs + [l + ".*" for l in langs]), "--sub-format", "vtt",
             "-o", f"{tmp}/%(id)s.%(ext)s", "--no-warnings",
             "--compat-options", "no-certifi"]  # use system CA store (sandbox egress proxies re-sign TLS)
-    if os.environ.get("YT_COOKIES_FILE"): base += ["--cookies", os.path.abspath(os.environ["YT_COOKIES_FILE"])]
+    if cookies: base += ["--cookies", user_path(cookies)]
     if proxy: base += ["--proxy", proxy_url()]
     clients = ["default", "web", "android", "ios", "tv_embedded", "mweb"]
     bots, other = 0, ""  # bot-checked clients; the last non-bot error

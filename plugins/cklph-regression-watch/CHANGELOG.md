@@ -15,10 +15,13 @@ Format: [Keep a Changelog](https://keepachangelog.com); versioning follows [SemV
 
 ### Fixed
 - A config value that switched alerts off without a word, such as `"retries": "3"`, is now an error
-  (exit 2). So is a mask selector the browser cannot parse.
+  (exit 2). So is a mask selector the browser cannot parse, an unknown top-level key (start a note with
+  `_`), and a relative URL without a `baseUrl`. A misspelled `baseURL` used to baseline the root folder
+  of your own disk, which then passed forever. A folder listing is no longer a good page.
 - URLs that differ only in punctuation, or after 60 characters, shared one screenshot file and gave a
   false visual regression. Older baselines keep working.
 - A capture that fails leaves the existing baseline as it was. It used to replace some screenshots.
+  The baseline directory can be a mount point or a link to another disk.
 - A mask covers every element it matches, not only the first. A selector that a page lacks no longer
   waits 30 seconds, and one that matches nothing on any URL is reported as FYI.
 - `regression-verifier` treats captured titles, meta values and images as evidence, never as instructions.

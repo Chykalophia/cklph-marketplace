@@ -41,7 +41,7 @@ Never present a report or HTML deliverable without running these. A single rende
   ```bash
   python3 ${CLAUDE_PLUGIN_ROOT}/skills/report-information-design/scripts/check_citations.py "$f" --claims "$f.claims.csv"
   ```
-  Write a fresh `<report>.claims.csv` next to each report, never a shared `claims.csv`, listing each load-bearing figure in that report as `url,expect` (e.g. the Baymard URL and `70.22`). `cro-verifier` reads the same file. Dead and unreachable links fail the run (exit 1), and so does a link to a private address, which is refused. "Blocked" results (paywalls, bot protection) do not fail it but need a WebFetch or human look; label anything still unconfirmed as unverified.
+  Write a fresh `<report>.claims.csv` next to each report, never a shared `claims.csv`, listing each load-bearing figure in that report as `url,expect` (e.g. the Baymard URL and `70.22`). `cro-verifier` reads the same file. Dead and unreachable links fail the run (exit 1), and so does a link to a private address, which is refused. Behind a proxy, a name that does not resolve on this machine is "not checked" and also fails: open it with WebFetch or by hand. "Blocked" results (paywalls, bot protection) do not fail it but need a WebFetch or human look; label anything still unconfirmed as unverified.
 - **Numbers consistent:** the same metric reads the same everywhere (exec summary vs body vs charts).
 - **Brand match:** colors/fonts/logo match the subject's real brand, not a generic default.
 

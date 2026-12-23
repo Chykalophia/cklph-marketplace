@@ -6,13 +6,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+const KEYS = ['site', 'baseUrl', 'urls', 'retries', 'visual', 'expectedStatus', 'alert', 'journeys'];
+const isAbsolute = (u) => /^https?:|^file:/.test(u);
+
 /** Reads and checks a config file. Throws on a value that would switch off a check without a word. */
 export function loadConfig(file) {
   const c = JSON.parse(fs.readFileSync(file, 'utf8'));
   const bad = [];
   if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Error(`invalid config ${file}: expected a JSON object`);
+  // A key that starts with _ is a note. Any other unknown key is a typo that would be ignored.
+  for (const k of Object.keys(c)) if (!KEYS.includes(k) && !k.startsWith('_')) bad.push(`unknown key ${JSON.stringify(k)} (known: ${KEYS.join(', ')})`);
   const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
   if (!strings(c.urls) || c.urls.length === 0) bad.push('urls must be a non-empty list of strings');
+  else if (c.baseUrl != null && typeof c.baseUrl !== 'string') bad.push('baseUrl must be a string');
+  // Without a base, "/" is the root folder of this machine.
+  else if (!c.baseUrl && !c.urls.every(isAbsolute)) bad.push(`baseUrl must be set, because urls holds ${JSON.stringify(c.urls.find((u) => !isAbsolute(u)))}`);
   const retries = c.retries ?? 3;
   if (!Number.isInteger(retries) || retries < 1) bad.push(`retries must be a whole number of at least 1, got ${JSON.stringify(c.retries)}`);
   const tol = c.visual?.tolerancePct;
@@ -29,9 +37,9 @@ export function loadConfig(file) {
 
 /** The address to open for one entry of config.urls. */
 export function resolveUrl(config, u) {
-  if (/^https?:|^file:/.test(u)) return u;
+  if (isAbsolute(u)) return u;
   const joined = (config.baseUrl || '') + u;
-  return /^https?:|^file:/.test(joined) ? joined : pathToFileURL(path.resolve(joined)).href;
+  return isAbsolute(joined) ? joined : pathToFileURL(path.resolve(joined)).href;
 }
 
 /** A file name for one URL. The hash keeps apart URLs that differ only in punctuation or after 60 characters. */
@@ -42,6 +50,7 @@ export function slugFor(u) {
 /** Why a snapshot is no known-good state (the page failed to load or answered an error), or null. */
 export function notGood(config, u, sig) {
   if (sig.error) return `page failed to load (${sig.error})`;
+  if (!(sig.status > 0)) return 'no page answered (a folder on this machine opens as a file list)';
   const want = config.expectedStatus[u];
   if (want !== undefined) return sig.status === want ? null : `status ${sig.status}, expectedStatus says ${want}`;
   return sig.status >= 400 ? `status ${sig.status} (if that is right for this URL, set it in expectedStatus)` : null;

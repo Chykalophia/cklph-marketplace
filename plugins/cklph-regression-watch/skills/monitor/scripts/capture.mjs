@@ -24,9 +24,12 @@ async function main() {
   // When the visual check is on, every URL must have one, or the capture fails.
   const visualOn = config.visual?.enabled !== false;
 
-  // Capture beside the baseline and swap at the end: a capture that fails halfway must not leave
-  // new screenshots next to the old signals. A sibling is on the same disk, so the swap is a rename.
-  const tmp = `${outDir}.capture-${process.pid}`;
+  // Capture to a temporary directory and swap at the end: a capture that fails halfway must not leave
+  // new screenshots next to the old signals. It is inside the baseline directory because the swap is a
+  // rename, which needs the same disk, and that directory can be a mount point or a link to another disk.
+  const isNew = !fs.existsSync(outDir);
+  fs.mkdirSync(outDir, { recursive: true });
+  const tmp = path.join(fs.realpathSync(outDir), `.capture-${process.pid}`);
   fs.mkdirSync(path.join(tmp, 'screens'), { recursive: true });
   try {
     const pages = {};
@@ -57,7 +60,6 @@ async function main() {
     }
     const baseline = { site: config.site, capturedAt: new Date().toISOString(), baseUrl: config.baseUrl, pages };
     fs.writeFileSync(path.join(tmp, 'baseline.json'), JSON.stringify(baseline, null, 2));
-    fs.mkdirSync(outDir, { recursive: true });
     const screens = path.join(outDir, 'screens');
     if (fs.existsSync(screens)) fs.renameSync(screens, path.join(tmp, 'old-screens'));
     fs.renameSync(path.join(tmp, 'screens'), screens);
@@ -65,5 +67,6 @@ async function main() {
     console.log(`\nBaseline written: ${path.join(outDir, 'baseline.json')} (${Object.keys(pages).length} pages)`);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
+    if (isNew && fs.readdirSync(outDir).length === 0) fs.rmdirSync(outDir);
   }
 }

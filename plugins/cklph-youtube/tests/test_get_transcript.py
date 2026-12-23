@@ -252,12 +252,22 @@ class CallersDirectory(unittest.TestCase):
         for c in seen:
             self.assertTrue(c and os.path.isabs(c) and c != here, c)
 
-    def test_a_relative_cookies_file_is_made_absolute(self):
-        with mock.patch.dict(os.environ, {"YT_COOKIES_FILE": "c.txt"}), mock.patch.object(gt, "pip_install"), \
-             mock.patch.object(gt.subprocess, "run", return_value=mock.Mock(returncode=1, stderr="no subtitles", stdout="")) as run:
+    def test_the_cookies_file_is_found_from_a_relative_or_home_path(self):
+        with tempfile.TemporaryDirectory() as home:
+            cookies = os.path.join(home, "c.txt")
+            open(cookies, "w").close()
+            for value in ["~/c.txt", os.path.relpath(cookies)]:
+                with mock.patch.dict(os.environ, {"YT_COOKIES_FILE": value, "HOME": home}), mock.patch.object(gt, "pip_install"), \
+                     mock.patch.object(gt.subprocess, "run", return_value=mock.Mock(returncode=1, stderr="no subtitles", stdout="")) as run:
+                    gt.via_ytdlp("dQw4w9WgXcQ", ["en"])
+                args = run.call_args[0][0]
+                self.assertEqual(args[args.index("--cookies") + 1], cookies, value)
+
+    def test_a_missing_cookies_file_is_an_error(self):
+        with mock.patch.dict(os.environ, {"YT_COOKIES_FILE": "no-such-file.txt"}), mock.patch.object(gt, "pip_install"), \
+             mock.patch.object(gt.subprocess, "run") as run, self.assertRaisesRegex(RuntimeError, "YT_COOKIES_FILE does not exist"):
             gt.via_ytdlp("dQw4w9WgXcQ", ["en"])
-        args = run.call_args[0][0]
-        self.assertEqual(args[args.index("--cookies") + 1], os.path.abspath("c.txt"))
+        run.assert_not_called()
 
 
 class WatchPage(unittest.TestCase):

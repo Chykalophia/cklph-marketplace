@@ -82,6 +82,12 @@ for t in '@root' '@id:w1'; do
 done
 python3 -I "$EL" add-style "$TMP/legacy.json" "$TMP/d.json" '@id:col1' '.x{gap:1px}' >/dev/null
 want "style lands in a column" "$(style_at "$TMP/d.json" '.x{gap:1px}' '.old')" "parent=col1 new=1 old=0"
+for t in container e-flexbox e-div-block e-grid; do
+    printf '[{"id":"box1","elType":"%s","settings":[],"elements":[]}]' "$t" > "$TMP/box.json"
+    python3 -I "$EL" add-style "$TMP/box.json" "$TMP/e.json" '@root' '.x{gap:1px}' >/dev/null
+    want "style lands in a $t" "$(style_at "$TMP/e.json" '.x{gap:1px}' '.old')" "parent=box1 new=1 old=0"
+    rm -f "$TMP/e.json"
+done
 
 # 4. PHP writes empty settings as [], which tree must read.
 want "tree reads settings: []" "$(python3 -I "$EL" tree "$TMP/legacy.json" 2>&1 | grep -c 'heading (id=w1)')" 1
