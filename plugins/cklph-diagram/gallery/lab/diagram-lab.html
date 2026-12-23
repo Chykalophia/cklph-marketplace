@@ -1,3 +1,8 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Diagram Style Lab</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -9,9 +14,9 @@
   --bg:hsl(var(--hue) 14% 96%);
   --panel:hsl(var(--hue) 20% 99.5%);
   --fg:hsl(var(--hue) 22% 14%);
-  --muted:hsl(var(--hue) 10% 44%);
+  --muted:hsl(var(--hue) 10% 34%);
   --line:hsl(var(--hue) 12% 72%);
-  --edge:hsl(var(--hue) 12% 52%);
+  --edge:hsl(var(--hue) 12% 45%);
   --node:hsl(var(--hue) 18% 98%);
   --node-2:hsl(var(--hue) 16% 92%);
   --band:hsl(var(--hue) 16% 94%);
@@ -20,6 +25,7 @@
   --acc-ink:hsl(var(--hue) var(--sat) 38%);
   --acc-soft:hsl(var(--hue) var(--sat) 50% / .13);
   --ok:hsl(152 55% 38%); --warn:hsl(36 90% 46%); --bad:hsl(355 70% 50%);
+  --ok-ink:hsl(152 60% 24%); --warn-ink:hsl(36 95% 24%); --bad-ink:hsl(355 72% 37%);
   --font-ui:"Inter",system-ui,sans-serif;
   --font-head:"Space Grotesk","Inter",system-ui,sans-serif;
   --font-mono:"IBM Plex Mono",ui-monospace,monospace;
@@ -36,20 +42,20 @@
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:hsl(var(--hue) 16% 8%); --panel:hsl(var(--hue) 14% 11%); --fg:hsl(var(--hue) 20% 92%);
-  --muted:hsl(var(--hue) 10% 64%); --line:hsl(var(--hue) 10% 32%); --edge:hsl(var(--hue) 10% 56%);
+  --muted:hsl(var(--hue) 10% 70%); --line:hsl(var(--hue) 10% 32%); --edge:hsl(var(--hue) 10% 56%);
   --node:hsl(var(--hue) 14% 14%); --node-2:hsl(var(--hue) 12% 19%); --band:hsl(var(--hue) 12% 15%);
-  --grid:hsl(var(--hue) 10% 18%); --acc:hsl(var(--hue) var(--sat) 64%); --acc-ink:hsl(var(--hue) var(--sat) 74%);
-  --acc-soft:hsl(var(--hue) var(--sat) 64% / .16); --ok:hsl(152 50% 52%); --warn:hsl(38 90% 58%); --bad:hsl(355 75% 64%);
+  --grid:hsl(var(--hue) 10% 18%); --acc:hsl(var(--hue) var(--sat) 64%); --acc-ink:hsl(var(--hue) var(--sat) 78%);
+  --acc-soft:hsl(var(--hue) var(--sat) 64% / .16); --ok:hsl(152 50% 52%); --warn:hsl(38 90% 58%); --bad:hsl(355 75% 64%); --ok-ink:hsl(152 50% 62%); --warn-ink:hsl(38 90% 62%); --bad-ink:hsl(355 85% 76%);
   --ink:hsl(var(--hue) 20% 90% / .86); --hi:hsl(var(--hue) 30% 75% / .22); --side:hsl(var(--hue) 14% 26%); --side-2:hsl(var(--hue) 14% 18%); --acc-side:hsl(var(--hue) var(--sat) 40%); --acc-side-2:hsl(var(--hue) var(--sat) 28%); --sh:rgb(0 0 0 / .6); --glass:hsl(0 0% 100% / .08); --glass-hi:hsl(0 0% 100% / .16); --glass-top:hsl(0 0% 100% / .55); --glass-bot:hsl(0 0% 100% / .12);
   --glow:hsl(var(--hue) var(--sat) 64% / .6); --clay-d:rgb(0 0 0 / .55); --clay-l:hsl(var(--hue) 20% 30% / .35);
   --soft:drop-shadow(0 1px 1px rgb(0 0 0 / .4)) drop-shadow(0 10px 18px rgb(0 0 0 / .4));
   --shadow:drop-shadow(0 1px 1px rgb(0 0 0 / .4)) drop-shadow(0 4px 10px rgb(0 0 0 / .35)); color-scheme:dark}}
 :root[data-theme="dark"]{
   --bg:hsl(var(--hue) 16% 8%); --panel:hsl(var(--hue) 14% 11%); --fg:hsl(var(--hue) 20% 92%);
-  --muted:hsl(var(--hue) 10% 64%); --line:hsl(var(--hue) 10% 32%); --edge:hsl(var(--hue) 10% 56%);
+  --muted:hsl(var(--hue) 10% 70%); --line:hsl(var(--hue) 10% 32%); --edge:hsl(var(--hue) 10% 56%);
   --node:hsl(var(--hue) 14% 14%); --node-2:hsl(var(--hue) 12% 19%); --band:hsl(var(--hue) 12% 15%);
-  --grid:hsl(var(--hue) 10% 18%); --acc:hsl(var(--hue) var(--sat) 64%); --acc-ink:hsl(var(--hue) var(--sat) 74%);
-  --acc-soft:hsl(var(--hue) var(--sat) 64% / .16); --ok:hsl(152 50% 52%); --warn:hsl(38 90% 58%); --bad:hsl(355 75% 64%);
+  --grid:hsl(var(--hue) 10% 18%); --acc:hsl(var(--hue) var(--sat) 64%); --acc-ink:hsl(var(--hue) var(--sat) 78%);
+  --acc-soft:hsl(var(--hue) var(--sat) 64% / .16); --ok:hsl(152 50% 52%); --warn:hsl(38 90% 58%); --bad:hsl(355 75% 64%); --ok-ink:hsl(152 50% 62%); --warn-ink:hsl(38 90% 62%); --bad-ink:hsl(355 85% 76%);
   --ink:hsl(var(--hue) 20% 90% / .86); --hi:hsl(var(--hue) 30% 75% / .22); --side:hsl(var(--hue) 14% 26%); --side-2:hsl(var(--hue) 14% 18%); --acc-side:hsl(var(--hue) var(--sat) 40%); --acc-side-2:hsl(var(--hue) var(--sat) 28%); --sh:rgb(0 0 0 / .6); --glass:hsl(0 0% 100% / .08); --glass-hi:hsl(0 0% 100% / .16); --glass-top:hsl(0 0% 100% / .55); --glass-bot:hsl(0 0% 100% / .12);
   --glow:hsl(var(--hue) var(--sat) 64% / .6); --clay-d:rgb(0 0 0 / .55); --clay-l:hsl(var(--hue) 20% 30% / .35);
   --soft:drop-shadow(0 1px 1px rgb(0 0 0 / .4)) drop-shadow(0 10px 18px rgb(0 0 0 / .4));
@@ -75,7 +81,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .ctl input[type=range]{width:90px;accent-color:var(--acc)}
 .ctl output{font-family:var(--font-mono);font-size:11px;min-width:3ch;color:var(--fg)}
 .btn{font:inherit;font-size:12px;font-weight:600;border:1px solid var(--acc);color:var(--acc-ink);background:transparent;border-radius:7px;padding:5px 11px;cursor:pointer;margin-left:auto}
-button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button:focus-visible,input:focus-visible,.cv:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
 /* board */
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
@@ -158,14 +164,14 @@ svg text{font-family:var(--font-ui)}
 .card h3{margin:0 0 8px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:600}
 .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .badge{font-size:11px;font-weight:600;border-radius:999px;padding:2px 8px;border:1px solid currentColor;line-height:1.5}
-.b-ok{color:var(--ok)} .b-warn{color:var(--warn)} .b-bad{color:var(--bad)} .b-acc{color:var(--acc-ink);background:var(--acc-soft);border-color:transparent}
+.b-ok{color:var(--ok-ink)} .b-warn{color:var(--warn-ink)} .b-bad{color:var(--bad-ink)} .b-acc{color:var(--acc-ink);background:var(--acc-soft);border-color:transparent}
 .dotl{display:inline-flex;align-items:center;gap:6px;font-size:12px}
 .dotl::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c)}
 .step{width:22px;height:22px;border-radius:50%;display:inline-grid;place-items:center;font-size:11px;font-weight:700;border:1.5px solid var(--acc);color:var(--acc-ink)}
 .step.on{background:var(--acc);color:var(--panel)}
 .kbd{font-family:var(--font-mono);font-size:11px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 6px;background:var(--panel)}
 .stat{font-family:var(--font-head);font-size:24px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.1}
-.delta{font-size:11px;color:var(--ok);font-weight:600}
+.delta{font-size:11px;color:var(--ok-ink);font-weight:600}
 .av{width:24px;height:24px;border-radius:50%;border:2px solid var(--node);display:inline-grid;place-items:center;font-size:10px;font-weight:700;color:var(--panel);margin-left:-7px}
 .av:first-child{margin-left:0}
 .tip{position:relative;background:var(--fg);color:var(--panel);font-size:11.5px;border-radius:6px;padding:6px 9px;max-width:190px}
@@ -261,6 +267,7 @@ svg text{font-family:var(--font-ui)}
 [data-line="schematic"] .nd.acc{stroke:var(--acc)!important;filter:url(#fGlow2)!important}
 [data-line="schematic"] .ed{stroke:var(--line)!important}
 [data-line="schematic"] .ed.acc{stroke:color-mix(in srgb,var(--acc) 55%,var(--line))!important}
+[data-line="glass"] .tx.acc{fill:var(--fg)}
 [data-line="glass"] .nd{rx:20px;fill:var(--glass)!important;stroke:url(#gGlass)!important}
 [data-line="glass"] .nd.acc{fill:var(--glass-hi)!important}
 [data-line="glass"] .ed{opacity:.6}
@@ -282,7 +289,7 @@ svg text{font-family:var(--font-ui)}
 [data-line="mission"] rect.nd{stroke:transparent!important;fill:color-mix(in srgb,var(--fg) 3%,var(--panel))!important}
 [data-line="mission"] .ed{stroke:var(--edge)}
 [data-line="mission"] .ed.acc{stroke:var(--warn)}
-[data-line="mission"] .tx.acc{fill:var(--warn)}
+[data-line="mission"] .tx.acc{fill:var(--warn-ink)}
 [data-line="botanical"] .nd,[data-line="botanical"] .nd.pill{rx:999px}
 [data-line="botanical"] .nd{stroke:transparent!important;fill:color-mix(in srgb,var(--ok) 12%,var(--panel))!important}
 [data-line="botanical"] .nd.acc{fill:color-mix(in srgb,var(--bad) 15%,var(--panel))!important}
@@ -410,7 +417,8 @@ svg text{font-family:var(--font-ui)}
 @media (prefers-reduced-motion:reduce){.ink.packet{animation:none;stroke-dasharray:none!important;opacity:.5}[data-line="botanical"] .ed{animation:none}}
 @media (prefers-reduced-motion:reduce){[data-line="glow"] .ed.acc{animation:none}}
 </style>
-
+</head>
+<body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
     <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="mk" d="M0 0 L10 5 L0 10 Z"/></marker>
@@ -520,11 +528,11 @@ svg text{font-family:var(--font-ui)}
 <path class="ed plain acc" d="M314 170 L418 170" style="stroke-width:4.2px;stroke-linecap:butt;opacity:.5"/>
 <path class="ed plain" d="M311 250 L420 250" style="stroke-width:2px;stroke-linecap:butt;opacity:.5"/>
 <circle class="nd" cx="50" cy="110" r="20"/><text class="tx c b" x="50" y="142">Web</text><text class="tx sm c mono" x="50" y="156">1.3k/s</text>
-<circle class="nd" cx="50" cy="230" r="14"/><text class="tx c b" x="50" y="256">iOS</text><text class="tx sm c mono" x="50" y="270">0.5k/s</text>
+<circle class="nd" cx="50" cy="230" r="14"/><text class="tx c b halo" x="50" y="256">iOS</text><text class="tx sm c mono" x="50" y="270">0.5k/s</text>
 <circle class="nd acc" cx="170" cy="170" r="28"/><text class="tx c b acc" x="170" y="210">Gateway</text><text class="tx sm c mono" x="170" y="224">1.8k/s</text>
-<circle class="nd" cx="300" cy="90" r="20"/><text class="tx c b" x="300" y="122">orders</text><text class="tx sm c mono" x="300" y="136">1.1k/s</text>
+<circle class="nd" cx="300" cy="90" r="20"/><text class="tx c b halo" x="300" y="122">orders</text><text class="tx sm c mono" x="300" y="136">1.1k/s</text>
 <circle class="nd acc" cx="300" cy="170" r="14"/><text class="tx c b acc" x="300" y="196">billing</text><text class="tx sm c mono" x="300" y="210">420/s</text>
-<circle class="nd" cx="300" cy="250" r="11"/><text class="tx c b" x="300" y="273">notify</text><text class="tx sm c mono" x="300" y="287">280/s</text>
+<circle class="nd" cx="300" cy="250" r="11"/><text class="tx c b halo" x="300" y="273">notify</text><text class="tx sm c mono" x="300" y="287">280/s</text>
 <circle class="nd" cx="430" cy="90" r="20"/><text class="tx c b" x="430" y="122">Postgres</text><text class="tx sm c mono" x="430" y="136">2.4k q/s</text>
 <circle class="nd" cx="430" cy="170" r="12"/><text class="tx c b" x="430" y="194">Stripe</text><text class="tx sm c mono" x="430" y="208">420/s</text>
 <circle class="nd" cx="430" cy="250" r="10"/><text class="tx c b" x="430" y="272">SQS</text><text class="tx sm c mono" x="430" y="286">240/min</text>
@@ -539,10 +547,11 @@ svg text{font-family:var(--font-ui)}
   <div class="cv"><svg viewBox="0 0 560 330" role="img" aria-label="One request path highlighted with numbered hops and latency per hop; other paths faded.">
 <g opacity=".3">
 <path class="ed" d="M104 247 C126 247 124 172 146 172"/><path class="ed" d="M234 160 C260 160 258 77 286 77"/><path class="ed" d="M234 174 C260 174 258 257 286 257"/><path class="ed" d="M374 77 L436 77"/>
-<rect class="nd" x="20" y="230" width="84" height="34"/><text class="tx c" x="62.0" y="247">iOS</text>
-<rect class="nd" x="290" y="60" width="84" height="34"/><text class="tx c" x="332.0" y="77">orders</text>
-<rect class="nd" x="290" y="240" width="84" height="34"/><text class="tx c" x="332.0" y="257">notify</text>
+<rect class="nd" x="20" y="230" width="84" height="34"/>
+<rect class="nd" x="290" y="60" width="84" height="34"/>
+<rect class="nd" x="290" y="240" width="84" height="34"/>
 </g>
+<text class="tx c" style="fill:var(--muted)" x="62.0" y="247">iOS</text><text class="tx c" style="fill:var(--muted)" x="332.0" y="77">orders</text><text class="tx c" style="fill:var(--muted)" x="332.0" y="257">notify</text>
 <path class="ed acc" d="M104 167 L146 167"/><path class="ed acc" d="M234 167 L286 167"/><path class="ed acc" d="M374 167 L436 167"/>
 <path class="ed acc" d="M374 160 C405 160 405 77 436 77"/><path class="ed acc" d="M374 174 C405 174 405 257 436 257"/>
 <rect class="nd" x="20" y="150" width="84" height="34"/><text class="tx c" x="62.0" y="167">Web</text>
@@ -769,20 +778,20 @@ svg text{font-family:var(--font-ui)}
   <div class="cv"><svg viewBox="0 0 560 330" role="img" aria-label="Vertical flow with box width equal to sessions remaining and red exits showing where people leave.">
 <path class="ed" d="M190 54 V66"/>
 <rect class="nd" x="60.0" y="20" width="260" height="34"/><text class="tx c" x="190.0" y="37.0">Start checkout · 10,000</text>
-<path class="ed plain" d="M320.0 37 H364" style="stroke:var(--bad);stroke-dasharray:4 3"/><text class="tx sm" x="370" y="37" style="fill:var(--bad)">−400 bad cart</text>
+<path class="ed plain" d="M320.0 37 H364" style="stroke:var(--bad);stroke-dasharray:4 3"/><text class="tx sm" x="370" y="37" style="fill:var(--bad-ink)">−400 bad cart</text>
 <path class="ed" d="M190 104 V116"/>
 <rect class="nd" x="65.0" y="70" width="250" height="34"/><text class="tx c" x="190.0" y="87.0">Valid cart · 9,600</text>
-<path class="ed plain" d="M315.0 87 H364" style="stroke:var(--bad);stroke-dasharray:4 3"/><text class="tx sm" x="370" y="87" style="fill:var(--bad)">−600 left the form</text>
+<path class="ed plain" d="M315.0 87 H364" style="stroke:var(--bad);stroke-dasharray:4 3"/><text class="tx sm" x="370" y="87" style="fill:var(--bad-ink)">−600 left the form</text>
 <path class="ed" d="M190 154 V166"/>
 <rect class="nd" x="73.0" y="120" width="234" height="34"/><text class="tx c" x="190.0" y="137.0">Details done · 9,000</text>
-<path class="ed plain" d="M307.0 137 H364" style="stroke:var(--bad);stroke-dasharray:4 3"/><text class="tx sm" x="370" y="137" style="fill:var(--bad)">−270 failed 3DS</text>
+<path class="ed plain" d="M307.0 137 H364" style="stroke:var(--bad);stroke-dasharray:4 3"/><text class="tx sm" x="370" y="137" style="fill:var(--bad-ink)">−270 failed 3DS</text>
 <path class="ed" d="M190 204 V216"/>
 <rect class="nd" x="76.5" y="170" width="227" height="34"/><text class="tx c" x="190.0" y="187.0">Ready to charge · 8,730</text>
-<path class="ed plain" d="M303.5 187 H364" style="stroke:var(--bad);stroke-dasharray:4 3"/><text class="tx sm" x="370" y="187" style="fill:var(--bad)">−541 declined</text>
+<path class="ed plain" d="M303.5 187 H364" style="stroke:var(--bad);stroke-dasharray:4 3"/><text class="tx sm" x="370" y="187" style="fill:var(--bad-ink)">−541 declined</text>
 <path class="ed" d="M190 254 V266"/>
 <rect class="nd" x="83.5" y="220" width="213" height="34"/><text class="tx c" x="190.0" y="237.0">Paid first try · 8,189</text>
 <rect class="nd acc" x="79.5" y="270" width="221" height="34"/><text class="tx c b acc" x="190.0" y="287.0">Receipt · 8,514</text>
-<path class="ed" d="M470 237 C500 250 470 287 304 287" style="stroke:var(--ok)"/><text class="tx sm" x="440" y="300" style="fill:var(--ok)">+325 recovered on retry</text>
+<path class="ed" d="M470 237 C500 250 470 287 304 287" style="stroke:var(--ok)"/><text class="tx sm" x="440" y="300" style="fill:var(--ok-ink)">+325 recovered on retry</text>
   </svg></div>
   <div class="pf"><span>Encodes <i>sessions lost per step</i></span><span>Best for <i>funnels, growth reviews</i></span></div>
 </section>
@@ -825,7 +834,7 @@ svg text{font-family:var(--font-ui)}
 <path class="ed" d="M140 196 C140 210 280 204 280 214"/><path class="ed" d="M420 196 C420 210 280 204 280 214"/><path class="ed" d="M280 248 V258"/>
 <rect class="nd" x="150" y="14" width="260" height="34"/><rect class="fillA" x="158" y="20" width="22" height="22" rx="5"/><text class="tx c b" x="169" y="31" style="fill:var(--panel);font-size:11px">T</text><text class="tx" x="188" y="31" style="font-size:11.5px">When an invoice email arrives</text>
 <rect class="nd" x="150" y="62" width="260" height="34"/><rect class="fillE" x="158" y="68" width="22" height="22" rx="5"/><text class="tx c b" x="169" y="79" style="fill:var(--panel);font-size:11px">A</text><text class="tx" x="188" y="79" style="font-size:11.5px">Extract vendor, amount, PO</text>
-<rect class="nd" x="150" y="110" width="260" height="34"/><rect class="warn" x="158" y="116" width="22" height="22" rx="5"/><text class="tx c b" x="169" y="127" style="fill:var(--panel);font-size:11px">C</text><text class="tx" x="188" y="127" style="font-size:11.5px">If under $5,000 and PO matches</text>
+<rect class="nd" x="150" y="110" width="260" height="34"/><rect class="warn" x="158" y="116" width="22" height="22" rx="5" style="fill:var(--warn-ink)"/><text class="tx c b" x="169" y="127" style="fill:var(--panel);font-size:11px">C</text><text class="tx" x="188" y="127" style="font-size:11.5px">If under $5,000 and PO matches</text>
 <rect class="nd" x="40" y="162" width="200" height="34"/><rect class="fillE" x="48" y="168" width="22" height="22" rx="5"/><text class="tx c b" x="59" y="179" style="fill:var(--panel);font-size:11px">A</text><text class="tx" x="78" y="179" style="font-size:11.5px">Auto-approve · 64%</text>
 <rect class="nd" x="320" y="162" width="200" height="34"/><rect class="fillE" x="328" y="168" width="22" height="22" rx="5"/><text class="tx c b" x="339" y="179" style="fill:var(--panel);font-size:11px">A</text><text class="tx" x="358" y="179" style="font-size:11.5px">Ask manager in chat · 36%</text>
 <rect class="nd" x="150" y="214" width="260" height="34"/><rect class="fillE" x="158" y="220" width="22" height="22" rx="5"/><text class="tx c b" x="169" y="231" style="fill:var(--panel);font-size:11px">A</text><text class="tx" x="188" y="231" style="font-size:11.5px">Schedule payment run</text>
@@ -1042,7 +1051,7 @@ svg text{font-family:var(--font-ui)}
 <circle class="ok" cx="519" cy="201" r="6"/>
 <circle class="ok" cx="536" cy="201" r="6"/>
 <circle class="ok" cx="468" cy="218" r="6"/>
-<text class="tx sm b" x="286" y="290" text-anchor="middle" style="fill:var(--bad)">oldest 3.4 d</text>
+<text class="tx sm b" x="286" y="290" text-anchor="middle" style="fill:var(--bad-ink)">oldest 3.4 d</text>
 <circle class="ok" cx="26" cy="318" r="5"/><text class="tx sm" x="36" y="318" text-anchor="start">under 1 day</text><circle class="warn" cx="120" cy="318" r="5"/><text class="tx sm" x="130" y="318" text-anchor="start">1–2 days</text><circle class="bad" cx="200" cy="318" r="5"/><text class="tx sm" x="210" y="318" text-anchor="start">over 2 days</text>
   </svg></div>
   <div class="pf"><span>Encodes <i>queue depth, aging</i></span><span>Best for <i>daily standups, ops dashboards</i></span></div>
@@ -1218,7 +1227,7 @@ svg text{font-family:var(--font-ui)}
 <path class="ed plain" d="M249 146 H259" style="stroke:var(--line)"/>
 <path class="ed plain" d="M305 146 H315" style="stroke:var(--line)"/>
 <circle class="fillA" cx="356" cy="146" r="4.5"/><text class="tx b" x="366" y="146" text-anchor="start">Support</text>
-<rect class="fillE" x="452" y="140" width="80" height="12" rx="2" style="opacity:.5"/><text class="tx sm mono" x="546" y="146" text-anchor="end">320</text>
+<rect class="fillE" x="452" y="140" width="80" height="12" rx="2" style="opacity:.5"/><text class="tx sm mono halo" x="546" y="146" text-anchor="end">320</text>
 <line class="rule" x1="14" y1="209" x2="546" y2="209"/><text class="tx sm mono" x="22" y="188" text-anchor="start">R4</text>
 <circle class="nd" cx="86" cy="188" r="6"/>
 <path class="ed plain" d="M137 188 H147" style="stroke:var(--line)"/>
@@ -1286,31 +1295,31 @@ svg text{font-family:var(--font-ui)}
 <rect class="bar-g ghost" x="118" y="60" width="72" height="5"/>
 <rect class="nd acc" x="118" y="40" width="90.0" height="16" style="rx:4px"/>
 <rect class="fillA" x="118" y="40" width="90" height="16" rx="4" style="opacity:.85"/>
-<text class="tx sm mono" x="213.0" y="48.0" text-anchor="start">+0.5 wk</text>
+<text class="tx sm mono halo" x="213.0" y="48.0" text-anchor="start">+0.5 wk</text>
 <text class="tx b" x="12" y="84" text-anchor="start" style="font-size:11.5px">Sitemap and IA</text>
 <rect class="bar-g ghost" x="172.0" y="96" width="54.0" height="5"/>
 <rect class="nd acc" x="208.0" y="76" width="36.0" height="16" style="rx:4px"/>
 <rect class="fillA" x="208.0" y="76" width="36" height="16" rx="4" style="opacity:.85"/>
-<text class="tx sm mono" x="249.0" y="84.0" text-anchor="start">+0.5 wk</text>
+<text class="tx sm mono halo" x="249.0" y="84.0" text-anchor="start">+0.5 wk</text>
 <text class="tx" x="12" y="120" text-anchor="start" style="font-size:11.5px">Visual design</text>
 <rect class="bar-g ghost" x="208.0" y="132" width="126.0" height="5"/>
 <rect class="nd" x="244.0" y="112" width="144.0" height="16" style="rx:4px"/>
 <rect class="fillE" x="244.0" y="112" width="130" height="16" rx="4" style="opacity:.85"/>
-<text class="tx sm mono" x="393.0" y="120.0" text-anchor="start">+1.5 wk</text>
+<text class="tx sm mono halo" x="393.0" y="120.0" text-anchor="start">+1.5 wk</text>
 <text class="tx b" x="12" y="156" text-anchor="start" style="font-size:11.5px">CMS build</text>
 <rect class="bar-g ghost" x="262" y="168" width="144" height="5"/>
 <rect class="nd acc" x="298" y="148" width="162.0" height="16" style="rx:4px"/>
 <rect class="fillA" x="298" y="148" width="89" height="16" rx="4" style="opacity:.85"/>
-<text class="tx sm mono" x="465.0" y="156.0" text-anchor="start">+1.5 wk</text>
+<text class="tx sm mono halo" x="465.0" y="156.0" text-anchor="start">+1.5 wk</text>
 <text class="tx" x="12" y="192" text-anchor="start" style="font-size:11.5px">Content migration</text>
 <rect class="bar-g ghost" x="298" y="204" width="126.0" height="5"/>
 <rect class="nd" x="334" y="184" width="126.0" height="16" style="rx:4px"/>
 <rect class="fillE" x="334" y="184" width="50" height="16" rx="4" style="opacity:.85"/>
-<text class="tx sm mono" x="465.0" y="192.0" text-anchor="start">+1 wk</text>
+<text class="tx sm mono halo" x="465.0" y="192.0" text-anchor="start">+1 wk</text>
 <text class="tx b" x="12" y="228" text-anchor="start" style="font-size:11.5px">QA and a11y</text>
 <rect class="bar-g ghost" x="406" y="240" width="54.0" height="5"/>
 <rect class="nd acc" x="460.0" y="220" width="54.0" height="16" style="rx:4px"/>
-<text class="tx sm mono" x="465" y="228" text-anchor="end">+1.5 wk</text>
+<text class="tx sm mono halo" x="465" y="228" text-anchor="end">+1.5 wk</text>
 <text class="tx b" x="12" y="264" text-anchor="start" style="font-size:11.5px">Launch</text>
 <polygon class="nd ghost" points="478,256 486,264 478,272 470,264" style="rx:0"/>
 <path class="ed acc" d="M514 228 h6 V264 H520.0" style="stroke-width:1.6px"/>
@@ -1318,7 +1327,7 @@ svg text{font-family:var(--font-ui)}
 <text class="tx sm" x="466" y="264" text-anchor="end">planned</text>
 <text class="tx sm b acc" x="548" y="286" text-anchor="end">forecast +1.5 wk</text>
 <line class="today" x1="384.40000000000003" y1="30" x2="384.40000000000003" y2="290"/>
-<text class="tx sm b" x="384.4" y="300.0" text-anchor="middle" style="fill:var(--bad)">today</text>
+<text class="tx sm b" x="384.4" y="300.0" text-anchor="middle" style="fill:var(--bad-ink)">today</text>
 <text class="tx sm" x="12" y="318" text-anchor="start">Thick = actual, filled to % done · thin = baseline · blue = critical path</text>
   </svg></div>
   <div class="pf"><span>Encodes <i>dates, slip vs plan, critical path</i></span><span>Best for <i>delivery reviews, client updates</i></span></div>
@@ -1335,9 +1344,9 @@ svg text{font-family:var(--font-ui)}
 <g opacity="0.85"><rect class="nd" x="206" y="134" width="148" height="52"/><text class="tx b" x="218" y="153" text-anchor="start" style="font-size:11.5px">Offline mobile</text><text class="tx sm" x="218" y="171" text-anchor="start">needs design</text></g>
 <g opacity="0.85"><rect class="nd" x="206" y="198" width="148" height="52"/><text class="tx b" x="218" y="217" text-anchor="start" style="font-size:11.5px">Audit log export</text><text class="tx sm" x="218" y="235" text-anchor="start">customer ask x14</text></g>
 <rect class="band" x="378" y="14" width="168" height="270"/><text class="tx b" x="390" y="36" text-anchor="start" style="font-size:16px;font-family:var(--font-head)">Later</text><text class="tx sm" x="390" y="54" text-anchor="start">Low · will change</text>
-<g opacity="0.6"><rect class="nd ghost" x="388" y="70" width="148" height="52"/><text class="tx b" x="400" y="89" text-anchor="start" style="font-size:11.5px">AI summaries</text><text class="tx sm" x="400" y="107" text-anchor="start">exploring</text></g>
-<g opacity="0.6"><rect class="nd ghost" x="388" y="134" width="148" height="52"/><text class="tx b" x="400" y="153" text-anchor="start" style="font-size:11.5px">Partner marketplace</text><text class="tx sm" x="400" y="171" text-anchor="start">idea</text></g>
-<g opacity="0.6"><rect class="nd ghost" x="388" y="198" width="148" height="52"/><text class="tx b" x="400" y="217" text-anchor="start" style="font-size:11.5px">SOC 2 self-serve pack</text><text class="tx sm" x="400" y="235" text-anchor="start">idea</text></g>
+<g><rect opacity=".6" class="nd ghost" x="388" y="70" width="148" height="52"/><text class="tx b" x="400" y="89" text-anchor="start" style="font-size:11.5px">AI summaries</text><text class="tx sm" x="400" y="107" text-anchor="start">exploring</text></g>
+<g><rect opacity=".6" class="nd ghost" x="388" y="134" width="148" height="52"/><text class="tx b" x="400" y="153" text-anchor="start" style="font-size:11.5px">Partner marketplace</text><text class="tx sm" x="400" y="171" text-anchor="start">idea</text></g>
+<g><rect opacity=".6" class="nd ghost" x="388" y="198" width="148" height="52"/><text class="tx b" x="400" y="217" text-anchor="start" style="font-size:11.5px">SOC 2 self-serve pack</text><text class="tx sm" x="400" y="235" text-anchor="start">idea</text></g>
 <text class="tx sm" x="14" y="308" text-anchor="start">No dates past the current quarter. Solidity = how sure we are.</text>
   </svg></div>
   <div class="pf"><span>Encodes <i>order and confidence, not dates</i></span><span>Best for <i>stakeholder roadmaps, boards</i></span></div>
@@ -1367,9 +1376,9 @@ svg text{font-family:var(--font-ui)}
 <circle class="ok" cx="415" cy="91" r="5"/><circle class="warn" cx="482" cy="91" r="5"/>
 <text class="tx sm b halo" x="415.2" y="76.8" text-anchor="middle">best W12</text>
 <text class="tx sm b halo" x="482.4" y="76.8" text-anchor="middle">likely W14</text>
-<text class="tx sm b halo" x="188" y="105.0" text-anchor="middle" style="fill:var(--warn)">scope +43% since kickoff</text>
+<text class="tx sm b halo" x="188" y="105.0" text-anchor="middle" style="fill:var(--warn-ink)">scope +43% since kickoff</text>
 <text class="tx sm b acc halo" x="194" y="243.2" text-anchor="start">done</text>
-<text class="tx sm b" x="290" y="52" text-anchor="start" style="fill:var(--bad)">today</text>
+<text class="tx sm b" x="290" y="52" text-anchor="start" style="fill:var(--bad-ink)">today</text>
 <text class="tx sm" x="60" y="318" text-anchor="start">Points of work · shaded cone = forecast at 12 to 18 points a week</text>
   </svg></div>
   <div class="pf"><span>Encodes <i>scope creep, pace, honest forecast</i></span><span>Best for <i>steering meetings, scope talks</i></span></div>
@@ -1406,9 +1415,9 @@ svg text{font-family:var(--font-ui)}
 <rect class="hm" x="108" y="76" width="34" height="34" style="fill:var(--acc);fill-opacity:0.53"/>
 <rect class="hm" x="144" y="76" width="34" height="34" style="fill:var(--acc);fill-opacity:0.65"/>
 <rect class="hm" x="180" y="76" width="34" height="34" style="fill:var(--acc);fill-opacity:0.65"/>
-<rect class="bad hm" x="216" y="76" width="34" height="34" style="opacity:.85"/><text class="tx sm b mono" x="233" y="93" text-anchor="middle" style="fill:var(--panel)">110</text>
-<rect class="bad hm" x="252" y="76" width="34" height="34" style="opacity:.85"/><text class="tx sm b mono" x="269" y="93" text-anchor="middle" style="fill:var(--panel)">120</text>
-<rect class="bad hm" x="288" y="76" width="34" height="34" style="opacity:.85"/><text class="tx sm b mono" x="305" y="93" text-anchor="middle" style="fill:var(--panel)">120</text>
+<rect class="bad hm" x="216" y="76" width="34" height="34" style="opacity:1"/><text class="tx sm b mono" x="233" y="93" text-anchor="middle" style="fill:var(--panel)">110</text>
+<rect class="bad hm" x="252" y="76" width="34" height="34" style="opacity:1"/><text class="tx sm b mono" x="269" y="93" text-anchor="middle" style="fill:var(--panel)">120</text>
+<rect class="bad hm" x="288" y="76" width="34" height="34" style="opacity:1"/><text class="tx sm b mono" x="305" y="93" text-anchor="middle" style="fill:var(--panel)">120</text>
 <rect class="hm" x="324" y="76" width="34" height="34" style="fill:var(--acc);fill-opacity:0.59"/>
 <rect class="hm" x="360" y="76" width="34" height="34" style="fill:var(--acc);fill-opacity:0.41"/>
 <rect class="hm" x="396" y="76" width="34" height="34" style="fill:var(--acc);fill-opacity:0.29"/>
@@ -1421,7 +1430,7 @@ svg text{font-family:var(--font-ui)}
 <rect class="hm" x="180" y="116" width="34" height="34" style="fill:var(--acc);fill-opacity:0.53"/>
 <rect class="hm" x="216" y="116" width="34" height="34" style="fill:var(--acc);fill-opacity:0.65"/>
 <rect class="hm" x="252" y="116" width="34" height="34" style="fill:var(--acc);fill-opacity:0.65"/>
-<rect class="bad hm" x="288" y="116" width="34" height="34" style="opacity:.85"/><text class="tx sm b mono" x="305" y="133" text-anchor="middle" style="fill:var(--panel)">110</text>
+<rect class="bad hm" x="288" y="116" width="34" height="34" style="opacity:1"/><text class="tx sm b mono" x="305" y="133" text-anchor="middle" style="fill:var(--panel)">110</text>
 <rect class="hm" x="324" y="116" width="34" height="34" style="fill:var(--acc);fill-opacity:0.65"/>
 <rect class="hm" x="360" y="116" width="34" height="34" style="fill:var(--acc);fill-opacity:0.53"/>
 <rect class="hm" x="396" y="116" width="34" height="34" style="fill:var(--acc);fill-opacity:0.41"/>
@@ -1435,9 +1444,9 @@ svg text{font-family:var(--font-ui)}
 <rect class="hm" x="216" y="156" width="34" height="34" style="fill:var(--acc);fill-opacity:0.41"/>
 <rect class="hm" x="252" y="156" width="34" height="34" style="fill:var(--acc);fill-opacity:0.59"/>
 <rect class="hm" x="288" y="156" width="34" height="34" style="fill:var(--acc);fill-opacity:0.65"/>
-<rect class="bad hm" x="324" y="156" width="34" height="34" style="opacity:.85"/><text class="tx sm b mono" x="341" y="173" text-anchor="middle" style="fill:var(--panel)">110</text>
-<rect class="bad hm" x="360" y="156" width="34" height="34" style="opacity:.85"/><text class="tx sm b mono" x="377" y="173" text-anchor="middle" style="fill:var(--panel)">130</text>
-<rect class="bad hm" x="396" y="156" width="34" height="34" style="opacity:.85"/><text class="tx sm b mono" x="413" y="173" text-anchor="middle" style="fill:var(--panel)">120</text>
+<rect class="bad hm" x="324" y="156" width="34" height="34" style="opacity:1"/><text class="tx sm b mono" x="341" y="173" text-anchor="middle" style="fill:var(--panel)">110</text>
+<rect class="bad hm" x="360" y="156" width="34" height="34" style="opacity:1"/><text class="tx sm b mono" x="377" y="173" text-anchor="middle" style="fill:var(--panel)">130</text>
+<rect class="bad hm" x="396" y="156" width="34" height="34" style="opacity:1"/><text class="tx sm b mono" x="413" y="173" text-anchor="middle" style="fill:var(--panel)">120</text>
 <rect class="hm" x="432" y="156" width="34" height="34" style="fill:var(--acc);fill-opacity:0.65"/>
 <rect class="hm" x="468" y="156" width="34" height="34" style="fill:var(--acc);fill-opacity:0.41"/>
 <rect class="hm" x="504" y="156" width="34" height="34" style="fill:var(--acc);fill-opacity:0.29"/>
@@ -1449,7 +1458,7 @@ svg text{font-family:var(--font-ui)}
 <rect class="hm" x="252" y="196" width="34" height="34" style="fill:var(--acc);fill-opacity:0.53"/>
 <rect class="hm" x="288" y="196" width="34" height="34" style="fill:var(--acc);fill-opacity:0.65"/>
 <rect class="hm" x="324" y="196" width="34" height="34" style="fill:var(--acc);fill-opacity:0.65"/>
-<rect class="bad hm" x="360" y="196" width="34" height="34" style="opacity:.85"/><text class="tx sm b mono" x="377" y="213" text-anchor="middle" style="fill:var(--panel)">110</text>
+<rect class="bad hm" x="360" y="196" width="34" height="34" style="opacity:1"/><text class="tx sm b mono" x="377" y="213" text-anchor="middle" style="fill:var(--panel)">110</text>
 <rect class="hm" x="396" y="196" width="34" height="34" style="fill:var(--acc);fill-opacity:0.65"/>
 <rect class="hm" x="432" y="196" width="34" height="34" style="fill:var(--acc);fill-opacity:0.53"/>
 <rect class="hm" x="468" y="196" width="34" height="34" style="fill:var(--acc);fill-opacity:0.41"/>
@@ -1463,8 +1472,8 @@ svg text{font-family:var(--font-ui)}
 <rect class="hm" x="288" y="236" width="34" height="34" style="fill:var(--acc);fill-opacity:0.53"/>
 <rect class="hm" x="324" y="236" width="34" height="34" style="fill:var(--acc);fill-opacity:0.59"/>
 <rect class="hm" x="360" y="236" width="34" height="34" style="fill:var(--acc);fill-opacity:0.65"/>
-<rect class="bad hm" x="396" y="236" width="34" height="34" style="opacity:.85"/><text class="tx sm b mono" x="413" y="253" text-anchor="middle" style="fill:var(--panel)">120</text>
-<rect class="bad hm" x="432" y="236" width="34" height="34" style="opacity:.85"/><text class="tx sm b mono" x="449" y="253" text-anchor="middle" style="fill:var(--panel)">110</text>
+<rect class="bad hm" x="396" y="236" width="34" height="34" style="opacity:1"/><text class="tx sm b mono" x="413" y="253" text-anchor="middle" style="fill:var(--panel)">120</text>
+<rect class="bad hm" x="432" y="236" width="34" height="34" style="opacity:1"/><text class="tx sm b mono" x="449" y="253" text-anchor="middle" style="fill:var(--panel)">110</text>
 <rect class="hm" x="468" y="236" width="34" height="34" style="fill:var(--acc);fill-opacity:0.41"/>
 <rect class="hm" x="504" y="236" width="34" height="34" style="fill:var(--acc);fill-opacity:0.17"/>
 <rect x="359" y="33" width="36" height="242" style="fill:none;stroke:var(--fg);stroke-width:1.5px" rx="3"/>
@@ -1901,8 +1910,8 @@ svg text{font-family:var(--font-ui)}
     <g><rect class="nd" x="26" y="180" width="148" height="56"/><text class="tx" x="38" y="200">Retry webhook UI</text><text class="tx sm mono" x="38" y="220">MP-421 · 2 pts</text></g>
     <g><rect class="nd acc" x="206" y="52" width="148" height="56"/><rect class="fillA" x="206" y="52" width="148" height="4" rx="2"/><text class="tx" x="218" y="74">Stripe tax IDs</text><text class="tx sm mono" x="218" y="94">MP-405 · 8 pts</text><circle class="fillA" cx="340" cy="94" r="7"/></g>
     <g><rect class="nd" x="206" y="116" width="148" height="56"/><rect class="warn" x="206" y="116" width="148" height="4" rx="2"/><text class="tx" x="218" y="138">Gmail watch renew</text><text class="tx sm mono" x="218" y="158">MP-388 · blocked</text><circle class="fillE" cx="340" cy="158" r="7"/></g>
-    <g opacity=".65"><rect class="nd" x="386" y="52" width="148" height="56"/><text class="tx" x="398" y="72">Dark mode tokens</text><text class="tx sm mono" x="398" y="92">MP-371 · 3 pts</text></g>
-    <g opacity=".65"><rect class="nd" x="386" y="116" width="148" height="56"/><text class="tx" x="398" y="136">CSV import</text><text class="tx sm mono" x="398" y="156">MP-366 · 5 pts</text></g>
+    <g><rect opacity=".65" class="nd" x="386" y="52" width="148" height="56"/><text class="tx" x="398" y="72">Dark mode tokens</text><text class="tx sm mono" x="398" y="92">MP-371 · 3 pts</text></g>
+    <g><rect opacity=".65" class="nd" x="386" y="116" width="148" height="56"/><text class="tx" x="398" y="136">CSV import</text><text class="tx sm mono" x="398" y="156">MP-366 · 5 pts</text></g>
     <rect class="nd ghost" x="26" y="244" width="148" height="34"/><text class="tx sm c" x="100" y="261">+ Add card</text>
   </svg></div>
   <div class="pf"><span>Committed <i>26 pts</i></span><span>Done <i>8 pts</i></span><span>Days left <i>4</i></span></div>
@@ -1953,7 +1962,7 @@ svg text{font-family:var(--font-ui)}
     <div class="card"><h3>Steps</h3><div class="row"><span class="step on">1</span><span class="step on">2</span><span class="step">3</span><span class="step">4</span><span style="font-size:12px;color:var(--muted)">2 of 4</span></div></div>
     <div class="card"><h3>Stat + sparkline</h3><div class="row" style="gap:12px"><div><div class="stat">94.2%</div><div class="delta">▲ 1.8 pts vs last wk</div></div>
       <svg width="110" height="36" viewBox="0 0 110 36" aria-hidden="true"><path class="area" d="M2 28 L14 25 L26 27 L38 20 L50 22 L62 15 L74 17 L86 10 L98 12 L108 6 L108 34 L2 34 Z"/><path class="ed acc plain" d="M2 28 L14 25 L26 27 L38 20 L50 22 L62 15 L74 17 L86 10 L98 12 L108 6"/><circle class="fillA" cx="108" cy="6" r="3"/></svg></div></div>
-    <div class="card"><h3>Owners</h3><div class="row"><span class="av" style="background:var(--acc)">DK</span><span class="av" style="background:var(--ok)">RO</span><span class="av" style="background:var(--warn)">MF</span><span class="av" style="background:var(--edge)">+4</span></div></div>
+    <div class="card"><h3>Owners</h3><div class="row"><span class="av" style="background:var(--acc)">DK</span><span class="av" style="background:var(--ok-ink)">RO</span><span class="av" style="background:var(--warn-ink)">MF</span><span class="av" style="background:var(--edge)">+4</span></div></div>
     <div class="card"><h3>Progress</h3><div class="prog" role="progressbar" aria-valuenow="64" aria-valuemin="0" aria-valuemax="100" aria-label="Migration progress"><span></span></div><div style="font-size:12px;color:var(--muted);margin-top:6px">Migration 64% · 1,912 of 2,988</div></div>
     <div class="card"><h3>Shortcut</h3><div class="row"><span class="kbd">⌘</span><span class="kbd">K</span><span style="font-size:12px;color:var(--muted)">jump to node</span></div></div>
     <div class="card"><h3>Tooltip</h3><div class="tip">billing-svc · p95 184 ms · 0.3% errors</div></div>
@@ -2229,6 +2238,12 @@ svg text{font-family:var(--font-ui)}
     bar.innerHTML="<i></i><i></i><i></i><span>diagrams.local/"+slug+"</span>";var cap=document.createElement("div");cap.className="wincap";cap.textContent=h?h.textContent:"";
     while(cv.firstChild)win.appendChild(cv.firstChild);win.insertBefore(bar,win.firstChild);win.appendChild(cap);cv.appendChild(win);});
 
+  /* A canvas that scrolls sideways takes keyboard focus, and only while it scrolls. */
+  function scrollers(){board.querySelectorAll(".cv").forEach(function(cv){var h=cv.closest(".panel").querySelector(".ph h2");
+    if(cv.scrollWidth>cv.clientWidth+1){cv.tabIndex=0;cv.setAttribute("role","group");cv.setAttribute("aria-label",(h?h.textContent:"Diagram")+", scrolls sideways");}
+    else{cv.removeAttribute("tabindex");cv.removeAttribute("role");cv.removeAttribute("aria-label");}});}
+  scrollers();window.addEventListener("resize",scrollers);app.addEventListener("click",function(){requestAnimationFrame(scrollers);});
+
   /* motion: a build sequence in flow order, the way an exported GIF/MP4 would play */
   var MOT={heirloom:[1100,"ease-in-out",2400,600],swiss:[400,"cubic-bezier(.16,1,.3,1)",1100,150],boardroom:[1,"steps(1,end)",1600,0],
     ledger:[250,"ease-out",1800,150],schematic:[500,"cubic-bezier(.2,.7,.2,1)",1800,250]};
@@ -2253,3 +2268,5 @@ svg text{font-family:var(--font-ui)}
   tilesEl.addEventListener("click",function(){setTimeout(replay,60);});
 })();
 </script>
+</body>
+</html>

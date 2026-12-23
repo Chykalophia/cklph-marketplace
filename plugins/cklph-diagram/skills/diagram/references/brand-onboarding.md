@@ -61,7 +61,7 @@ Rules that matter:
   Deriving a mid-tone inside an extracted hue family is fine. Introducing a hue
   the brand does not own is not — with one narrow exception: a categorical scale
   that needs a fifth separable hue. Say so in the file when you do it.
-- **`accent` is a text role here.** It has to clear 4.5:1 on `paper`, because the
+- **`accent` is a text role here.** It has to clear 4.5:1 on `paper` and `paper-2`, because the
   skin uses it for 12px labels as well as fills. Brand accents frequently fail
   this. Darken the same hue until it passes and record the substitution in the
   file. A typical brand orange, `#e2622a`, is 3.34:1 on a `#fafaf7` ground — fine

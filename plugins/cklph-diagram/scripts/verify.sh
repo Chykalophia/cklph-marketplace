@@ -139,6 +139,8 @@ test_flag=""
 if [ "${ALLOW_NO_BROWSER:-0}" = "1" ]; then test_flag="--static"; fi
 python3 scripts/test-check.py $test_flag | tail -1
 python3 scripts/test-check.py $test_flag >/dev/null || fail=1
+# The same for lint-a11y.py, rule by rule, with what it must still accept.
+if out="$(python3 scripts/test-lint.py 2>&1)"; then echo "$out" | tail -1; else echo "$out" | grep '^FAIL' || true; echo "$out" | tail -1; fail=1; fi
 
 echo
 echo "=============================================="
@@ -149,6 +151,9 @@ echo "=============================================="
 # PNG size and a GIF/MP4 that actually animates.
 python3 scripts/test-tools.py $test_flag | tail -1
 python3 scripts/test-tools.py $test_flag >/dev/null || fail=1
+# The importers read files that other people made, so their limits and their
+# refusals are tested as well as their output.
+if out="$(python3 scripts/test-extractors.py 2>&1)"; then echo "$out" | tail -1; else echo "$out" | grep '^FAIL' || true; echo "$out" | tail -1; fail=1; fi
 
 echo
 echo "=============================================="
@@ -157,12 +162,12 @@ echo "=============================================="
 ASSETS="skills/diagram/assets"
 # The templates are the copy path for every new diagram, so they must lint clean
 # in the brand they ship with. template-full.html is excluded: its baked-in
-# sample diagram is the Phase 2 backlog (FORK-NOTES.md), and SKILL.md §10 says
-# to replace its SVG body wholesale. template-terminal.html is not tokenized by
+# sample diagram has labels below the 12px floor (FORK-NOTES.md), and SKILL.md
+# §10 says to replace its SVG body wholesale. template-terminal.html is not tokenized by
 # design.
-python3 scripts/lint-a11y.py "$ASSETS/template.html" "$ASSETS/template-motion.html" --brand _default --mode light | tail -1 || fail=1
-python3 scripts/lint-a11y.py "$ASSETS/template.html" "$ASSETS/template-motion.html" --brand _default --mode light >/dev/null || fail=1
-python3 scripts/lint-a11y.py "$ASSETS/template-dark.html" --brand _default --mode dark >/dev/null || { echo "template-dark.html fails lint"; fail=1; }
+python3 scripts/lint-a11y.py "$ASSETS/template.html" "$ASSETS/template-motion.html" --brand _default --mode light --template | tail -1 || fail=1
+python3 scripts/lint-a11y.py "$ASSETS/template.html" "$ASSETS/template-motion.html" --brand _default --mode light --template >/dev/null || fail=1
+python3 scripts/lint-a11y.py "$ASSETS/template-dark.html" --brand _default --mode dark --template >/dev/null || { echo "template-dark.html fails lint"; fail=1; }
 python3 scripts/self_check.py "$ASSETS"/template*.html >/dev/null || { echo "a template fails self-check"; fail=1; }
 python3 scripts/verify-motion.py --shipped >/dev/null || { echo "motion contract failed"; fail=1; }
 python3 scripts/verify-geometry.py --all | tail -1
@@ -181,6 +186,15 @@ for v in dumbbell heatmap; do
   python3 "scripts/verify-$v.py" >/dev/null 2>&1 || { echo "FAIL verify-$v"; fail=1; continue; }
   echo "ok   verify-$v"
 done
+# The inherited examples do not pass the lint, but their text contrast is held
+# at AA. Only a browser can measure it, so a run without Chrome says so.
+if [ "${ALLOW_NO_BROWSER:-0}" = "1" ]; then
+  echo "SKIPPED verify-contrast (ALLOW_NO_BROWSER=1): shipped pages were not measured"
+elif out="$(python3 scripts/verify-contrast.py 2>&1)"; then
+  echo "ok   verify-contrast: $(echo "$out" | tail -1)"
+else
+  echo "$out"; fail=1
+fi
 
 echo
 echo "=============================================="

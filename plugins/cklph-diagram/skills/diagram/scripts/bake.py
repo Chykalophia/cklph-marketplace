@@ -30,6 +30,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import browser_check  # noqa: E402
+import self_check  # noqa: E402
 
 STYLES = ("clean", "wobbly", "sketch", "crayon", "calligraphy", "double", "gradient", "glow", "hairline",
           "extrude", "clay", "tilt", "heirloom", "schematic", "glass", "boardroom", "ledger", "enterprise",
@@ -84,6 +85,10 @@ def run_engine(src: Path, text: str, line: str, fills: str, seed: int) -> dict:
     chrome = browser_check.find_chrome()
     if not chrome:
         raise SystemExit("bake needs Chrome (set $CHROME)")
+    # The page is about to run in Chrome, so nothing in it may execute.
+    errors = self_check.safety_errors(text)
+    if errors:
+        raise SystemExit(f"{src.name} fails the safety check: {'; '.join(errors[:3])}")
     cfg = json.dumps({"line": line, "fills": fills, "seed": seed})
     engine = (HERE / "bake_engine.js").read_text(encoding="utf-8")
     probe = f"<script>window.__CKLPH_BAKE__={cfg};</script><script>{engine}</script>"
@@ -136,7 +141,7 @@ def svg_head(i: int, info: dict, line: str) -> str:
         f"{sc}[data-line-tilt]{{transform:perspective(1100px) rotateX(30deg) rotateZ(-4deg);transform-origin:50% 55%}}",
         "@keyframes cklph-packet{from{stroke-dashoffset:126}to{stroke-dashoffset:0}}",
         f'{sc}:not([data-motion-mode="loop"]) [data-line-overlay][data-motion-decorative]{{display:none}}',
-        f"@media (prefers-reduced-motion:reduce){{{sc} [data-line-overlay][data-motion-decorative]{{display:none}}}}",
+        f"@media (prefers-reduced-motion:reduce){{{sc} [data-line-overlay][data-motion-decorative]{{display:none;animation:none!important}}}}",
     ]
 
     def shadow(fid: str, parts: list[tuple[float, float, float, str, float]]) -> str:

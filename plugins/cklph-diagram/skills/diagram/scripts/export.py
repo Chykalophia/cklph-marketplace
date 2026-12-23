@@ -56,7 +56,16 @@ def standalone_svg(html_path: Path, line: str | None = None, fills: str = "flat"
     line = line or bake.declared_line(text)
     if line and line != "clean":
         text, _ = bake.bake_text(html_path, text, line, fills)
-    return export_svg.export_svg_document(text, html_path)
+    try:
+        return export_svg.export_svg_document(text, html_path)
+    except ValueError as exc:
+        raise SystemExit(f"{html_path.name}: {exc}") from exc
+
+
+def sibling(html_path: Path, suffix: str) -> Path:
+    """<name><suffix> beside <name>.html. Only `.html` is dropped, so the exports of
+    foo.sketch.html never land on those of foo.html."""
+    return html_path.with_name(html_path.stem + suffix)
 
 
 def view_box(svg: str) -> tuple[int, int]:
@@ -87,24 +96,33 @@ def render_png(svg: str, out: Path, scale: float, extra_css: str = "") -> Path:
     with tempfile.TemporaryDirectory() as tmp:
         f = Path(tmp) / "frame.html"
         f.write_text(page, encoding="utf-8")
+        shot = Path(tmp) / "shot.png"
+        why = ""
         for _attempt in range(2):
+            shot.unlink(missing_ok=True)
             try:
-                subprocess.run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars",
+                run = subprocess.run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars",
                                 "--default-background-color=00000000", f"--force-device-scale-factor={scale}",
                                 f"--window-size={w},{h}", "--virtual-time-budget=5000",
-                                f"--screenshot={out}", f.as_uri()],
-                               capture_output=True, timeout=45)
-                if out.exists():
-                    break
+                                f"--screenshot={shot}", f.as_uri()],
+                                     capture_output=True, text=True, timeout=45)
             except subprocess.TimeoutExpired:
+                why = "timed out"
                 continue
-    if not out.exists():
-        raise SystemExit(f"Chrome did not produce {out.name}")
-    got = png_size(out)
-    want = (round(w * scale), round(h * scale))
-    if got != want:
-        raise SystemExit(f"{out.name} is {got[0]}x{got[1]}, expected {want[0]}x{want[1]} — "
-                         "Chrome clamped the window; export at a larger --scale or a larger canvas")
+            if run.returncode == 0 and shot.exists():
+                break
+            why = f"exit {run.returncode} {run.stderr.strip()[-200:]}".strip()
+        else:
+            raise SystemExit(f"Chrome did not produce {out.name} ({why}); nothing was written")
+        try:
+            got = png_size(shot)
+        except (RuntimeError, struct.error):
+            raise SystemExit(f"Chrome wrote an unreadable image for {out.name}; nothing was written") from None
+        want = (round(w * scale), round(h * scale))
+        if got != want:
+            raise SystemExit(f"{out.name} would be {got[0]}x{got[1]}, expected {want[0]}x{want[1]}; "
+                             "Chrome clamped the window. Export at a larger --scale or a larger canvas")
+        shutil.move(shot, out)
     return out
 
 
@@ -126,7 +144,7 @@ def ffmpeg() -> str:
     return path
 
 
-def animate(svg: str, stem: Path, scale: float, gif: bool, mp4: bool) -> list[Path]:
+def animate(svg: str, html_path: Path, scale: float, gif: bool, mp4: bool) -> list[Path]:
     steps = steps_in(svg)
     if not steps:
         raise SystemExit("nothing to animate: no element carries data-step. Give nodes/edges a "
@@ -154,11 +172,11 @@ def animate(svg: str, stem: Path, scale: float, gif: bool, mp4: bool) -> list[Pa
                         "-map", "[out]", "-c:v", "libx264", "-preset", "slow", "-crf", "20",
                         "-movflags", "+faststart", str(video)], check=True)
         if mp4:
-            dest = stem.with_suffix(".mp4")
+            dest = sibling(html_path, ".mp4")
             shutil.copy(video, dest)
             out.append(dest)
         if gif:
-            dest = stem.with_suffix(".gif")
+            dest = sibling(html_path, ".gif")
             w = min(GIF_WIDTH_CAP, png_size(frames[0])[0])
             subprocess.run([ff, "-y", "-loglevel", "error", "-i", str(video), "-filter_complex",
                             f"fps=15,scale={w}:-1:flags=lanczos,split[a][b];"
@@ -191,10 +209,9 @@ def main(argv: list[str]) -> int:
     if not flags:
         flags = {"--svg", "--png"}
     svg = standalone_svg(html_path, opt("--line"), opt("--fills") or "flat")
-    stem = html_path.with_suffix("")
     written: list[Path] = []
     if "--svg" in flags:
-        p = stem.with_suffix(".svg")
+        p = sibling(html_path, ".svg")
         p.write_text(svg, encoding="utf-8")
         written.append(p)
     if "--png" in flags:
@@ -202,10 +219,10 @@ def main(argv: list[str]) -> int:
         # their own background. The default keeps it: email clients paint
         # transparency unpredictably, some of them black.
         bg = 'svg>rect[width="100%"][height="100%"]{display:none}' if "--transparent" in argv else ""
-        written.append(render_png(svg, stem.with_suffix(".png"), scale, bg))
+        written.append(render_png(svg, sibling(html_path, ".png"), scale, bg))
     if flags & {"--gif", "--mp4"}:
         if steps_in(svg) or "--all" not in argv:
-            written += animate(svg, stem, scale if scale <= 2 else 2, "--gif" in flags, "--mp4" in flags)
+            written += animate(svg, html_path, scale if scale <= 2 else 2, "--gif" in flags, "--mp4" in flags)
         else:
             print("no steps in this diagram: skipped GIF/MP4")
     for p in written:

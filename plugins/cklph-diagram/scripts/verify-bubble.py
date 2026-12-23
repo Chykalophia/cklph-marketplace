@@ -4,7 +4,7 @@
 A bubble chart makes three claims at once: x and y positions come off two
 shared linear scales, and AREA — never radius — carries the third value. All
 three can be broken without anything erroring: the figure renders, every label
-is present, and the lie is in the geometry. `lint-skin.py` reads colors and
+is present, and the lie is in the geometry. `lint-a11y.py` reads colors and
 fonts, `verify-geometry.py` reads label masks against later-painted nodes, and
 neither compares a drawn coordinate or radius against the value bound to it.
 
@@ -112,11 +112,9 @@ ROOT = Path(__file__).resolve().parent.parent
 ASSET_DIR = ROOT / "skills/diagram/assets"
 
 # Every CSS property that can move or reshape a verified mark WITHOUT touching
-# the attributes this checker reads. The enumeration IS the invariant - it is
-# copied from verify-beeswarm.py, where it had already been wrong twice
-# (`transform:` alone missed `style="transform: ..."`, and once that was fixed
-# `style="translate: 80px 0"` walked past it because CSS Transforms Level 2
-# splits the transform into four properties). Three families reach a mark:
+# the attributes this checker reads. The enumeration IS the invariant, shared
+# with verify-beeswarm.py. CSS Transforms Level 2 splits the transform into four
+# properties, so `transform` alone is not enough. Three families reach a mark:
 #
 #   transform / translate / rotate / scale   the four transform properties;
 #       the individual three compose WITH `transform`, so each is its own door

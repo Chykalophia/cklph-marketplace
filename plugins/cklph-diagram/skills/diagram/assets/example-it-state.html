@@ -9,7 +9,7 @@
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
       --paper: #f5f5f5; --paper-2: #ececec; --ink: #2d3142;
-      --muted: #4f5d75; --soft: #7a8399; --rule: rgba(45,49,66,0.12);
+      --muted: #4f5d75; --soft: #5d6579; --rule: rgba(45,49,66,0.12);
       --accent: #eb6c36; --link: #2e5aa8;
       --sans: 'Geist', system-ui, sans-serif;
       --serif: 'Instrument Serif', serif;
@@ -62,13 +62,13 @@
         <!-- Phase zones -->
         <rect class="zone" x="16" y="52" width="256" height="360" rx="8"/>
         <rect class="zone-mask" x="36" y="44" width="92" height="16"/>
-        <text class="zone-label" x="40" y="56">COLLECTION</text>
+        <text class="zone-label" x="40" y="56" style="fill:#5d6579">COLLECTION</text>
         <rect class="zone" x="292" y="52" width="360" height="360" rx="8"/>
         <rect class="zone-mask" x="312" y="44" width="92" height="16"/>
-        <text class="zone-label" x="316" y="56">PROCESSING</text>
+        <text class="zone-label" x="316" y="56" style="fill:#5d6579">PROCESSING</text>
         <rect class="zone" x="672" y="52" width="272" height="360" rx="8"/>
         <rect class="zone-mask" x="692" y="44" width="116" height="16"/>
-        <text class="zone-label" x="696" y="56">DISSEMINATION</text>
+        <text class="zone-label" x="696" y="56" style="fill:#5d6579">DISSEMINATION</text>
 
         <!-- Connectors first; Shared Drive entries fan to y=108,124,140 -->
         <path d="M 252,108 H 340" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
@@ -90,15 +90,15 @@
 
         <!-- Processing -->
         <rect class="node-mask" x="340" y="80" width="264" height="68" rx="6"/><rect class="node focal" x="340" y="80" width="264" height="68" rx="6"/>
-        <use href="#icon-file" x="352" y="100" width="24" height="24" color="#eb6c36"/><text class="node-name" x="384" y="108">Shared Drive</text><text class="sub focal" x="384" y="124">no version control</text><text class="sub" x="384" y="140">department folders</text>
+        <use href="#icon-file" x="352" y="100" width="24" height="24" color="#eb6c36"/><text class="node-name" x="384" y="108">Shared Drive</text><text class="sub focal" x="384" y="124" style="fill:#a44c26">no version control</text><text class="sub" x="384" y="140">department folders</text>
         <rect class="node-mask" x="340" y="232" width="264" height="72" rx="6"/><rect class="node" x="340" y="232" width="264" height="72" rx="6"/>
         <use href="#icon-screen" x="352" y="256" width="24" height="24" color="#2d3142"/><text class="node-name" x="384" y="262">Spreadsheet Handoffs</text><text class="sub" x="384" y="278">local workbooks · macros</text><text class="sub" x="384" y="292">manual reconciliation</text>
         <rect class="node-mask" x="340" y="344" width="264" height="56" rx="6"/><rect class="node survivor" x="340" y="344" width="264" height="56" rx="6"/>
-        <use href="#icon-db" x="352" y="360" width="24" height="24" color="#7c8f6f"/><text class="node-name survivor" x="384" y="370">On-prem RDBMS</text><text class="sub" x="384" y="386">inventory · finance</text>
+        <use href="#icon-db" x="352" y="360" width="24" height="24" color="#7c8f6f"/><text class="node-name survivor" x="384" y="370" style="fill:#5d6579">On-prem RDBMS</text><text class="sub" x="384" y="386">inventory · finance</text>
 
         <!-- Dissemination -->
         <rect class="node-mask" x="704" y="80" width="208" height="60" rx="6"/><rect class="node focal" x="704" y="80" width="208" height="60" rx="6"/>
-        <use href="#icon-screen" x="716" y="100" width="24" height="24" color="#eb6c36"/><text class="node-name" x="748" y="108">Reporting Portal</text><text class="sub focal" x="748" y="124">manual refresh</text>
+        <use href="#icon-screen" x="716" y="100" width="24" height="24" color="#eb6c36"/><text class="node-name" x="748" y="108">Reporting Portal</text><text class="sub focal" x="748" y="124" style="fill:#a44c26">manual refresh</text>
         <rect class="node-mask" x="704" y="216" width="208" height="56" rx="6"/><rect class="node" x="704" y="216" width="208" height="56" rx="6"/>
         <use href="#icon-file" x="716" y="232" width="24" height="24" color="#2d3142"/><text class="node-name" x="748" y="242">Email Report Packs</text><text class="sub" x="748" y="258">weekly · PDF</text>
         <rect class="node-mask" x="704" y="344" width="208" height="56" rx="6"/><rect class="node external" x="704" y="344" width="208" height="56" rx="6"/>
@@ -108,9 +108,9 @@
         <rect class="label-mask" x="260" y="86" width="40" height="16" rx="2"/><text class="arrow-label" x="280" y="98" text-anchor="middle" fill="#2e5aa8">CSV</text>
         <rect class="label-mask" x="260" y="174" width="52" height="16" rx="2"/><text class="arrow-label" x="286" y="186" text-anchor="middle" fill="#2e5aa8">EXPORT</text>
         <rect class="label-mask" x="260" y="262" width="44" height="16" rx="2"/><text class="arrow-label" x="282" y="274" text-anchor="middle" fill="#2e5aa8">XLSX</text>
-        <rect class="label-mask" x="478" y="156" width="40" height="16" rx="2"/><text class="arrow-label" x="498" y="168" text-anchor="middle" fill="#eb6c36">COPY</text>
+        <rect class="label-mask" x="478" y="156" width="40" height="16" rx="2"/><text class="arrow-label" x="498" y="168" text-anchor="middle" fill="#a44c26">COPY</text>
         <rect class="label-mask" x="478" y="312" width="40" height="16" rx="2"/><text class="arrow-label" x="498" y="324" text-anchor="middle" fill="#4f5d75">LOAD</text>
-        <rect class="label-mask" x="612" y="246" width="44" height="16" rx="2"/><text class="arrow-label" x="634" y="258" text-anchor="middle" fill="#eb6c36">XLSX</text>
+        <rect class="label-mask" x="612" y="246" width="44" height="16" rx="2"/><text class="arrow-label" x="634" y="258" text-anchor="middle" fill="#a44c26">XLSX</text>
         <rect class="label-mask" x="814" y="148" width="36" height="16" rx="2"/><text class="arrow-label" x="832" y="160" text-anchor="middle" fill="#2e5aa8">PDF</text>
         <rect class="label-mask" x="814" y="280" width="48" height="16" rx="2"/><text class="arrow-label" x="838" y="292" text-anchor="middle" fill="#2e5aa8">EMAIL</text>
 

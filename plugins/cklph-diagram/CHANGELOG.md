@@ -8,6 +8,57 @@ The major version tracks the skill's `metadata.version` in
 `skills/diagram/SKILL.md`, which inherits `3.x` from the upstream skill
 this forked from.
 
+## [3.11.0] — 2026-12-23
+
+### Security
+
+- `self_check.py` accepts only the markup it knows, so a script inside an SVG
+  `<style>`, an odd attribute or a parser difference can no longer pass. The bake
+  and export scripts apply the same rules before they write a file.
+- `install.sh --bundle` packs tracked files and the four shipped brands only. A
+  client brand or a licensed font never enters the bundle.
+- `install.sh --uninstall` refuses while the installed copy holds a brand file
+  that exists nowhere else. `--delete-brands` removes it on purpose.
+- The draw.io extractor limits pages, nodes, edges and decoded size.
+
+### Added
+
+- The browser check measures the contrast of all visible text against the colours
+  painted behind it, so faded text, paper on paper and text on a node are caught.
+- `scripts/verify-contrast.py`, run by `verify.sh`, measures every shipped page.
+- `scripts/test-lint.py` and `scripts/test-extractors.py`.
+- A commands table in the README.
+
+### Changed
+
+- `lint-a11y.py` accepts only colours from the brand palette, ignores comments,
+  and adds A9: `lang`, a real title, zoom allowed, `alt` on images. A file that
+  does not exist is an error with exit code 2.
+- Text tokens are audited on `paper-2` as well as `paper`. A client brand that
+  fails there is refused until its tokens are darkened. The house brand's `soft`
+  is now `#6e6f73`.
+- The scroller around a diagram takes keyboard focus and has a name. Pages made
+  with an earlier scaffold fail A8 until `scaffold.py` runs on them again.
+- `check.py` measures a true 375px page and checks the whole drawn route.
+- The docs say what the scripts check and that a person reviews the rest.
+
+### Fixed
+
+- Text contrast in the shipped examples, the gallery index, the icon page and the
+  style lab. The dark bar, Gantt and scatter examples drew light text on a light
+  canvas.
+- The full examples put cards at heading level 2, and a keyboard can reach their
+  scrollers.
+- The gallery index scrolls on a short window instead of hiding the preview.
+- The style lab has a language, a viewport and scrollers a keyboard can reach.
+- Mermaid names with hyphens, sources with dots in the name, self-loops in
+  `layout.py`, and a stale PNG after a failed export.
+- References no longer name checks that this fork does not ship.
+
+### Removed
+
+- `scripts/fix-mojibake.py`, a one-off that nothing called.
+
 ## [3.10.1] — 2026-11-29
 
 ### Fixed

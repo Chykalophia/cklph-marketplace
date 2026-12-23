@@ -675,8 +675,11 @@ def _edge_operators(text: str) -> list[_Operator]:
         )
         occupied.append((operator_start, match.end()))
 
+    # A single hyphen belongs to the id (`data-out`), so a circle or cross head
+    # needs two, and a leading x/o is a marker only when no id runs into it.
     pattern = re.compile(
-        r"[xo][-=.]+[xo]|<[-=.]+>|-+\.-+>|=+>|-+(?:>|x|o)|-+\.-+|={3,}|-{3,}"
+        r"(?<![\w.:-])[xo](?:-{2,}|={2,}|-*\.+-+)[xo]"
+        r"|<[-=.]+>|-+\.-+>|=+>|-+>|-{2,}[xo]|-+\.-+|={3,}|-{3,}"
     )
     for match in pattern.finditer(mask):
         if any(start <= match.start() < end for start, end in occupied):

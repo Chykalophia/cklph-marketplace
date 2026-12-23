@@ -182,7 +182,7 @@ def load_scene_data(path: Path) -> dict[str, Any]:
                 f"invalid geometry: {token} is not finite"
             ),
         )
-    except (UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         _fail(f"{path.name}: not valid Excalidraw JSON")
     if not isinstance(document, dict) or document.get("type") != "excalidraw":
         _fail(f"{path.name}: not an Excalidraw scene (missing type: excalidraw)")

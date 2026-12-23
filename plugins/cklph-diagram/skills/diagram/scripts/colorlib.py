@@ -17,6 +17,7 @@ __all__ = [
     "flatten",
     "required_ratio",
     "passes",
+    "contrast_pairs",
 ]
 
 _HEX_RE = re.compile(r"^#([0-9a-fA-F]{3,8})$")
@@ -45,6 +46,8 @@ TEXT_ROLES = {
     "ink", "ink-2", "muted", "soft", "accent", "link",
     "cat-1", "cat-2", "cat-3", "cat-4", "cat-5",
 }
+# The roles that label a panel. The cat-* roles are only drawn on paper.
+PAPER_2_TEXT = ("ink", "ink-2", "muted", "soft", "accent", "link")
 BORDER_ROLES = {"rule-solid"}
 DECORATIVE_ROLES = {"rule", "paper", "paper-2", "accent-tint"}
 RAMP_PREFIXES = ("seq-", "div-")
@@ -149,6 +152,19 @@ def is_exempt(role: str) -> bool:
 def required_ratio(role: str) -> float:
     """Threshold for a semantic role. Meaningful borders 3:1, text 4.5:1."""
     return 3.0 if role in BORDER_ROLES else 4.5
+
+
+def contrast_pairs(roles: Iterable[str]) -> list[tuple[str, str]]:
+    """Every (role, ground) pair a brand must clear, for the roles it defines.
+
+    accessibility.md rule A2 lists the same pairs; test-brands-dir.py compares them.
+    """
+    roles = list(roles)
+    pairs = [(role, "paper") for role in roles if not is_exempt(role)]
+    pairs += [(role, "paper-2") for role in PAPER_2_TEXT if role in roles]
+    if "accent" in roles:
+        pairs.append(("accent", "accent-tint"))
+    return [(role, ground) for role, ground in pairs if ground in roles]
 
 
 def passes(fg: str, bg: str, role: str, base: str | None = None) -> tuple[bool, float, float]:

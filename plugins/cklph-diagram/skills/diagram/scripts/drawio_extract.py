@@ -24,6 +24,7 @@ import argparse
 import base64
 import html
 import json
+import math
 import re
 import struct
 import sys
@@ -40,7 +41,10 @@ from xml.etree import ElementTree as ET
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 MAX_INPUT_BYTES = 32 * 1024 * 1024
-MAX_XML_BYTES = 64 * 1024 * 1024
+MAX_XML_BYTES = 64 * 1024 * 1024  # decoded, for the whole file
+MAX_PAGES = 200
+MAX_NODES = 2000  # per page
+MAX_EDGES = 5000  # per page
 
 
 def _configure_stdout_utf8() -> None:
@@ -64,6 +68,14 @@ def _reject_unsafe_xml(xml: str, source: str) -> None:
     upper = xml.upper()
     if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
         _fail(f"{source}: DTD and entity declarations are not supported")
+
+
+def _parse_xml(xml: str, source: str) -> ET.Element:
+    _reject_unsafe_xml(xml, source)
+    try:
+        return ET.fromstring(xml)
+    except (ET.ParseError, ValueError) as exc:
+        _fail(f"{source}: malformed XML ({exc})")
 
 
 def _decompress_limited(data: bytes, wbits: int, limit: int = MAX_XML_BYTES) -> bytes:
@@ -90,7 +102,7 @@ def _decompress_limited(data: bytes, wbits: int, limit: int = MAX_XML_BYTES) -> 
     return bytes(output)
 
 
-def _inflate(payload: str) -> str | None:
+def _inflate(payload: str, limit: int = MAX_XML_BYTES) -> str | None:
     """Undo draw.io's base64 + raw-deflate + URL-encoding pipeline."""
     try:
         raw = base64.b64decode(payload, validate=False)
@@ -98,7 +110,7 @@ def _inflate(payload: str) -> str | None:
         return None
     for wbits in (-15, 15, 47):
         try:
-            text = _decompress_limited(raw, wbits).decode("utf-8", "replace")
+            text = _decompress_limited(raw, wbits, limit).decode("utf-8", "replace")
         except PayloadTooLarge:
             _fail(
                 f"decoded diagram exceeds the {MAX_XML_BYTES // (1024 * 1024)} MiB limit"
@@ -350,32 +362,41 @@ def _num(geom: ET.Element | None, key: str) -> float:
     if geom is None:
         return 0.0
     try:
-        return float(geom.get(key, "0") or 0)
+        value = float(geom.get(key, "0") or 0)
     except ValueError:
         return 0.0
+    if not math.isfinite(value):
+        _fail(f"invalid geometry: {key} must be finite")
+    return value
 
 
-def parse_page(diagram: ET.Element, index: int) -> Page:
+def _check_finite(*values: float) -> None:
+    if not all(math.isfinite(value) for value in values):
+        _fail("invalid geometry: coordinates overflow")
+
+
+def parse_page(diagram: ET.Element, index: int, budget: int = MAX_XML_BYTES) -> tuple[Page, int]:
+    """The page, and what is left of ``budget``, the file's decoded-size allowance."""
     name = diagram.get("name") or f"Page-{index + 1}"
     page = Page(id=diagram.get("id") or f"page-{index}", name=name, index=index)
 
     model = diagram.find(".//mxGraphModel")
     if model is None:
         text = (diagram.text or "").strip()
-        inflated = _inflate(text) if text else None
+        inflated = _inflate(text, budget) if text else None
         if not inflated:
-            return page
-        _reject_unsafe_xml(inflated, f"page {index}")
-        model = ET.fromstring(inflated)
+            return page, budget
+        budget = max(0, budget - len(inflated))
+        model = _parse_xml(inflated, f"page {index}")
         if model.tag != "mxGraphModel":
             found = model.find(".//mxGraphModel")
             if found is None:
-                return page
+                return page, budget
             model = found
 
     root = model.find("root")
     if root is None:
-        return page
+        return page, budget
 
     # Pass 1: collect raw cells, unwrapping <object>/<UserObject> containers.
     raw: dict[str, dict[str, Any]] = {}
@@ -427,6 +448,8 @@ def parse_page(diagram: ET.Element, index: int) -> Page:
                     edge_label_parts.setdefault(parent, []).append(text)
             continue
 
+        if len(page.nodes) >= MAX_NODES:
+            _fail(f"page {index}: node limit exceeded (max {MAX_NODES})")
         geom = cell.find("mxGeometry")
         node = Node(
             id=cid,
@@ -455,17 +478,20 @@ def parse_page(diagram: ET.Element, index: int) -> Page:
     node_map = page.node_map
 
     # Resolve absolute geometry + depth by walking the parent chain.
-    def resolve(node: Node, seen: set[str]) -> tuple[float, float, int]:
-        if node.id in seen:
-            return node.x, node.y, 0
-        seen.add(node.id)
+    def resolve(node: Node) -> tuple[float, float, int]:
+        x, y, depth = node.x, node.y, 0
+        seen = {node.id}
         parent = node_map.get(node.parent or "")
-        if parent is None:
-            return node.x, node.y, 0
-        px, py, pdepth = resolve(parent, seen)
-        return node.x + px, node.y + py, pdepth + 1
+        while parent is not None:
+            x, y, depth = x + parent.x, y + parent.y, depth + 1
+            if parent.id in seen:
+                break
+            seen.add(parent.id)
+            parent = node_map.get(parent.parent or "")
+        _check_finite(x, y, x + node.w, y + node.h)
+        return x, y, depth
 
-    resolved = [resolve(node, set()) for node in page.nodes]
+    resolved = [resolve(node) for node in page.nodes]
     for node, (ax, ay, depth) in zip(page.nodes, resolved):
         node.x, node.y, node.depth = ax, ay, depth
         parent = node_map.get(node.parent or "")
@@ -479,6 +505,8 @@ def parse_page(diagram: ET.Element, index: int) -> Page:
         cell = entry["cell"]
         if cell.get("edge") != "1":
             continue
+        if len(page.edges) >= MAX_EDGES:
+            _fail(f"page {index}: edge limit exceeded (max {MAX_EDGES})")
         style = parse_style(cell.get("style"))
         geom = cell.find("mxGeometry")
         waypoints = 0
@@ -517,24 +545,27 @@ def parse_page(diagram: ET.Element, index: int) -> Page:
         if edge.target and edge.target in node_map:
             node_map[edge.target].in_degree += 1
 
-    return page
+    return page, budget
 
 
 def parse_file(path: Path) -> list[Page]:
     xml = load_mxfile(path)
-    _reject_unsafe_xml(xml, path.name)
-    try:
-        root = ET.fromstring(xml)
-    except ET.ParseError as exc:
-        _fail(f"{path.name}: malformed XML ({exc})")
+    root = _parse_xml(xml, path.name)
     if root.tag == "mxGraphModel":
         wrapper = ET.Element("diagram", {"name": path.stem, "id": "single"})
         wrapper.append(root)
-        return [parse_page(wrapper, 0)]
+        return [parse_page(wrapper, 0)[0]]
     diagrams = root.findall(".//diagram")
     if not diagrams:
         _fail(f"{path.name}: mxfile contains no <diagram> pages")
-    return [parse_page(d, i) for i, d in enumerate(diagrams)]
+    if len(diagrams) > MAX_PAGES:
+        _fail(f"{path.name}: page limit exceeded (max {MAX_PAGES})")
+    pages: list[Page] = []
+    budget = MAX_XML_BYTES
+    for index, diagram in enumerate(diagrams):
+        page, budget = parse_page(diagram, index, budget)
+        pages.append(page)
+    return pages
 
 
 # --------------------------------------------------------------------------
@@ -587,6 +618,7 @@ def _aligned(boxes: list[Node], tolerance: float = 8.0) -> bool:
 def analyze(page: Page) -> dict[str, Any]:
     nodes = page.nodes
     edges = page.edges
+    node_map = page.node_map
     drawable = [n for n in nodes if n.shape not in ("text",) and (n.label or n.children)]
     containers = [n for n in nodes if n.children]
     leaves = [n for n in nodes if not n.children]
@@ -644,13 +676,13 @@ def analyze(page: Page) -> dict[str, Any]:
             "label": name_of(c),
             "children": len(c.children),
             "child_labels": [
-                name_of(page.node_map[cid])
+                name_of(node_map[cid])
                 for cid in c.children
-                if page.node_map.get(cid) and page.node_map[cid].label
+                if node_map.get(cid) and node_map[cid].label
             ][:8],
         }
         for c in containers
-        if c.children and all(not page.node_map[cid].children for cid in c.children)
+        if c.children and all(not node_map[cid].children for cid in c.children)
     ]
     collapsible.sort(key=lambda c: c["children"], reverse=True)
 
@@ -702,6 +734,8 @@ def page_bounds(page: Page) -> tuple[float, float, float, float]:
     boxes = [(n.x, n.y, n.x + n.w, n.y + n.h) for n in page.nodes if n.w and n.h]
     if not boxes:
         return (0.0, 0.0, 0.0, 0.0)
+    _check_finite(max(b[2] for b in boxes) - min(b[0] for b in boxes),
+                  max(b[3] for b in boxes) - min(b[1] for b in boxes))
     return (
         min(b[0] for b in boxes),
         min(b[1] for b in boxes),
