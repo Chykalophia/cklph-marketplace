@@ -3,6 +3,29 @@
 All notable changes to `cro-research-reporting` are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com); versioning follows [SemVer](https://semver.org).
 
+## [0.5.0] — 2026-12-23
+
+### Security
+- `check_citations.py` refuses a link that leads to a loopback, private or other non-public address,
+  directly or through a redirect. A cited page could send the checker to a service on your own network.
+
+### Changed
+- **`check_citations.py` exits 1 for a link it cannot reach**, after one retry, and for a figure whose
+  source cannot be reached. An invented domain used to pass. "Blocked" pages still do not fail the run.
+  The exit codes are in `--help`.
+
+### Fixed
+- `check_citations.py` reads bold, code-quoted and adjacent Markdown links up to their real end.
+- **Legal facts in the checkout and accessibility reference.** The European Accessibility Act names no
+  WCAG level, and its June 2030 date does not cover existing websites in general. The entry now cites the
+  Directive, with the micro-enterprise exemption and the duty to publish. The US lawsuit figure has its
+  source.
+- **HTML report components meet WCAG AA.** Two text colors were below 4.5:1. The library also gains a page
+  skeleton (language, title, headings, skip link, visible focus), real headings in callouts, descriptive
+  source links, a data table for each chart canvas, and a section nav that wraps on phones instead of
+  disappearing.
+- The QA checklist has an accessibility step: axe, keyboard, 400% zoom, chart data and headings.
+
 ## [0.4.1] — 2026-11-29
 
 ### Changed

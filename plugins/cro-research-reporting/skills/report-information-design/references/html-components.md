@@ -11,6 +11,34 @@ Copy-paste patterns for self-contained HTML reports. All are responsive and degr
 5. **Wide tables:** in narrow contexts use `table-layout:fixed` + explicit widths, or allow horizontal scroll on a wrapper. Keep numeric cells `white-space:nowrap`.
 6. **Verify before shipping** (see `qa-checklist.md`): balanced tags, `node --check` on any JS, a render check, working links.
 
+7. **Build it accessible** (WCAG 2.2 AA): start from the page skeleton, keep text at 4.5:1 or better on its own background, and re-check the contrast when you swap in brand colors.
+
+## Page skeleton
+```html
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>CRO audit: Acme store, March 2026</title>
+  <style>
+    html{scroll-padding-top:72px} /* a jump link must not land under the sticky nav */
+    a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+    .skip{position:absolute;left:-9999px} .skip:focus{position:static}
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the report</a>
+  <header class="topbar"><nav class="navlinks" aria-label="Sections"><a href="#summary">Summary</a></nav></header>
+  <main id="main">
+    <h1>CRO audit: Acme store</h1>
+    <section id="summary"><h2>Summary</h2></section>
+  </main>
+</body>
+</html>
+```
+One `<h1>`, an `<h2>` per section, `<h3>` inside it. Never skip a level to get a smaller font.
+
 ## Design tokens (adapt to brand)
 ```css
 :root{
@@ -28,7 +56,7 @@ Match the subject's real brand: pull actual tokens from their theme/site (backgr
   <div style="background:var(--surface-2);border:1px solid var(--line);border-radius:9px;padding:14px">
     <div style="font-size:1.6rem;font-weight:800;color:var(--bad)">0.8%</div>
     <div style="font-size:.76rem;color:var(--muted);font-weight:600">Add-to-cart rate</div>
-    <div style="font-size:.72rem;color:#8a979e">down from 1.9% same period last year</div>
+    <div style="font-size:.72rem;color:var(--muted)">down from 1.9% same period last year</div>
   </div>
   <!-- repeat -->
 </div>
@@ -37,12 +65,13 @@ Match the subject's real brand: pull actual tokens from their theme/site (backgr
 ## Callouts (issue / win / opportunity / data)
 ```css
 .callout{border:1px solid var(--line);border-left-width:4px;border-radius:10px;padding:13px 16px;margin:14px 0;background:var(--surface-2)}
+.callout h3{margin:0;font-size:1rem;font-weight:740}
 .callout.issue{border-left-color:var(--bad);background:var(--bad-tint)}
 .callout.win{border-left-color:var(--good);background:var(--good-tint)}
 .callout.opp{border-left-color:var(--accent);background:var(--accent-tint)}
 ```
 ```html
-<div class="callout issue"><div style="font-weight:740">Primary leak</div>
+<div class="callout issue"><h3>Primary leak</h3>
 <p>99% of visitors never add to cart — a product-page problem.</p></div>
 ```
 
@@ -98,7 +127,7 @@ Match the subject's real brand: pull actual tokens from their theme/site (backgr
 @media(max-width:760px){.compare2{grid-template-columns:1fr}}
 .wf{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface-2)}
 .wfhead{padding:8px 12px;font-size:.74rem;font-weight:800;text-transform:uppercase;color:#fff}
-.wf.cur .wfhead{background:#8a7f6c} .wf.rec .wfhead{background:var(--accent)}
+.wf.cur .wfhead{background:#6b6252} .wf.rec .wfhead{background:var(--accent)}
 .wbox{border:1px dashed #c9c3b6;border-radius:8px;background:#fff;padding:9px 11px;margin:8px 12px;position:relative}
 .wbox.add{border:1px solid var(--accent);background:var(--accent-tint)}
 .wbox.move{border:1px solid var(--warn);background:var(--warn-tint)}
@@ -111,17 +140,21 @@ Use `.compare2` for current-vs-recommended; mark blocks add/move/kill; number th
 ```html
 <ol style="font-size:.82rem;color:var(--muted)">
   <li id="s-spiegel"><span style="font-size:.7rem;border:1px solid var(--line);border-radius:999px;padding:2px 9px">PRIMARY</span>
-  Spiegel Research Center — reviews & sales (2017). <a href="https://spiegel.medill.northwestern.edu/how-online-reviews-influence-sales/">link</a></li>
+  Spiegel Research Center — reviews & sales (2017). <a href="https://spiegel.medill.northwestern.edu/how-online-reviews-influence-sales/">How online reviews influence sales</a></li>
 </ol>
 ```
-Reference inline with `<sup><a href="#s-spiegel">8</a></sup>`. Keep ids and superscripts in sync (QA can diff them).
+The link text names the source. "Link" or "here" says nothing in a screen reader's list of links.
+
+Reference inline with `<sup><a href="#s-spiegel" aria-label="Source 8">8</a></sup>`. Keep ids and superscripts in sync (QA can diff them).
 
 ## Sticky section nav (for longer reports)
 ```css
 .topbar{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.86);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.navlinks{display:flex;flex-wrap:wrap}
 .navlinks a{font-size:.74rem;color:var(--muted);padding:4px 8px;border-radius:7px;font-weight:600}
-@media(max-width:780px){.navlinks{display:none}}
+@media(max-width:780px){.topbar{position:static}}
 ```
+On a phone the links wrap and scroll away with the page. Never hide them: it leaves phone and zoomed-in readers with no navigation.
 
 ## Print
 ```css
@@ -130,4 +163,4 @@ Reference inline with `<sup><a href="#s-spiegel">8</a></sup>`. Keep ids and supe
 ```
 
 ## If using a chart library
-Chart.js (from cdnjs) is fine for richer charts; give each `<canvas>` `role="img"` + `aria-label`, set height on the wrapper not the canvas, and use hardcoded hex (canvas can't read CSS vars). For most report charts, the CSS bars above are lighter and render instantly.
+Chart.js (from cdnjs) is fine for richer charts; give each `<canvas>` `role="img"` + an `aria-label` that says what the chart shows, put its numbers in a `<table>` right after it (inside `<details>` if space is tight; a label cannot carry a data series), set height on the wrapper not the canvas, and use hardcoded hex (canvas can't read CSS vars). For most report charts, the CSS bars above are lighter and render instantly.
