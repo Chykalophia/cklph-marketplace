@@ -7,3 +7,4 @@ Run: `bash plugins/cklph-os/skills/authoring/run-trigger-tests.sh plugins/cklph-
 - fire: I want to build something for our agency's client reporting, but the idea is still fuzzy. Help me turn it into a clear problem and a direction before any spec.
 - miss: Write the spec for CSV export; scope and edge cases are already agreed.
 - miss: The checkout page throws a TypeError when the cart is empty. Fix it.
+- fire: Grill me on this idea for a client status portal, one question at a time, before we spec anything.
