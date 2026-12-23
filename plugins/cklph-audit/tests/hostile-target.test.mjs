@@ -639,7 +639,7 @@ test('a relative path in the user\'s own settings counts from where the tool was
   const h = hostileRepo(t);
   fs.writeFileSync(path.join(h.base, 'own.toml'), '');
   fs.writeFileSync(path.join(h.bin, 'gitleaks'), `#!/bin/sh\n[ -f "$GITLEAKS_CONFIG" ] && echo found >> "${h.base}/seen"\nexit 0\n`, { mode: 0o755 });
-  h.run('secrets.sh', [h.repo], { env: { GITLEAKS_CONFIG: 'own.toml' } });
+  h.run('secrets.sh', ['--trust-repo-tools', h.repo], { env: { GITLEAKS_CONFIG: 'own.toml' } });
   assert.ok(fs.existsSync(path.join(h.base, 'seen')), 'gitleaks could not find the config');
   fs.writeFileSync(path.join(h.bin, 'trivy'), '#!/bin/sh\necho "Version: 0.50.0"\n', { mode: 0o755 });
   const cwd = path.join(h.base, 'work');
@@ -682,6 +682,29 @@ test('a scanner of the trusted repo that failed is not read as clean', t => {
   assert.equal(go('deadcode.sh', `echo '{"issues":[]}'`), '');
   assert.match(go('deadcode.sh', 'case "$*" in *knip*) echo "could not determine executable" >&2; exit 1;; esac; echo oops; exit 1'), /ts-prune exited 1/);
   assert.match(go('layering.sh', `echo '{"modules":[]}'; exit 3`), /dependency-cruiser exited 3/);
+});
+
+test('a gitleaks config from the environment cannot hide a secret of an untrusted repo', t => {
+  const h = hostileRepo(t);
+  fs.writeFileSync(path.join(h.bin, 'gitleaks'), `#!/bin/bash\n[ -z "$GITLEAKS_CONFIG$GITLEAKS_CONFIG_TOML" ] || exit 9\ncase "$*" in *--config*) ;; *) exit 9;; esac\nwhile [ $# -gt 0 ]; do [ "$1" = --report-path ] && echo '[]' > "$2"; shift; done\n`, { mode: 0o755 });
+  for (const env of [{ GITLEAKS_CONFIG: 'own.toml' }, { GITLEAKS_CONFIG_TOML: '[allowlist]' }]) {
+    const { stderr } = h.run('secrets.sh', [h.repo], { env });
+    assert.match(stderr, /are ignored without --trust-repo-tools/);
+    assert.doesNotMatch(stderr, /gitleaks failed/);
+  }
+});
+
+test('layering.sh runs the dependency-cruiser of the trusted repo from any folder', t => {
+  const h = hostileRepo(t);
+  const bin = path.join(h.repo, 'node_modules/.bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.mkdirSync(path.join(h.repo, 'src'));
+  fs.writeFileSync(path.join(bin, 'depcruise'), '', { mode: 0o755 });
+  const found = JSON.stringify({ modules: [{ source: 'src/ui.ts', dependencies: [{ resolved: 'src/db.ts', rules: [{ name: 'r', severity: 'error' }] }] }] });
+  // Like npx --no-install: it only finds what the working directory has.
+  fs.writeFileSync(path.join(h.bin, 'npx'), `#!/bin/bash\n[ -x node_modules/.bin/depcruise ] && [ "\${!#}" = src ] || exit 1\necho '${found}'\n`, { mode: 0o755 });
+  const [row] = rows(h.run('layering.sh', ['--trust-repo-tools', path.join(h.repo, 'src')]));
+  assert.deepEqual([row?.file, row?.dependsOn], ['repo/src/ui.ts', 'repo/src/db.ts']);
 });
 
 test('dry.sh runs the jscpd of the trusted repo from any folder', t => {

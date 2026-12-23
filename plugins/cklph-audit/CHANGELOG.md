@@ -26,6 +26,8 @@ All notable changes to `cklph-audit` are documented here. This project adheres t
   checkout.** The surface is reported as NOT CHECKED. A real linked worktree still works. `GIT_DIR` and similar
   variables in the shell are ignored.
 - **Error messages of scanners are redacted too.**
+- **`GITLEAKS_CONFIG` and `GITLEAKS_CONFIG_TOML` are ignored without `--trust-repo-tools`,** with a message: the
+  audited repo can set them and hide its own secrets.
 - **A `package.json` that links to a script is no longer executed** by `docsdrift.sh`.
 - **Secrets are redacted, best effort,** by one filter that all tools and the engine share. Each secret becomes a
   short tag made with a key that stays on your machine, so two secrets in one file stay two findings. An
@@ -67,7 +69,8 @@ All notable changes to `cklph-audit` are documented here. This project adheres t
 - **`git-hotspots.sh` reports a failed `git log`** instead of printing an empty list. It streams the log, takes any
   file name, and leaves commits of more than 200 files out of the co-change list, with a message.
 - **knip, ts-prune and dependency-cruiser runs that fail but still print a report** are named as incomplete.
-- **`dry.sh --trust-repo-tools` finds the repo's own jscpd** from any folder.
+- **`dry.sh` and `layering.sh` with `--trust-repo-tools` find the repo's own jscpd and dependency-cruiser** from any
+  folder.
 - **Ignored markdown files count** in the scope, so a glob such as `**/*.md` makes the run `partial`.
 - **A relative `GITLEAKS_CONFIG`, `TRIVY_CACHE_DIR` or `GRYPE_DB_CACHE_DIR` works**, and a cap such as
   `OMISSIONS_MAX=00` is refused instead of hiding every site.

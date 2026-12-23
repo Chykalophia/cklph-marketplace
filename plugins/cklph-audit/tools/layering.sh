@@ -23,11 +23,23 @@ fi
 
 ERR="$(mktemp "${TMPDIR:-/tmp}/cklph-layering.XXXXXX")" || { echo "layering.sh: mktemp failed, nothing analysed." >&2; exit 0; }
 trap 'rm -f "$ERR"' EXIT
-DC_JSON="$(npx --no-install depcruise --output-type json "$TARGET" 2> "$ERR")"
+# npx and depcruise look in the working directory, and an audit can be started from anywhere.
+ORIG="$(pwd -P)"
+INPUT="$CKLPH_TARGET"
+[ -d "$TARGET" ] || INPUT="$INPUT/${TARGET##*/}"
+DIR="$CKLPH_TARGET"
+while [ "$DIR" != "$CKLPH_TOP" ] && [ -n "$DIR" ] && [ ! -e "$DIR/node_modules/.bin/depcruise" ]; do DIR="${DIR%/*}"; done
+cd -- "${DIR:-/}" || { echo "layering.sh: cannot enter $DIR. Layering NOT CHECKED." >&2; exit 0; }
+INPUT="${INPUT#"$PWD"}"; INPUT="${INPUT#/}"
+case "$INPUT" in -*) INPUT="./$INPUT" ;; esac
+DC_JSON="$(npx --no-install depcruise --output-type json "${INPUT:-.}" 2> "$ERR")"
 RC=$?
 if [ -n "$DC_JSON" ]; then
   [ "$RC" -eq 0 ] || echo "layering.sh: dependency-cruiser exited $RC but wrote a report: $(error_text < "$ERR"). Its findings may be incomplete, and none does not mean clean." >&2
   node -e '
+    const path = require("path");
+    const [dir, orig] = process.argv.slice(1);
+    const rel = (f) => path.relative(orig, path.resolve(dir, f || "")) || ".";
     let r;
     try { r = JSON.parse(require("fs").readFileSync(0,"utf8")); }
     catch (e) { process.stderr.write("layering.sh: dependency-cruiser output is not valid JSON (" + e.message + "). Layering findings NOT collected.\n"); process.exit(0); }
@@ -38,13 +50,13 @@ if [ -n "$DC_JSON" ]; then
           process.stdout.write(JSON.stringify({
             tool: "dependency-cruiser",
             rule: v.name, severity: v.severity === "error" ? "high" : "medium",
-            file: mod.source, dependsOn: dep.resolved,
+            file: rel(mod.source), dependsOn: rel(dep.resolved),
             circular: !!dep.circular,
             rationale: "Layering/circular-dep violation per the repo depcruise ruleset — confirm the coupling is actually wrong here"
           }) + "\n");
         }
       }
-    }' <<<"$DC_JSON" | redact_out
+    }' "$PWD" "$ORIG" <<<"$DC_JSON" | redact_out
 elif [ "$RC" -ne 0 ] && ! grep -qiE 'could not determine executable|canceled due to missing packages' "$ERR"; then
   echo "layering.sh: dependency-cruiser failed (exit $RC): $(error_text < "$ERR"). Layering NOT CHECKED." >&2
 else

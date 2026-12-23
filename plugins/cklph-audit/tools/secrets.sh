@@ -51,10 +51,14 @@ gitleaks_pass() {
 if command -v gitleaks >/dev/null 2>&1; then
   # Files under TARGET only (--no-git). Without it gitleaks walks the whole repo's history, so every
   # unit would report every other unit's secrets.
-  # A .gitleaks.toml in the target can allowlist its own secrets. An explicit config wins over it, and
-  # a config the user chose through the environment stays in charge.
+  # A gitleaks config can allowlist the target's own secrets. It can be a .gitleaks.toml in the target, or
+  # one these variables name, because a repo's .claude/settings.json can set those.
   OWN_CONFIG=()
-  if [ -z "${GITLEAKS_CONFIG:-}${GITLEAKS_CONFIG_TOML:-}" ] && ! repo_tools_trusted; then
+  if ! repo_tools_trusted; then
+    if [ -n "${GITLEAKS_CONFIG:-}${GITLEAKS_CONFIG_TOML:-}" ]; then
+      echo "secrets.sh: GITLEAKS_CONFIG and GITLEAKS_CONFIG_TOML are ignored without --trust-repo-tools, because the audited repo can set them. The default gitleaks rules ran." >&2
+      unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML
+    fi
     printf '[extend]\nuseDefault = true\n' > "$WORK/gitleaks.toml"
     OWN_CONFIG=(--config "$WORK/gitleaks.toml")
   fi
