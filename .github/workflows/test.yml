@@ -40,7 +40,7 @@ jobs:
           shopt -s nullglob   # an empty glob is skipped; a named file that is missing fails
           for f in plugins/*/hooks/*.sh plugins/*/tools/*.sh plugins/*/tests/*.sh plugins/*/scripts/*.sh \
                    plugins/cklph-wp/scripts/cwp plugins/cklph-visual-qa/scripts/shot \
-                   plugins/cklph-visual-qa/scripts/hallmark-lint; do
+                   plugins/cklph-visual-qa/scripts/hallmark-lint plugins/cklph-visual-qa/scripts/impeccable; do
             bash -n "$f"
           done
       - name: Run cklph-os hook tests (includes the destructive-command gate suite)
@@ -60,6 +60,9 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
+      # Without ImageMagick the cklph-figma annotation tests skip.
+      - name: Install ImageMagick
+        run: sudo apt-get update && sudo apt-get install -y imagemagick
       - name: cklph-wp (cwp, fake ssh)
         run: bash plugins/cklph-wp/tests/cwp.test.sh
       - name: cklph-youtube (get_transcript.py, offline)
