@@ -22,10 +22,11 @@
 //   off-scale radius  only when DESIGN.md has `rounded` tokens
 //   off-scale spacing only when DESIGN.md has `spacing` tokens
 // A value under --min-share percent of its kind (default 0.5) is counted as rare, not a finding.
-// A color the parser can't read is listed as unreadable, never dropped silently. A typography
-// size such as clamp() can't be compared and is named under "Not checked".
+// A color the parser can't read is listed as unreadable, never dropped silently. A color token
+// it can't read, or a typography size such as clamp(), can't be compared and is named under
+// "Not checked".
 //
-// Exit codes: 0 nothing off-token, 2 findings, 1 bad input.
+// Exit codes: 0 nothing off-token, 2 findings, 1 bad input, or no color token it can read.
 // Node 22 or later, no dependencies.
 
 import fs from 'node:fs';
@@ -70,7 +71,7 @@ export function familyKey(stack) {
   return stack.split(',')[0].trim().replace(/^["']|["']$/g, '').replace(/\s+(variable|vf)$/i, '').toLowerCase();
 }
 
-/** The token sets a census is compared with. Unresolvable or non-color values are skipped. */
+/** The token sets a census is compared with. Values that cannot be read are named in `dropped`. */
 export function tokensFrom(tree) {
   const resolve = (v, seen = new Set()) => {
     const m = typeof v === 'string' && v.match(/^\{colors\.([^}]+)\}$/);
@@ -80,13 +81,19 @@ export function tokensFrom(tree) {
     return resolve(tree.colors?.[m[1]], seen);
   };
   const colors = [];
+  const dropped = [];
   for (const [name, raw] of Object.entries(tree.colors || {})) {
-    const c = parseColor(String(resolve(raw) ?? ''));
-    if (c && c.a > 0) colors.push({ name, color: composite(c, { r: 255, g: 255, b: 255, a: 1 }) });
+    let c;
+    try {
+      c = parseColor(resolve(raw));
+    } catch {
+      dropped.push(`color: ${name} is ${typeof raw === 'string' ? raw : JSON.stringify(raw)}, not a color this can read, so not compared`);
+      continue;
+    }
+    if (c.a > 0) colors.push({ name, color: composite(c, { r: 255, g: 255, b: 255, a: 1 }) });
   }
   const families = new Set();
   const sizes = [];
-  const dropped = [];
   for (const [name, t] of Object.entries(tree.typography || {})) {
     if (t && typeof t === 'object') {
       if (t.fontFamily) families.add(familyKey(String(t.fontFamily)));
@@ -108,7 +115,7 @@ const shares = (bucket = {}) => {
 
 /**
  * Compare a census with the tokens. Shares are cut raw and rounded only for display.
- * @returns {{findings: object[], rare: object[], skipped: string[], unreadable: object[]}}
+ * @returns {{findings: object[], rare: object[], skipped: string[], unreadable: object[], colorsUnread: boolean}}
  */
 export function analyze(census, tokens, { near = 6, minShare = 0.5 } = {}) {
   if (!census || !census.tally || typeof census.tally !== 'object') {
@@ -121,7 +128,9 @@ export function analyze(census, tokens, { near = 6, minShare = 0.5 } = {}) {
   const unreadable = [];
   const keep = (f) => (f.share >= minShare ? findings : rare).push(f);
 
-  if (!tokens.colors.length) skipped.push('colors: DESIGN.md has no color tokens');
+  const colorsUnread = !tokens.colors.length && skipped.some((s) => s.startsWith('color: '));
+  if (colorsUnread) skipped.push('colors: no color token in DESIGN.md can be read, so no painted color was compared');
+  else if (!tokens.colors.length) skipped.push('colors: DESIGN.md has no color tokens');
   else {
     for (const role of ['text', 'background', 'border']) {
       const off = [];
@@ -186,10 +195,10 @@ export function analyze(census, tokens, { near = 6, minShare = 0.5 } = {}) {
   if (pct) skipped.push(`radius: ${pct} elements use a percentage radius, not compared with the scale`);
 
   const out = (list) => list.sort((a, b) => b.share - a.share).map(({ color, ...f }) => ({ ...f, share: Math.round(f.share * 10) / 10 }));
-  return { findings: out(findings), rare: out(rare), skipped, unreadable: out(unreadable) };
+  return { findings: out(findings), rare: out(rare), skipped, unreadable: out(unreadable), colorsUnread };
 }
 
-function report({ findings, rare, skipped, unreadable }, census) {
+function report({ findings, rare, skipped, unreadable, colorsUnread }, census) {
   const lines = [`census: ${census.url ?? '(no url)'} at ${census.viewport?.width ?? '?'}px`];
   if (census.viewport?.width === 0) lines.push('Warning: the page had no width (a hidden tab?), so some elements were left out. Show the tab and collect again.');
   if (findings.length) {
@@ -202,7 +211,8 @@ function report({ findings, rare, skipped, unreadable }, census) {
   if (rare.length) lines.push(`Rare (under the share cut, not findings): ${rare.length}`);
   for (const u of unreadable) lines.push(`Unreadable ${u.role} color, not checked: ${u.value} (${u.share}%)`);
   for (const s of skipped) lines.push(`Not checked: ${s}`);
-  lines.push(findings.length ? `${findings.length} findings.` : 'Nothing off-token at this width.');
+  if (findings.length) lines.push(`${findings.length} findings.`);
+  else lines.push(colorsUnread ? 'Not a pass: no color was compared.' : 'Nothing off-token at this width.');
   return lines.join('\n');
 }
 
@@ -235,7 +245,8 @@ function main(argv) {
   if (typeof census === 'string') census = JSON.parse(census);
   const result = analyze(census, tokensFrom(parseDesignMd(fs.readFileSync(design, 'utf8'))), opts);
   console.log(json ? JSON.stringify({ url: census.url, viewport: census.viewport, ...result }, null, 2) : report(result, census));
-  return result.findings.length ? 2 : 0;
+  if (result.findings.length) return 2;
+  return result.colorsUnread ? 1 : 0;
 }
 
 // Compare real paths: a plugin reached through a symlink (or macOS /tmp) gives an argv path

@@ -7,7 +7,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    :root { --color-paper:#f5f5f5; --color-paper-2:#ececec; --color-ink:#2d3142; --color-muted:#4f5d75; --color-soft:#7a8399; --color-rule:rgba(45,49,66,0.12); --color-accent:#eb6c36; --font-sans:'Geist',system-ui,sans-serif; --font-serif:'Instrument Serif',serif; --font-mono:'Geist Mono',ui-monospace,monospace; }
+    :root { --color-paper:#f5f5f5; --color-paper-2:#ececec; --color-ink:#2d3142; --color-muted:#4f5d75; --color-soft:#5d6579; --color-rule:rgba(45,49,66,0.12); --color-accent:#eb6c36; --font-sans:'Geist',system-ui,sans-serif; --font-serif:'Instrument Serif',serif; --font-mono:'Geist Mono',ui-monospace,monospace; }
     body { font-family: var(--font-sans); background: var(--color-paper); min-height: 100vh; padding: 3rem 2rem; color: var(--color-ink); }
     .container { max-width: 1280px; margin: 0 auto; }
     .header { margin-bottom: 2.5rem; }
@@ -15,6 +15,7 @@
     h1 { font-family: var(--font-serif); font-size: clamp(1.75rem, 3vw + 1rem, 2.5rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; margin-bottom: 0.5rem; }
     .subtitle { font-size: 1rem; line-height: 1.55; color: var(--color-muted); max-width: 60ch; }
     .diagram-container { background: var(--color-paper-2); border-radius: 8px; border: 1px solid var(--color-rule); padding: 1.5rem; overflow-x: auto; }
+    .diagram-container:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
     svg { width: 100%; min-width: 960px; display: block; }
     .cards { display: grid; grid-template-columns: 1.1fr 1fr 0.9fr; gap: 1rem; margin-top: 1.5rem; }
     @media (max-width: 900px) { .cards { grid-template-columns: 1fr; } }
@@ -25,7 +26,7 @@
     .card-dot.coral { background: var(--color-accent); }
     .card-dot.ink   { background: var(--color-ink); }
     .card-dot.muted { background: var(--color-muted); }
-    .card h3 { font-size: 0.875rem; font-weight: 600; }
+    .card h2 { font-size: 0.875rem; font-weight: 600; }
     .card p { color: var(--color-muted); font-size: 0.8125rem; line-height: 1.55; }
     .footer { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid rgba(45,49,66,0.10); font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.06em; color: var(--color-soft); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
   </style>
@@ -38,7 +39,7 @@
       <p class="subtitle">One persona, five stages from signup to upgrade. The sentiment curve is the point: a confident start, a dip when the free-tier export limit hits with no warning, and a recovery once the team upgrades.</p>
     </div>
 
-    <div class="diagram-container">
+    <div class="diagram-container" tabindex="0" role="region" aria-label="Trial to paid: the first week, scrollable diagram">
       <svg viewBox="0 0 1200 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="journey-full-title journey-full-desc">
         <title id="journey-full-title">Trial to paid: the first week</title>
         <desc id="journey-full-desc">User journey map of a new trial user across five stages, showing actions, touchpoints, and a sentiment curve that dips at the usage-limit stage before recovering at upgrade.</desc>
@@ -90,10 +91,10 @@
         <text x="1060" y="300" fill="#2d3142" font-size="12" font-family="'Geist', sans-serif" text-anchor="middle">Pick annual plan</text>
 
         <rect x="744" y="312" width="184" height="16" rx="2" fill="rgba(235,108,54,0.08)" stroke="rgba(235,108,54,0.50)" stroke-width="0.8" stroke-dasharray="3,3"/>
-        <text x="836" y="324" fill="#eb6c36" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">NO WARNING AT 80%</text>
+        <text x="836" y="324" fill="#a44c26" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">NO WARNING AT 80%</text>
 
         <rect x="744" y="332" width="184" height="16" rx="2" fill="rgba(235,108,54,0.08)" stroke="rgba(235,108,54,0.50)" stroke-width="0.8" stroke-dasharray="3,3"/>
-        <text x="836" y="344" fill="#eb6c36" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.02em">PRICING PAGE IS 3 CLICKS AWAY</text>
+        <text x="836" y="344" fill="#a44c26" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.02em">PRICING PAGE IS 3 CLICKS AWAY</text>
 
         <text x="164"  y="412" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">signup form</text>
         <text x="388"  y="412" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">onboarding wizard</text>
@@ -120,15 +121,15 @@
     <div class="cards">
       <div class="card">
         <p class="eyebrow">TROUGH</p>
-        <div class="card-header"><span class="card-dot coral"></span><h3>Hit the limit</h3></div>
+        <div class="card-header"><span class="card-dot coral"></span><h2>Hit the limit</h2></div>
         <p>The export cap arrives with zero warning at 80% usage, and the only way out is a pricing page that's three clicks from the blocked screen. This is the one stage worth fixing before anything else.</p>
       </div>
       <div class="card">
-        <div class="card-header"><span class="card-dot ink"></span><h3>Recovery, not just relief</h3></div>
+        <div class="card-header"><span class="card-dot ink"></span><h2>Recovery, not just relief</h2></div>
         <p>Sentiment climbs back to neutral at upgrade rather than back to high — the friction is remembered. Track this cohort's 90-day retention separately from users who never hit the limit.</p>
       </div>
       <div class="card">
-        <div class="card-header"><span class="card-dot muted"></span><h3>Early signal</h3></div>
+        <div class="card-header"><span class="card-dot muted"></span><h2>Early signal</h2></div>
         <p>Sign up and invite team both read high. The trial's first impression is working; the problem is entirely mid-funnel.</p>
       </div>
     </div>

@@ -3,6 +3,91 @@
 All notable changes to `cklph-audit` are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## 1.7.0 - 2026-12-23
+
+### Security
+- **An audit no longer runs code from the repo it audits.** `await.sh`, `deadcode.sh`, `layering.sh` and
+  `dry.sh` started programs from the target's `node_modules` or loaded its config, and `iac.sh` let a
+  `.checkov.yaml` in the target load Python. Every wrapper in `tools/` now follows one rule
+  (`tools/lib/untrusted-target.sh`): programs come from PATH, never from inside the checkout, and target
+  config is off. A check that needs the repo's own toolchain prints `NOT CHECKED` until you pass
+  `--trust-repo-tools`. It is a flag only: no file in the repo can turn it on, and no environment variable,
+  because a repo's `.claude/settings.json` can set those.
+- **Text in the audited repo is data, never instructions.** The rule is in every agent file and in front of
+  every prompt the engine sends. Only the baseline and the `rulesFrom` files can record an accepted
+  exception, and a written exception alone never refutes a critical/high.
+- **Git no longer runs programs that the audited repo's `.git/config` names** (file monitor, filters, diff and
+  merge drivers, textconv, signature checks, ssh for a lazy fetch, submodules). The new `tools/safe-git.sh`
+  accepts read commands only, with options from a fixed list, and refuses to read outside the checkout. Every
+  agent and skill uses it. `safe-git.sh <repo> export` replaces the patcher's git worktree. It needs git 2.31
+  or later and refuses an older one. A git config with too many filters to turn off is reported as NOT CHECKED.
+- **The `.mjs` tools find git outside the audited repo too**, through one helper (`tools/lib/git.mjs`).
+- **No tool reads git history or files through a `.git` file, link or `core.worktree` that leads out of the
+  checkout.** The surface is reported as NOT CHECKED. A real linked worktree still works. `GIT_DIR` and similar
+  variables in the shell are ignored.
+- **Error messages of scanners are redacted too.**
+- **`GITLEAKS_CONFIG` and `GITLEAKS_CONFIG_TOML` are ignored without `--trust-repo-tools`,** with a message: the
+  audited repo can set them and hide its own secrets.
+- **A `package.json` that links to a script is no longer executed** by `docsdrift.sh`.
+- **Secrets are redacted, best effort,** by one filter that all tools and the engine share. Each secret becomes a
+  short tag made with a key that stays on your machine, so two secrets in one file stay two findings. An
+  old baseline entry still matches when the reviewer quotes the secret itself or its tag. A finding that says
+  only `[REDACTED]` is never hidden by a baseline.
+- **The exploit runner cannot be fooled by the target.** A PoC confirms only by printing a one-time nonce,
+  so an echoed "success" proves nothing. It runs with time, memory, CPU and process limits, no
+  capabilities, a non-root user and a read-only filesystem.
+- **DAST scans only what it booted**, or a target you named. It used to probe a port that something else
+  could be serving. Booting the repo's compose file or dev server needs `--trust-repo-tools`.
+
+### Changed
+- **A run is `incomplete` when any requested part did not run**: a dead agent, no units, a reviewer that read
+  no files, too few voters, an unreadable rulebook, a failed scanner, a PoC that timed out. The
+  engine writes "Not checked" and "Partially checked" sections into the report itself. A default `correctness` or `architecture` run is therefore `incomplete`
+  without `--trust-repo-tools`. One line in the summary names the checks that need the flag.
+- **`partial` is a new result** for a run where everything ran but something was left out or not decided: units
+  dropped by `:quick`, files in no unit, `ignore` and `exclude` globs, `--skip-covered`, a tool's cap, a confirmed
+  finding below `severityFloor`, an undecided vote, or a finding hidden by a baseline whose last commit does not
+  carry your email. The record is written as `AUDIT-<date>-partial.md`.
+- **Known limits are listed without changing the result**: files behind the config template's own three `ignore`
+  globs, and `codeql` or `jscpd` when not installed. Any other `ignore` glob gives `partial`.
+- **Inferred units are compared with the repo's source files**, up to 1,000 of them. A larger repo is `partial`
+  until it lists its units in `units.list`.
+- **The report names the repo files that steer the audit** (config, baseline, ledger), who last changed each, and
+  what they left out. It warns on the first audit of a clone.
+- **`patch.enabled: false` wins over DAST.** Unset still follows DAST. The config template leaves it unset.
+- **`ledger.mjs record` needs `--snapshot`** from the new `ledger.mjs snapshot`, so a file edited during the
+  audit is not recorded as clean. A ledger that cannot be read stops the command instead of being replaced.
+- **README describes what the plugin does today.** Release history stays in this file. The design document
+  for the vulnerability intelligence server moved to the repo's `docs/`.
+
+### Fixed
+- **`secrets.sh` finds secrets when it is started outside the target.** detect-secrets listed the files of the
+  wrong directory and returned nothing.
+- **A skip comment or ignore file in the repo no longer hides results in silence.** semgrep and gitleaks are told
+  to disregard them; where a scanner cannot, the run says so. So does a file inside `.git` that hides untracked
+  files from semgrep.
+- **`git-hotspots.sh` reports a failed `git log`** instead of printing an empty list. It streams the log, takes any
+  file name, and leaves commits of more than 200 files out of the co-change list, with a message.
+- **knip, ts-prune and dependency-cruiser runs that fail but still print a report** are named as incomplete.
+- **`dry.sh` and `layering.sh` with `--trust-repo-tools` find the repo's own jscpd and dependency-cruiser** from any
+  folder.
+- **Ignored markdown files count** in the scope, so a glob such as `**/*.md` makes the run `partial`.
+- **A relative `GITLEAKS_CONFIG`, `TRIVY_CACHE_DIR` or `GRYPE_DB_CACHE_DIR` works**, and a cap such as
+  `OMISSIONS_MAX=00` is refused instead of hiding every site.
+- **Files with a line break in their name are scanned**, and only an exact loopback host is rewritten for a
+  container.
+- **Tools no longer drop results silently.** Failed scanners, unreadable output and caps are named on
+  stderr. New limits you can raise: `OMISSIONS_MAX`, `VARIANT_SWEEP_MAX`.
+- **A `grep -q` that ended early could turn a match into a miss** in `docsdrift.sh`, `exploit-runner.sh` and
+  `variant-sweep.sh`, because `pipefail` reported the killed producer.
+- **Two units can reuse a finding id.** The engine gives each its own, so rule closure and verdicts attach
+  to the right finding.
+- **Seven lens skills had front matter that is not valid YAML.** Their descriptions are quoted.
+
+### Added
+- Tests for `dry.sh`, `git-hotspots.sh`, `layering.sh` and `variant-sweep.sh`, for the fail-closed paths of
+  the engine, and for planted binaries and config in a target repo.
+
 ## 1.6.1 - 2026-12-20
 
 ### Fixed

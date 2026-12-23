@@ -1,6 +1,6 @@
 ---
 name: messaging-lens
-description: The messaging lens: messages between components as a trust boundary. Inbound webhook authenticity (signature over the raw body, timing-safe compare, replay window, secret per source), queue and job consumers (QStash signature verification, job payloads carrying an identity the consumer trusts), duplicate, replayed and out-of-order delivery, RPC procedures and Next.js server actions missing auth or drifting from their input schema, message payload deserialization, realtime channel authorization, and outbound callbacks to user-supplied URLs. Pure reasoning over rg recall. Loaded by audit-reviewer when auditing a unit through the messaging lens.
+description: "The messaging lens: messages between components as a trust boundary. Inbound webhook authenticity (signature over the raw body, timing-safe compare, replay window, secret per source), queue and job consumers (QStash signature verification, job payloads carrying an identity the consumer trusts), duplicate, replayed and out-of-order delivery, RPC procedures and Next.js server actions missing auth or drifting from their input schema, message payload deserialization, realtime channel authorization, and outbound callbacks to user-supplied URLs. Pure reasoning over rg recall. Loaded by audit-reviewer when auditing a unit through the messaging lens."
 ---
 
 # messaging-lens: messages between components as a trust boundary (pure reasoning)

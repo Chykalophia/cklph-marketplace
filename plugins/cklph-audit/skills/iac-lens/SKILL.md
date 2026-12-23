@@ -15,7 +15,7 @@ This lens is **gated by the fixture precision/recall test** (`fixtures/iac/shoul
 
 ## TOOL
 
-- **Run `${CLAUDE_PLUGIN_ROOT}/tools/iac.sh`** on the unit's globs. Wraps Checkov, KICS, tfsec, Trivy config. Emits JSON lines: `{ tool, rule, severity, file, resource, rationale }`.
+- **Run `"${CLAUDE_PLUGIN_ROOT}/tools/iac.sh"`** on the unit's globs. Wraps Checkov, KICS, tfsec, Trivy config. Emits JSON lines: `{ tool, rule, severity, file, resource, rationale }`.
 - The tools are exhaustive for known IaC misconfig patterns; your job is **exposure judgment** — a "public" S3 bucket behind a CloudFront distribution with OAI is different from a truly public bucket. Judge the real attack surface, not just the pattern match.
 
 ## Checklist (the judgment layer)

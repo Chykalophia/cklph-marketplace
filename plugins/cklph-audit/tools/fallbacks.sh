@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # fallbacks.sh: recall for the fallback lens. Finds SITES where a failure can turn into a
 # plausible result: a catch that returns a default, a catch that logs and carries on, an empty
 # catch, a promise .catch that resolves to a default or only logs, and a default (?? [], || {})
@@ -12,21 +12,25 @@
 # reviewer. More than FALLBACKS_MAX sites (default 500) is cut and says so on stderr.
 # Comments are stripped before matching. Deps: bash, awk and standard POSIX utils.
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
+# shellcheck source=lib/untrusted-target.sh
+. "$HERE/lib/untrusted-target.sh" || { printf '[]\n'; echo "fallbacks.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
+guard_target "${1:-.}"
 
 ROOT="${1:-.}"
 [ "$ROOT" != "/" ] && ROOT="${ROOT%/}"
 [ $# -gt 0 ] && shift
 HAVE_GLOBS=$#
-MAX="${FALLBACKS_MAX:-500}"
+MAX="$(positive_env fallbacks.sh FALLBACKS_MAX 500)"
 
-if [ ! -e "$ROOT" ]; then printf '[]\n'; exit 0; fi
+if [ ! -e "$ROOT" ]; then echo "fallbacks.sh: root not found: $ROOT, nothing scanned." >&2; printf '[]\n'; exit 0; fi
 
 list_files() {
   find "$ROOT" \
     \( -name node_modules -o -name .git -o -name dist -o -name build \
        -o -name .next -o -name coverage -o -name vendor -o -name .claude -o -name .worktrees \
        -o -name public \) -prune \
-    -o -type f -print 2>/dev/null
+    -o -type f -print0 2>/dev/null
 }
 
 AWK_PROG='
@@ -56,10 +60,14 @@ function codeonly(s,   t, b, l, o) {
   }
   return o
 }
+function jfile(s,   p, t) {   # a file name can hold a line break: keep it, as JSON writes it
+  while ((p = index(s, "\n")) > 0) { t = t jesc(substr(s, 1, p - 1)) "\\n"; s = substr(s, p + 1) }
+  return t jesc(s)
+}
 function jesc(s) { gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); gsub(/[[:cntrl:]]/, " ", s); return s }
 function trim(s) { gsub(/^[[:space:]]+/, "", s); gsub(/[[:space:]]+$/, "", s); return s }
 function out(ln, k, sig) {
-  printf "{\"file\":\"%s\",\"line\":%d,\"kind\":\"%s\",\"signal\":\"%s\"}\n", jesc(REL), ln, jesc(k), jesc(substr(trim(sig), 1, 120))
+  printf "{\"file\":\"%s\",\"line\":%d,\"kind\":\"%s\",\"signal\":\"%s\"}\n", jfile(ENVIRON["REL"]), ln, jesc(k), jesc(substr(trim(sig), 1, 4000))
 }
 # The block body after the opening brace that `t` starts just past, up to its matching close,
 # counting braces outside string literals across up to 12 lines, so `{ err }` or "{" inside
@@ -147,10 +155,10 @@ END {
   }
 }'
 
-TMP="$(mktemp)"
+TMP="$(mktemp "${TMPDIR:-/tmp}/cklph-fallbacks.XXXXXX")" || { echo "fallbacks.sh: NOT CHECKED: no temporary file could be made, so nothing was scanned." >&2; printf '[]\n'; exit 0; }
 trap 'rm -f "$TMP"' EXIT
 
-while IFS= read -r F; do
+while IFS= read -r -d '' F; do
   [ -f "$F" ] && [ -r "$F" ] || continue
   REL="${F#"$ROOT"/}"; REL="${REL#./}"
   case "$REL" in
@@ -173,7 +181,7 @@ while IFS= read -r F; do
     esac
   fi
   case "$REL" in *.py) PY=1 ;; *) PY=0 ;; esac
-  awk -v REL="$REL" -v PY="$PY" -v SQ="'" "$AWK_PROG" "$F" >> "$TMP" 2>/dev/null || true
+  REL="$REL" awk -v PY="$PY" -v SQ="'" "$AWK_PROG" "$F" >> "$TMP" 2>/dev/null || true
 done < <(list_files)
 
 TOTAL=$(wc -l < "$TMP" | tr -d ' ')
@@ -181,7 +189,7 @@ if [ "$TOTAL" -gt "$MAX" ]; then
   printf 'fallbacks.sh: %s site(s), truncated to %s (raise FALLBACKS_MAX to see all)\n' "$TOTAL" "$MAX" >&2
 fi
 if [ -s "$TMP" ]; then
-  printf '[%s]\n' "$(head -n "$MAX" "$TMP" | paste -sd, -)"
+  printf '[%s]\n' "$(head -n "$MAX" "$TMP" | paste -sd, -)" | redact_out 120
 else
   printf '[]\n'
 fi

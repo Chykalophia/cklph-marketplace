@@ -12,6 +12,9 @@ open them, pick what works, then look up the choices in
 | `artdirected/` | eight style families, the nine fixes, before/after | 22 |
 | `lab/` | line styles, output dials and type studios, live controls | 1 |
 
+Text contrast on every page meets AA, and `verify.sh` checks it. The pages do not
+meet the brand lint, so do not ship one as a deliverable.
+
 ## Start here
 
 - **`artdirected/41-before-after.html`** — the argument. Identical content,

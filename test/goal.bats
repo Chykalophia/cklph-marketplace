@@ -215,10 +215,13 @@ GOAL"
   [ ! -d .claude/ralph-loop.goal.lock ]
 }
 
-@test "goal: a lock left over from a crashed start (over a minute old) is taken over (exit 0)" {
+@test "goal: an old lock is never taken over: a paused start would then free the next one's lock (exit 1)" {
   mkdir .claude/ralph-loop.goal.lock
   touch -t 202001010000 .claude/ralph-loop.goal.lock
   run bash "$G" "task"
-  [ "$status" -eq 0 ]
-  [ ! -d .claude/ralph-loop.goal.lock ]
+  [ "$status" -eq 1 ]
+  has "another goal is starting"
+  has "run rmdir .claude/ralph-loop.goal.lock"
+  [ -d .claude/ralph-loop.goal.lock ]
+  [ ! -f "$T/args" ]
 }

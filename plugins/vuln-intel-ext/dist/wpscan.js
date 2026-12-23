@@ -4,8 +4,8 @@ import { getWPScanCache, setWPScanCache } from "./db.js";
 const WPSCAN_API = "https://wpscan.com/api/v3";
 const CACHE_TTL_HOURS = 24;
 const REQUEST_TIMEOUT_MS = 15000;
-// Bumped when the cached shape changes. Entries without it (written before 1.0.3, when a 404
-// or an unparsed response was cached as an empty list) are treated as stale and refetched.
+// Bump this when the cached shape changes. An entry with any other format is stale and refetched:
+// its empty list may stand for a lookup that failed.
 const CACHE_FORMAT = 2;
 function isCacheEntry(data) {
     return (typeof data === "object" &&

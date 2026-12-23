@@ -19,7 +19,7 @@ Only `loop` repeats. Queue state, typing, field values, policy outcomes, contain
 
 ## Static-first enhancement contract
 
-1. **Source is complete.** Every semantic node, label, connector, status, and outcome is visible in the HTML/SVG before enhancement. Only selectors below `.motion-ready` may hide or transform them.
+1. **Source is complete.** Every semantic node, label, connector, status, and outcome is visible in the HTML/SVG before enhancement. Only selectors below `.motion-ready` may hide or transform them. A step that waits is at `opacity: 0`, never dimmed: text at 12% is on screen and unreadable, which fails WCAG 1.4.3. It stays in the accessibility tree.
 2. **Stable capture.** Initial `data-frame="static"`, `?motion=static`, print, no-JS, and standalone SVG export expose the complete frame and hide controls/decorative tokens. Do not capture after an arbitrary delay.
 3. **CSS owns presentation.** Use CSS transitions/keyframes for appearance and travel. Minimal inline JavaScript is allowed only to bind explicit controls, update step/state attributes, schedule deterministic steps, and update the dedicated live-status region. No fetches, markup injection, path measurement, or mutation of semantic diagram labels or values.
 4. **One clock.** Use `--motion-fast: 160ms`, `--motion-step: 480ms`, `--motion-hold: 720ms`, and `--motion-total` ≤ `8000ms`; derive delays from integer steps. No randomness, springs, or transition-event timing.
@@ -54,7 +54,7 @@ Do not animate layout coordinates, connector routes, `viewBox`, node dimensions,
   --motion-ease: cubic-bezier(.2,.8,.2,1);
 }
 .motion-ready [data-motion-item] {
-  opacity: .12;
+  opacity: 0;
   transform: translateY(8px);
   transition: opacity var(--motion-step) var(--motion-ease),
               transform var(--motion-step) var(--motion-ease);
@@ -86,7 +86,7 @@ Do not animate layout coordinates, connector routes, `viewBox`, node dimensions,
 
 Every interactive `step` figure provides native buttons for **Play, Pause, Replay, Previous, and Next**, outside the SVG. Use `data-motion-action="play|pause|replay|prev|next"`, ≥44×44px targets, visible focus, disabled state for unavailable actions, and `aria-pressed` for play/pause state.
 
-When focus is within the motion root: `ArrowRight` advances, `ArrowLeft` goes back, `Home` resets, `End` completes, `Space` toggles play/pause when focus is not already on a native control, and unmodified `R` replays. Never intercept `R` when Control, Command, or Alt is held. Do not capture keys from inputs, links, or unrelated regions. Never move focus as the frame changes.
+When focus is within the motion root: `ArrowRight` advances, `ArrowLeft` goes back, `Home` resets, `End` completes, `Space` toggles play/pause when focus is not already on a native control, and unmodified `R` replays. While a scroller around the diagram has focus and the diagram is wider than it, the arrow keys scroll it instead of stepping. Never intercept `R` when Control, Command, or Alt is held. Do not capture keys from inputs, links, or unrelated regions. Never move focus as the frame changes.
 
 Provide visible instructions and a scoped `role="status" aria-live="polite" aria-atomic="true"`. Keep that live region inside the motion root but outside `[data-motion-controls]`, so hiding controls for reduced/static states cannot hide announcements. Announce user actions such as “Step 3 of 5: first divergence”; do not announce every autoplay frame. Controls operate only on their nearest `[data-motion-root]`.
 
@@ -140,7 +140,7 @@ Then verify in a browser:
 
 1. Disable JavaScript: the complete diagram remains visible and meaningful.
 2. Emulate `prefers-reduced-motion: reduce`: the final state is complete, playback controls are hidden and disabled, and the DOM status says playback is unavailable.
-3. Use keyboard only: Tab reaches each native control; Enter/Space operate it; Left/Right/Home/End step without moving focus.
+3. Use keyboard only: Tab reaches each native control; Enter/Space operate it; Left/Right/Home/End step without moving focus; on a narrow screen, Left/Right scroll the diagram while its scroller has focus.
 4. Pause, resume, and replay twice: ordering and final state are identical.
 5. Capture `?motion=static` twice after `document.fonts.ready`: pixels are stable.
 6. Print preview plus PNG/SVG export: controls and decorative tokens are absent, while all semantic labels and relationships remain.

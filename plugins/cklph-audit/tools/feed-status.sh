@@ -1,9 +1,16 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # feed-status.sh — checks the age of each security tool's vulnerability DB and tool version.
 # Used by the feed-refresh skill to warn when CVE data is stale. Emits JSON lines. Exits 0 ALWAYS.
 # Usage: feed-status.sh
 # Output schema per line: { tool, dbAge, lastUpdated, upToDate, currentVersion, latestVersion }
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
+# shellcheck source=lib/untrusted-target.sh
+. "$HERE/lib/untrusted-target.sh" || { echo "feed-status.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
+# The scanners read config from the working directory even for --version, and that can be the audited repo.
+guard_target "$PWD"
+absolute_env_paths
+cd / || exit 0
 
 # The user cache dir the scanners use on THIS host: ~/Library/Caches on macOS, $XDG_CACHE_HOME or
 # ~/.cache elsewhere. Only the active platform's dir is probed, so a stale copy left by another
@@ -14,7 +21,6 @@ else
   OS_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"
 fi
 
-# ── Trivy DB age ─────────────────────────────────────────────────────────────
 if command -v trivy >/dev/null 2>&1; then
   CUR_VER=$(trivy --version 2>/dev/null | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || echo "unknown")
   # trivy's cache: $TRIVY_CACHE_DIR when set (authoritative: no DB there means "unknown", never
@@ -39,7 +45,6 @@ if command -v trivy >/dev/null 2>&1; then
     }) + "\n");' "$DB_AGE" "$CUR_VER" || true
 fi
 
-# ── Grype DB age ─────────────────────────────────────────────────────────────
 if command -v grype >/dev/null 2>&1; then
   CUR_VER=$(grype version 2>/dev/null | grep -iE '^version' | awk '{print $NF}' || echo "unknown")
   DB_AGE="unknown"
@@ -65,7 +70,6 @@ if command -v grype >/dev/null 2>&1; then
     }) + "\n");' "$DB_AGE" "$CUR_VER" || true
 fi
 
-# ── Semgrep version ──────────────────────────────────────────────────────────
 if command -v semgrep >/dev/null 2>&1; then
   CUR_VER=$(semgrep --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || echo "unknown")
   node -e '
@@ -75,7 +79,6 @@ if command -v semgrep >/dev/null 2>&1; then
     }) + "\n");' "$CUR_VER" || true
 fi
 
-# ── OSV-Scanner version ──────────────────────────────────────────────────────
 if command -v osv-scanner >/dev/null 2>&1; then
   CUR_VER=$(osv-scanner --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || echo "unknown")
   node -e '
@@ -85,7 +88,6 @@ if command -v osv-scanner >/dev/null 2>&1; then
     }) + "\n");' "$CUR_VER" || true
 fi
 
-# ── Checkov / Kubescape / KICS versions ──────────────────────────────────────
 for tool in checkov kubescape kics hadolint; do
   if command -v "$tool" >/dev/null 2>&1; then
     CUR_VER=$("$tool" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || echo "unknown")

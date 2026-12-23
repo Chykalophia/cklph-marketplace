@@ -14,8 +14,14 @@ Fixes the export gaps that make a fragment unsafe to open or inline:
 2. Referenceable ``<defs>`` IDs (markers, patterns, gradients, …) are prefixed
    with the file slug so several exported figures can share one host document
    without ``url(#arrow)`` resolving to the wrong declaration.
-3. HTML-only attribute syntax (``<g data-motion-item>``, ``data-step=1``) is
+3. Conditional rules (``@media``, ``@supports``) stay conditional: the
+   high-contrast and print tokens apply only where the reader asks for them.
+4. HTML-only attribute syntax (``<g data-motion-item>``, ``data-step=1``) is
    rewritten as XML so the standalone file parses.
+
+A source that breaks the single-file safety rules (self_check.py) is refused, and
+so is a result that does: an export must never carry markup that runs or loads
+something. Its one request is the Google Fonts @import.
 
 The algorithm matches ``references/export.md``. No third-party deps.
 """
@@ -27,6 +33,9 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import self_check  # noqa: E402
 
 # Fallback only. The export normally takes its fonts from the source HTML's own
 # Google Fonts <link>, which brand-tokens.py writes from the resolved brand file.
@@ -60,7 +69,6 @@ SVG_TYPE_PREFIX_RE = re.compile(r"^svg(?![\w-])", re.IGNORECASE)
 # `stroke="currentColor"` reads `color`, and text without its own font rule
 # reads `font-family`.
 BODY_INHERITED_RE = re.compile(r"(?:^|;)\s*(color|font-family)\s*:\s*([^;]+)", re.IGNORECASE)
-CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
 
 # HTML-only attribute syntax that strict XML rejects: a valueless attribute
 # (`<g data-motion-item>`) or an unquoted value (`data-step=1`).
@@ -86,8 +94,11 @@ DEFS_ID_TAGS = (
 )
 
 STYLE_BLOCK_RE = re.compile(r"<style\b[^>]*>(.*?)</style>", re.IGNORECASE | re.DOTALL)
-SVG_BLOCK_RE = re.compile(r"<svg\b[^>]*>.*?</svg>", re.IGNORECASE | re.DOTALL)
 RULE_RE = re.compile(r"([^{}]+)\{([^{}]*)\}", re.DOTALL)
+# At-rules whose body is itself a list of rules.
+NESTED_AT_RULE_RE = re.compile(r"@(?:media|supports|container|layer)\b", re.IGNORECASE)
+WHOLE_AT_RULE_RE = re.compile(r"@(?:font-face|(?:-webkit-)?keyframes)\b", re.IGNORECASE)
+REDUCED_MOTION_RE = re.compile(r"prefers-reduced-motion", re.IGNORECASE)
 RGBA_ATTR_RE = re.compile(
     r'(fill|stroke)="rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d*\.?\d+)\s*\)"'
 )
@@ -105,10 +116,10 @@ def slug_for(path: Path) -> str:
 
 
 def extract_first_svg(html: str) -> str:
-    match = SVG_BLOCK_RE.search(html)
-    if not match:
-        raise ValueError("no <svg> block found in source")
-    return match.group(0)
+    for tag, start, end in self_check.elements(html):
+        if tag == "svg":
+            return html[start:end]
+    raise ValueError("no <svg> block found in source")
 
 
 def _xml_start_tag(match: re.Match[str]) -> str:
@@ -145,6 +156,19 @@ def xmlify_attributes(svg: str) -> str:
         if close_at == -1:
             break
     return "".join(out)
+
+
+# A tag is matched whole, so "<!--" inside an attribute value is not taken for a comment.
+_TAG_OR_COMMENT_RE = re.compile(r"""<!--(?P<comment>.*?)-->|<[A-Za-z/](?:[^<>"']|"[^"]*"|'[^']*')*>""", re.DOTALL)
+
+
+def drop_xml_invalid_comments(svg: str) -> str:
+    """Remove comments that HTML allows and XML does not: "--" inside, or a "-" at the end."""
+    def keep(match: re.Match[str]) -> str:
+        text = match.group("comment")
+        return "" if text is not None and ("--" in text or text.endswith("-")) else match.group(0)
+
+    return _TAG_OR_COMMENT_RE.sub(keep, svg)
 
 
 def ensure_xmlns(svg: str) -> str:
@@ -225,48 +249,88 @@ def escape_css_for_xml(css: str) -> str:
     return css.replace("&", "&amp;").replace("<", "&lt;")
 
 
+def css_rules(css: str) -> list[tuple[str, str]]:
+    """(prelude, body) of each top-level rule; a nested block stays inside its body."""
+    rules: list[tuple[str, str]] = []
+    depth, start, body_start, quote, prelude = 0, 0, 0, "", ""
+    pos = 0
+    while pos < len(css):
+        char = css[pos]
+        if char == "\\":
+            pos += 2
+            continue
+        if quote:
+            quote = "" if char == quote else quote
+        elif char in "\"'":
+            quote = char
+        elif char == ";" and depth == 0:
+            start = pos + 1
+        elif char == "{":
+            if depth == 0:
+                prelude, body_start = " ".join(css[start:pos].split()), pos + 1
+            depth += 1
+        elif char == "}" and depth:
+            depth -= 1
+            if depth == 0:
+                rules.append((prelude, css[body_start:pos].strip()))
+                start = pos + 1
+        pos += 1
+    if depth:
+        raise ValueError("unbalanced braces in the page CSS")
+    return rules
+
+
+def scoped_rules(css: str, root_id: str, context: str = "") -> list[str]:
+    kept: list[str] = []
+    for selector, body in css_rules(css):
+        if not selector or not body:
+            continue
+        if WHOLE_AT_RULE_RE.match(selector):
+            # No selector to prefix: brand faces and keyframe steps travel as written.
+            kept.append(f"{selector} {{ {body} }}")
+            continue
+        if NESTED_AT_RULE_RE.match(selector):
+            inner = scoped_rules(body, root_id, selector)
+            if inner:
+                kept.append(f"{selector} {{ {' '.join(inner)} }}")
+            continue
+        if selector.startswith("@"):
+            continue
+        if REDUCED_MOTION_RE.search(context) and selector.startswith("*"):
+            # The page's `* { animation: none }` guard also covers the drawing.
+            kept.append(f"#{root_id}, #{root_id} * {{ {body} }}")
+            continue
+        inherited = body_inherited_css(selector, body, root_id)
+        if inherited:
+            kept.append(inherited)
+        if not is_chrome_selector(selector):
+            kept.append(f"{scope_selector(selector, root_id)} {{ {body} }}")
+    return kept
+
+
+def page_styles(html: str) -> list[str]:
+    return [STYLE_BLOCK_RE.sub(r"\1", html[start:end])
+            for tag, start, end in self_check.elements(html) if tag == "style"]
+
+
 def diagram_css_from_html(html: str, root_id: str) -> str:
     """Filter page <style> rules down to diagram rules, scoped under root_id."""
     kept: list[str] = []
-    for block in STYLE_BLOCK_RE.findall(html):
+    for block in page_styles(html):
         # A comment before a rule would otherwise become part of its selector
         # (`/* Tokens */ :root` is not recognised as `:root`).
-        block = CSS_COMMENT_RE.sub("", block)
-        for match in RULE_RE.finditer(block):
-            selector = " ".join(match.group(1).split())
-            body = match.group(2).strip()
-            if not selector or not body:
-                continue
-            if selector.lower() == "@font-face":
-                # Brand faces embedded by scaffold.py travel with the SVG, unscoped:
-                # an at-rule has no selector to prefix.
-                kept.append(escape_css_for_xml(f"@font-face {{ {body} }}"))
-                continue
-            inherited = body_inherited_css(selector, body, root_id)
-            if inherited:
-                kept.append(escape_css_for_xml(inherited))
-            if is_chrome_selector(selector):
-                continue
-            # Escape rule text before it lands in SVG XML (e.g. content:"R&D").
-            kept.append(
-                escape_css_for_xml(f"{scope_selector(selector, root_id)} {{ {body} }}")
-            )
+        block = self_check.strip_css_comments(block)
+        # Escape rule text before it lands in SVG XML (e.g. content:"R&D").
+        kept.extend(escape_css_for_xml(rule) for rule in scoped_rules(block, root_id))
     return "\n      ".join(kept)
-
-
-FONT_LINK_RE = re.compile(
-    r"<link\b[^>]*\bhref=[\"'](https://fonts\.googleapis\.com/css2?\?[^\"']+)[\"']",
-    re.IGNORECASE,
-)
 
 
 def fonts_import_from_html(html: str) -> str:
     """The source page's own Google Fonts stylesheet as an @import, else the fallback."""
-    match = FONT_LINK_RE.search(html)
-    if not match:
-        return GOOGLE_FONTS_IMPORT
-    url = match.group(1).replace("&amp;", "&").replace("&", "&amp;").replace("'", "%27")
-    return f"@import url('{url}');"
+    for tag, _rel, value in self_check.parsed_document(html).references:
+        if tag == "link" and self_check.is_approved_google_fonts_stylesheet(value):
+            return f"@import url('{value.replace('&', '&amp;')}');"
+    return GOOGLE_FONTS_IMPORT
 
 
 def merge_style_into_defs(svg: str, style_css: str, fonts_import: str = GOOGLE_FONTS_IMPORT) -> str:
@@ -378,11 +442,19 @@ def assert_export_gate(svg: str) -> None:
         )
 
 
+def assert_safe_source(html: str) -> None:
+    """Refuse a page whose markup could run or load something once exported."""
+    errors = self_check.safety_errors(html)
+    if errors:
+        raise ValueError(f"source fails the safety check: {'; '.join(errors[:3])}")
+
+
 def export_svg_document(html: str, source_path: Path) -> str:
     """Transform source HTML into a standalone SVG document string."""
+    assert_safe_source(html)
     slug = slug_for(source_path)
     root_id = f"{slug}-root"
-    svg = xmlify_attributes(extract_first_svg(html))
+    svg = xmlify_attributes(drop_xml_invalid_comments(extract_first_svg(html)))
     ensure_viewbox(svg)
     svg = ensure_xmlns(svg)
     svg = set_root_id(svg, root_id)
@@ -397,6 +469,11 @@ def export_svg_document(html: str, source_path: Path) -> str:
         ET.fromstring(document)
     except ET.ParseError as exc:
         raise ValueError(f"exported SVG is not well-formed XML: {exc}") from exc
+    # The checked source is not the exported text: the drawing was cut out of it,
+    # rewritten as XML and given new CSS. So the result is checked as it is.
+    errors = self_check.exported_svg_errors(document)
+    if errors:
+        raise ValueError(f"the exported SVG fails the safety check: {'; '.join(errors[:3])}")
     return document
 
 
@@ -426,7 +503,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
-        html = source.read_text(encoding="utf-8")
+        html = self_check.read_source(source)
         document = export_svg_document(html, source)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)

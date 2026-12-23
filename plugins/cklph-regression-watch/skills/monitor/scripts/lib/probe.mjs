@@ -6,6 +6,17 @@ const ANALYTICS = [
   { key: 'gtm', re: /googletagmanager\.com\/gtm\.js/i },
 ];
 
+/** Throws on a mask selector the browser cannot parse: skipped, it would leave its region unmasked. */
+export async function checkMasks(page, masks) {
+  for (const sel of masks) {
+    try {
+      await page.locator(sel).count();
+    } catch (e) {
+      throw new Error(`visual.masks: ${JSON.stringify(sel)} is not a valid selector (${String(e.message).split('\n')[0]})`);
+    }
+  }
+}
+
 export async function probeUrl(page, url, { masks = [], screenshotPath = null } = {}) {
   const requests = [];
   const onReq = (r) => requests.push(r.url());
@@ -45,9 +56,13 @@ export async function probeUrl(page, url, { masks = [], screenshotPath = null } 
 
   // resolve mask rectangles by selector so visual diff can ignore dynamic regions
   const maskBoxes = [];
-  for (const sel of masks) {
-    const box = await page.locator(sel).first().boundingBox().catch(() => null);
-    if (box) maskBoxes.push({ sel, x: box.x, y: box.y, width: box.width, height: box.height });
+  for (const sel of error ? [] : masks) {
+    // all() does not wait, so a selector this page lacks costs nothing. An element that goes away
+    // after it would make boundingBox wait 30 seconds without its own limit.
+    for (const el of await page.locator(sel).all().catch(() => [])) {
+      const box = await el.boundingBox({ timeout: 1000 }).catch(() => null);
+      if (box) maskBoxes.push({ sel, x: box.x, y: box.y, width: box.width, height: box.height });
+    }
   }
 
   let shot = null;

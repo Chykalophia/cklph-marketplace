@@ -157,13 +157,49 @@ def label_moved_svg(html):
     return re.sub(r'<text x="\d+"( y="\d+"[^>]*>POST</text>)', r'<text x="100"\1', html, count=1)
 
 
+def reroute_svg(html):
+    # same ends, but a straight diagonal instead of the source's bend
+    return re.sub(r'(<path data-edge="crm-notify"[^>]* d=")M (\S+ \S+)[^"]* L (\S+ \S+)"', r'\1M \2 L \3"', html, count=1)
+
+
+def edge_as_line_svg(html):
+    return re.sub(r'<path data-edge="intake-queue"[^>]*?/>', '<line data-edge="intake-queue" x1="0" y1="0" x2="9" y2="9"/>',
+                  html, count=1)
+
+
+def paint_label(html, fill):
+    # POST sits on bare paper, so the fill decides whether anyone can read it
+    return re.sub(r'(<text [^>]*fill=")[^"]*("[^>]*>POST</text>)', rf"\g<1>{fill}\2", html, count=1)
+
+
+def paper_on_paper(html):
+    return paint_label(html, "var(--paper)")
+
+
+def faded_label(html):
+    return paint_label(html, 'var(--muted)" opacity="0.3')
+
+
+def light_on_dark_node(html):
+    # the node is filled with ink, and every text in it is paper
+    def flip(m):
+        g = re.sub(r'(<text [^>]*fill=")[^"]*"', r'\1var(--paper)"', m.group(0))
+        return re.sub(r'(<rect [^>]*fill=")[^"]*"', r'\1var(--ink)"', g)
+    return re.sub(r'<g data-node="worker">.*?</g>', flip, html, count=1, flags=re.S)
+
+
+def paper_text_on_light_node(html):
+    return re.sub(r'<g data-node="worker">.*?</g>', lambda m: re.sub(
+        r'(<text [^>]*fill=")[^"]*"', r'\1var(--paper)"', m.group(0)), html, count=1, flags=re.S)
+
+
 def shrink_on_phone(html):
     # the svg loses its min-width and scales down to a 375px screen
     return re.sub(r' style="min-width: \d+px"', "", html, count=1)
 
 
 def page_overflow(html):
-    return html.replace('<div class="diagram-container">', "<div>", 1).replace(
+    return re.sub(r'<div class="diagram-container"', '<div class="unwrapped"', html, count=1).replace(
         "svg { width: 100%; height: auto; display: block; }",
         "svg { width: 784px; min-width: 784px; height: auto; display: block; }", 1)
 
@@ -182,9 +218,15 @@ CASES = [
     ("node moved in SVG only", None, move_svg, "match", "moved", False),
     ("node missing from SVG", None, drop_node_svg, "match", "missing-node", False),
     ("node drawn but not in source", None, extra_node_svg, "match", "extra-node", False),
+    ("edge drawn on another route", None, reroute_svg, "match", "rerouted", False),
+    ("edge drawn as something unreadable", None, edge_as_line_svg, "match", "no-path", False),
     ("source not embedded", None, unembed, "embed", "not-embedded", False),
     ("embedded copy stale", None, stale_embed, "embed", "stale", False),
     ("mode not in source", None, wrong_mode, "match", "mode", False),
+    ("text painted in the paper colour", None, paper_on_paper, "browser", "contrast", True),
+    ("text faded with opacity", None, faded_label, "browser", "contrast", True),
+    ("light text on a light node", None, paper_text_on_light_node, "browser", "contrast", True),
+    ("light text on a filled dark node passes", None, light_on_dark_node, None, None, True),
     ("text shrinks on a phone", None, shrink_on_phone, "browser", "rendered-size", True),
     ("page scrolls sideways", None, page_overflow, "browser", "page-overflow", True),
     ("text too long for its box", spill, None, "source", "text-fit", False),
@@ -224,6 +266,83 @@ def warn_fixture(name: str) -> dict:
     return src
 
 
+def width_cases() -> list[str]:
+    """The phone numbers come from a phone-wide page, or from nothing."""
+    chrome, page = check.browser_check.find_chrome(), build(fixture())[1]
+    failed = []
+    for width in check.browser_check.WIDTHS:
+        got = check.browser_check.measure(chrome, page, width)["innerWidth"]
+        if got != width:
+            failed.append(f"measured at {width}px")
+        print(f"{'ok  ' if got == width else 'FAIL'} the page is measured at {width}px")
+    guard = check.browser_check.page_guard
+    frame = guard.FRAME
+    guard.FRAME = frame.replace("{width}px", "500px")
+    try:
+        check.browser_check.measure(chrome, page, 375)
+        failed.append("wrong width refused")
+    except RuntimeError as exc:
+        if "500px" not in str(exc):
+            failed.append("wrong width refused")
+    finally:
+        guard.FRAME = frame
+    print(f"{'FAIL' if 'wrong width refused' in failed else 'ok  '} a page laid out at another width is refused")
+    return failed
+
+
+# What the contrast probe reads as the background, one paint at a time. The text
+# is the expected verdict: "bad" must be reported and "good" must not.
+PAINTS = """<!doctype html><html lang="en"><body style="background:#fff;font-size:16px">
+<p style="color:#767676">good grey on white</p>
+<p style="color:#8a8a8a">bad grey on white</p>
+<p style="background:linear-gradient(#222,#fff);color:#fff">bad white on a gradient that ends white</p>
+<p style="background:linear-gradient(#222,#444);color:#fff">good white on a dark gradient</p>
+<p style="background:color-mix(in srgb,#000 80%,#fff);color:#fff">good white on a dark mix</p>
+<p style="background:color-mix(in srgb,#000 10%,#fff);color:#fff">bad white on a light mix</p>
+<p style="background:url(data:image/gif;base64,R0lGODlhAQABAAAAACw=) #222;color:#fff">bad white on an image</p>
+<svg width="600" height="160" font-size="16"><rect width="600" height="160" fill="#222"/>
+<text x="10" y="30" fill="#111" stroke="#fff" stroke-width="6" paint-order="stroke">good dark on a wide outline</text>
+<text x="10" y="60" fill="#111" stroke="#fff" stroke-width="1" paint-order="stroke">bad dark on a thin outline</text>
+<text x="10" y="90" fill="#111" stroke="#fff" stroke-opacity=".2" stroke-width="6" paint-order="stroke">bad dark on a faint outline</text>
+</svg></body></html>"""
+
+
+def paint_cases() -> list[str]:
+    faint = check.browser_check.measure(check.browser_check.find_chrome(), PAINTS, 1440)["faint"]
+    reported = {t["s"] for t in faint}
+    failed = []
+    for text in re.findall(r">((?:good|bad) [^<]+)<", PAINTS):
+        ok = (text[:40] in reported) == text.startswith("bad")
+        print(f"{'ok  ' if ok else 'FAIL'} contrast probe: {text}")
+        if not ok:
+            failed.append(text)
+    return failed
+
+
+MOTION_PAGE = ROOT / "skills/diagram/assets/example-queue-animated.html"
+
+
+def motion_cases() -> list[str]:
+    """Contrast is read as a reader meets an animated page: running, from step 0."""
+    page = MOTION_PAGE.read_text(encoding="utf-8")
+    hidden = ".motion-ready [data-motion-item] {\n      opacity: 0;"
+    late = '<text x="40" y="40" font-size="16" fill="#eeeeee">pale in step 3</text>'
+    third = re.search(r'<g data-motion-item data-step="3"[^>]*>', page)
+    assert hidden in page and third
+    failed = []
+    for name, html, want in (
+        ("steps that wait at opacity 0 pass", page, False),
+        ("steps that wait at opacity .12 are reported", page.replace(hidden, hidden.replace("0;", ".12;")), True),
+        ("pale text that a later step brings in is reported", page.replace(third.group(0), third.group(0) + late), True),
+    ):
+        faint = check.browser_check.measure(check.browser_check.find_chrome(), html, 1440)["faint"]
+        ok = bool(faint) == want
+        print(f"{'ok  ' if ok else 'FAIL'} {name}")
+        if not ok:
+            failed.append(name)
+    return failed
+
+
 def main() -> int:
     static = "--static" in sys.argv
     failures = []
@@ -258,6 +377,8 @@ def main() -> int:
             print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f"  → want {gate}:{code}, got {got}"))
             if not ok:
                 failures.append(name)
+    if not static:
+        failures += width_cases() + paint_cases() + motion_cases()
     print(f"\n{'all cases pass' if not failures else f'{len(failures)} case(s) failed'}")
     return 1 if failures else 0
 

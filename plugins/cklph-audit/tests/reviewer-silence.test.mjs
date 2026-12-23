@@ -3,6 +3,7 @@
 //
 //   node plugins/cklph-audit/tests/reviewer-silence.test.mjs     (also runs under `node --test`)
 import fs from 'node:fs';
+import { fullScope } from './lib-scope.mjs';
 
 const ENGINE = new URL('../workflows/audit.workflow.js', import.meta.url);
 const src = fs.readFileSync(ENGINE, 'utf8').replace(/export\s+const\s+meta\s*=/, 'const meta =');
@@ -17,10 +18,10 @@ const pipeline = async (items, ...stages) => Promise.all(items.map(async (item, 
 }));
 const budget = { total: null, spent: () => 0, remaining: () => Infinity };
 const run = review => runFn({
-  agent: async (p, o = {}) => (o.label === 'review:api:security' ? review() : null),
+  agent: async (p, o = {}) => (o.label === 'review:api:security' ? review() : o.label === 'discover:rulebook' ? { rules: [] } : null),
   parallel, pipeline, phase: () => {}, log: () => {}, budget,
   args: {
-    lenses: ['security'], mode: 'full', baseline: { fingerprints: [] },
+    lenses: ['security'], mode: 'full', baseline: { fingerprints: [] }, scope: fullScope({ units: { list: [{ globs: ['app/api/**'] }] } }),
     config: { units: { autoInfer: false, list: [{ key: 'api', title: 'API', globs: ['app/api/**'] }] }, lenses: ['security'],
       recon: { enabled: false }, map: { enabled: false }, variant: { enabled: false }, verify: { voters: 1 } },
   },
@@ -28,7 +29,7 @@ const run = review => runFn({
 
 let failed = 0;
 const ok = (cond, msg) => { console.log(`  ${cond ? '✓' : '✗'} ${msg}`); if (!cond) failed++; };
-const clean = { findings: [], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, toolFailures: [] } };
+const clean = { findings: [], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, toolFailures: [], filesReviewed: ['app/api/a.ts'] } };
 
 console.log('reviewer silence');
 const paired = await run(() => clean);

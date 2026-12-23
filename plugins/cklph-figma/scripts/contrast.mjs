@@ -44,8 +44,11 @@ const clampByte = (n, src) => {
   return n;
 };
 
+// Number('') is 0, so an empty component would read as black and pass on a light background.
+const toNumber = (s) => (s === '' ? NaN : Number(s));
+
 const parseAlpha = (s, src) => {
-  const a = s.endsWith('%') ? Number(s.slice(0, -1)) / 100 : Number(s);
+  const a = s.endsWith('%') ? toNumber(s.slice(0, -1)) / 100 : toNumber(s);
   if (!Number.isFinite(a) || a < 0 || a > 1) throw new Error(`alpha out of range in "${src}"`);
   return a;
 };
@@ -82,7 +85,7 @@ export function parseColor(input) {
     }
     if (parts.length !== 3) throw new Error(`cannot read color "${input}"`);
     const [r, g, b] = parts.map((p) => {
-      const n = p.endsWith('%') ? (Number(p.slice(0, -1)) / 100) * 255 : Number(p);
+      const n = p.endsWith('%') ? (toNumber(p.slice(0, -1)) / 100) * 255 : toNumber(p);
       return clampByte(n, input);
     });
     return { r, g, b, a: alpha === undefined ? 1 : parseAlpha(alpha, input) };
@@ -93,9 +96,9 @@ export function parseColor(input) {
     const [lch, alpha] = ok[1].split('/').map((p) => p.trim());
     const parts = lch.split(/\s+/);
     if (parts.length !== 3) throw new Error(`cannot read color "${input}"`);
-    const L = parts[0].endsWith('%') ? Number(parts[0].slice(0, -1)) / 100 : Number(parts[0]);
-    const C = Number(parts[1]);
-    const h = (Number(parts[2].replace(/deg$/, '')) * Math.PI) / 180;
+    const L = parts[0].endsWith('%') ? toNumber(parts[0].slice(0, -1)) / 100 : toNumber(parts[0]);
+    const C = toNumber(parts[1]);
+    const h = (toNumber(parts[2].replace(/deg$/, '')) * Math.PI) / 180;
     if (![L, C, h].every(Number.isFinite)) throw new Error(`cannot read color "${input}"`);
     return { ...oklabToSrgb(L, C * Math.cos(h), C * Math.sin(h)), a: alpha === undefined ? 1 : parseAlpha(alpha, input) };
   }

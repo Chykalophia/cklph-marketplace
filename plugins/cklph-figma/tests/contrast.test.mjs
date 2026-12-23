@@ -39,6 +39,12 @@ test('parseColor rejects what it cannot read', () => {
   assert.throws(() => parseColor('rgb(300, 0, 0)'));
 });
 
+test('parseColor rejects empty components instead of reading them as 0', () => {
+  for (const c of ['rgb(,,)', 'rgb( , , )', 'rgb(1,,3)', 'rgb(%,%,%)', 'rgba(0,0,0,)', 'rgb(0 0 0 /)', 'rgb(0 0 0 / %)', 'oklch(% 0 0)', 'oklch(1 0 deg)']) {
+    assert.throws(() => parseColor(c), undefined, c);
+  }
+});
+
 test('composite blends in sRGB and keeps opaque colors unchanged', () => {
   const white = parseColor('#ffffff');
   assert.deepEqual(composite(parseColor('#000000'), white), { r: 0, g: 0, b: 0, a: 1 });

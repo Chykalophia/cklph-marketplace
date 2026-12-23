@@ -36,6 +36,19 @@ export async function loadTools() {
   return handlers;
 }
 
+// The input schemas and hints the server registers, by tool name.
+export async function loadDefinitions() {
+  const { registerTools } = await import("../dist/tools.js");
+  const defs = {};
+  registerTools({
+    tool: (name, _description, ...rest) => {
+      rest.pop();
+      defs[name] = { annotations: rest.pop(), schema: rest.pop() ?? {} };
+    },
+  });
+  return defs;
+}
+
 export function parse(result) {
   return JSON.parse(result.content[0].text);
 }

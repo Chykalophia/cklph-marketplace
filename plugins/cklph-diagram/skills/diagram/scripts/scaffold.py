@@ -62,6 +62,7 @@ h1 {{ font-family: var(--font-display); font-size: 28px; font-weight: 400; margi
 /* The SVG holds its rendered width (inline min-width == data-render-width) so
    the 12px floor survives a phone; this container scrolls instead of the page. */
 .diagram-container {{ width: 100%; overflow-x: auto; }}
+.diagram-container:focus-visible {{ outline: 2px solid var(--ink); outline-offset: 2px; }}
 svg {{ width: 100%; height: auto; display: block; }}
 @media print {{ .diagram-container {{ overflow-x: visible; }} svg {{ min-width: 0 !important; }} }}
 .diagram-alt {{ margin-top: 32px; border-top: 1px solid var(--rule); padding-top: 16px; font-size: 16px; }}
@@ -79,8 +80,7 @@ def esc(s: object) -> str:
 
 def file_for(src_path: Path, mode: str, primary: str) -> Path:
     """<slug>.html for the first mode, <slug>-<mode>.html for the others."""
-    stem = src_path.with_suffix("")
-    return stem.with_suffix(".html") if mode == primary else stem.with_name(f"{stem.name}-{mode}.html")
+    return src_path.with_name(f"{src_path.stem}.html" if mode == primary else f"{src_path.stem}-{mode}.html")
 
 
 def defs(slug: str) -> str:
@@ -105,6 +105,12 @@ def svg_element(src: dict, body: str) -> str:
             f'  <rect width="100%" height="100%" fill="var(--paper)"/>\n'
             f'  {DRAW_START}{body}{DRAW_END}\n'
             f'</svg>')
+
+
+def container(src: dict) -> str:
+    """The scroller around the drawing. A keyboard can only scroll what it can focus."""
+    label = f"{src['meta']['title']}, scrollable diagram"
+    return f'<div class="diagram-container" tabindex="0" role="region" aria-label="{esc(label)}">'
 
 
 def alt_html(src: dict) -> str:
@@ -153,9 +159,9 @@ def page(src: dict, mode: str, body: str) -> str:
 </style>
 </head>
 <body>
-<div class="wrap">
+<main class="wrap">
 {eyebrow}<h1>{esc(m['title'])}</h1>
-<div class="diagram-container">
+{container(src)}
 {svg_element(src, body)}
 </div>
 <details class="diagram-alt">
@@ -164,7 +170,7 @@ def page(src: dict, mode: str, body: str) -> str:
 {alt_html(src)}
 </div>
 </details>
-</div>
+</main>
 {diagram_source.embed_block(src)}
 </body>
 </html>
@@ -198,6 +204,7 @@ def motion_page(src: dict, mode: str, body: str) -> str:
             f' data-step-current="{max(steps)}" data-frame="static" data-static-frame="complete">', t)
     t = sub(r'<p class="eyebrow">.*?</p>\s*<h1>.*?</h1>',
             f'<p class="eyebrow">{esc(m.get("eyebrow", ""))}</p>\n    <h1>{esc(m["title"])}</h1>', t)
+    t = sub(r'<div class="diagram-container"[^>]*>', container(src), t)
     t = sub(r"<svg .*?</svg>", svg_element(src, body), t)
     t = sub(r'<div id="[^"]*-alt">.*?</div>', f'<div id="{src["id"]}-alt">\n{alt_html(src)}\n      </div>', t)
     t = re.sub(r"\s*<!-- Replace template-motion in IDs and prose when copying this file. -->", "", t)

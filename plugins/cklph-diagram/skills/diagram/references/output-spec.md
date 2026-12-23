@@ -64,16 +64,18 @@ under every floor this spec sets, and nothing on screen says so.
 
 A canvas that wide has to scroll somewhere. Put it in a wrapper that scrolls on
 its own, or the document scrolls sideways and the right-hand nodes are gone
-unless the reader thinks to look for them:
+unless the reader thinks to look for them. A keyboard can only scroll what it can
+focus, so the wrapper takes `tabindex="0"` and a name:
 
 ```html
-<div class="diagram-container">
+<div class="diagram-container" tabindex="0" role="region" aria-label="Order pipeline, scrollable diagram">
   <svg viewBox="0 0 960 600" …> … </svg>
 </div>
 ```
 
 ```css
 .diagram-container { width: 100%; overflow-x: auto; }
+.diagram-container:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 svg { width: 100%; min-width: 960px; display: block; }
 ```
 
@@ -97,10 +99,10 @@ because a media query adds no specificity and a later plain rule would win:
 }
 ```
 
-`scripts/lint-render.py --all` renders every template at 390px and fails on
-page overflow, an unreachable clipped SVG, a missing local scroller, or a
-`min-width` that disagrees with the viewBox — including an absent one, which
-lets the SVG shrink into the phone and takes the type ramp with it.
+`scripts/check.py` measures the finished page at 375px. It fails on page
+overflow, and on text that renders below 12px because an absent or low
+`min-width` let the SVG shrink. It cannot see an SVG that an ancestor clips, so
+look for that one yourself.
 
 ### Deriving `fit`
 

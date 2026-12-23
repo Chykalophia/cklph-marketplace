@@ -11,7 +11,7 @@ Status: **v1 engine, verified working.** The spec is `skills/monitor/SKILL.md` (
 Then install the engine's dependencies. Run these from the plugin's own directory: `plugins/cklph-regression-watch/` in a clone of this repo, or the
 installed copy under `~/.claude/plugins/` (`claude plugin list` shows it).
 ```bash
-npm install          # installs Playwright + pixelmatch + pngjs
+npm ci               # installs Playwright + pixelmatch + pngjs
 npx playwright install chromium
 ```
 
@@ -21,7 +21,7 @@ temp dir so the tracked fixtures are never modified:
 ```bash
 npm run self-test   # good page -> exit 0, PASS (dynamic #ticker is masked, no false alarm)
                     # bad page  -> exit 1, 7 confirmed regressions, each re-tested 3/3, with evidence
-npm test            # unit tests for the visual check and the exit-code contract (no browser needed)
+npm test            # unit tests, plus capture and check runs on local pages
 ```
 
 ## Point it at a real site
@@ -30,7 +30,7 @@ cp config.example.json config.[client].json   # set baseUrl, urls, masks, journe
 node skills/monitor/scripts/capture.mjs   --config config.[client].json --out baselines/[client]
 node skills/monitor/scripts/run_checks.mjs --config config.[client].json --baseline baselines/[client]
 ```
-`run_checks.mjs` exits `0` when nothing is confirmed, `1` when there are confirmed regressions (the count is in the report), and `2` on an engine error (bad config, browser launch failure), so a scheduler can branch on it.
+`run_checks.mjs` exits `0` when nothing is confirmed, `1` when there are confirmed regressions (the count is in the report), and `2` on an engine error (bad config, browser launch failure, no URL checked), so a scheduler can branch on it.
 
 ## What's in here
 ```
@@ -38,7 +38,7 @@ skills/monitor/
   SKILL.md                  the workflow + when-to-use
   check-catalog.md          every check, ID, severity, criteria
   thresholds.md             retries, visual tolerance, masking
-  scripts/                  capture.mjs, run_checks.mjs, self_test.mjs, lib/{probe,evaluate}.mjs
+  scripts/                  capture.mjs, run_checks.mjs, self_test.mjs, lib/{config,probe,evaluate,exit}.mjs
 agents/regression-verifier.md   gates every alert against the evidence
 fixtures/                   the self-test pages (good.html / bad.html; page.html = good)
 tests/                      unit tests (node --test)
@@ -47,7 +47,7 @@ config.fixture-demo.json    config for the self-test
 ```
 
 ## How it stays trustworthy
-- **Confirmation engine:** every non-pass is re-tested `retries` times; only consistent failures alert. Flakes are quarantined.
+- **Confirmation engine:** every URL with a good baseline is loaded `retries` times, also when nothing changed; only consistent failures alert. Flakes are quarantined.
 - **Masking:** dynamic regions (timestamps, carousels, banners) are blacked out before visual diff, at both their baseline and current positions.
 - **Height changes are not diffs:** full-page screenshots are compared over their overlapping area; a page-size change is reported separately as FYI.
 - **Evidence required:** every finding carries the status / absent request / before-after value / diff image.

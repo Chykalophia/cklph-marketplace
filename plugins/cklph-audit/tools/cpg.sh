@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # cpg.sh — code property graph reachability queries for the security lens (T3.2).
 # Wraps Joern (if available) to answer "who calls this function?" / "can input reach this sink?"
 # Without Joern, callers and sinks fall back to a grep-based approximation; reachable has no
@@ -10,8 +10,12 @@
 # Joern: the queries go through a `joern-query` binary on PATH, which the Joern distribution does
 # NOT ship (its CLI is `joern --script`). Without one, callers and sinks use grep and reachable
 # reports that it was not queried.
+# The grep fallback needs node to write its JSON.
 # The Joern branch is UNVERIFIED here (no Joern install in this repo's tests).
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
+# shellcheck source=lib/untrusted-target.sh
+. "$HERE/lib/untrusted-target.sh" || { echo "cpg.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 ARG="${1:-.}"
 QUERY="${2:-callers}"
 TARGET="${3:-}"
@@ -20,9 +24,14 @@ if ! ROOT="$(cd -- "$ARG" 2>/dev/null && pwd)"; then
   echo "cpg.sh: root not found: $ARG — nothing queried." >&2
   exit 0
 fi
-cd "$ROOT" || exit 0
+guard_target "$ROOT"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/cklph-cpg.XXXXXX")" || { echo "cpg.sh: mktemp failed — nothing queried." >&2; exit 0; }
+trap 'rm -rf "$WORK"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+enter_own_dir "$WORK" || exit 0
 
-if [ -z "$TARGET" ]; then printf '[]\n'; exit 0; fi
+if [ -z "$TARGET" ]; then echo "cpg.sh: no target name given — nothing queried." >&2; exit 0; fi
 
 # The target is spliced into a Joern (Scala) query string, so it must be a plain function/call
 # name: no quotes, backslashes, spaces or newlines that could close the string and run code.
@@ -31,9 +40,9 @@ NAME_RE='^[A-Za-z_<][A-Za-z0-9_.<>:$]*$'
 PLAIN_NAME=false
 if [[ $TARGET =~ $NAME_RE ]]; then PLAIN_NAME=true; fi
 
-# ── Joern (if installed and a CPG exists or can be built) ────────────────────
 if command -v joern-parse >/dev/null 2>&1 && command -v joern-query >/dev/null 2>&1; then
-  CPG_DIR="${JOERN_CPG_DIR:-$ROOT/.cpg}"
+  # Never $ROOT/.cpg: a graph committed to the audited repo would answer for its code.
+  CPG_DIR="${JOERN_CPG_DIR:-$WORK/cpg}"
   if [ ! -d "$CPG_DIR" ]; then
     joern-parse "$ROOT" --output-dir "$CPG_DIR" >/dev/null 2>&1 || true
   fi
@@ -49,7 +58,7 @@ if command -v joern-parse >/dev/null 2>&1 && command -v joern-query >/dev/null 2
             for(const r of arr) process.stdout.write(JSON.stringify({
               tool:"joern",query:"callers",file:r.filename||"",line:r.lineNumber||0,
               snippet:r.name||"",rationale:"Caller of "+process.argv[1]
-            })+"\n");})' "$TARGET" || true
+            })+"\n");})' "$TARGET" | redact_out 200
         exit 0
         ;;
       reachable)
@@ -60,7 +69,7 @@ if command -v joern-parse >/dev/null 2>&1 && command -v joern-query >/dev/null 2
             for(const r of arr) process.stdout.write(JSON.stringify({
               tool:"joern",query:"reachable",file:r.filename||"",line:r.lineNumber||0,
               snippet:r.code||"",rationale:"Parameter-to-sink flow into "+process.argv[1]
-            })+"\n");})' "$TARGET" || true
+            })+"\n");})' "$TARGET" | redact_out 200
         exit 0
         ;;
     esac
@@ -68,38 +77,31 @@ if command -v joern-parse >/dev/null 2>&1 && command -v joern-query >/dev/null 2
   fi
 fi
 
-# ── Fallback: grep-based call-graph approximation ────────────────────────────
+EXTS="ts tsx mts cts js jsx mjs cjs vue svelte py go rb php java kt cs rs"
+# grep_sites <query> <regex> <rationale>
+grep_sites() {
+  local names=() e
+  if ! command -v node >/dev/null 2>&1; then echo "cpg.sh: node not found, nothing queried." >&2; return; fi
+  for e in $EXTS; do names+=(-o -name "*.$e"); done
+  find "$ROOT" \( -name node_modules -o -name .git -o -name dist -o -name build \) -prune \
+    -o -type f \( "${names[@]:1}" \) -print0 2>/dev/null \
+    | xargs -0 grep -HnE --null -e "$2" \
+    | node -e '
+      const [query, name, why, exts] = process.argv.slice(1);
+      let n = 0;
+      for (const row of require("fs").readFileSync(0, "utf8").split("\n")) {
+        const m = row.match(/^([^\0]*)\0(\d+):(.*)$/);
+        if (!m) continue;
+        n++;
+        process.stdout.write(JSON.stringify({ tool: "grep-cpg", query, file: m[1], line: Number(m[2]), snippet: m[3].slice(0, 4000), rationale: why + name }) + "\n");
+      }
+      if (!n) process.stderr.write("cpg.sh: no " + query + " of \"" + name + "\" found. This is a text search over *." + exts.split(" ").join(", *.") + " only (dist and build skipped): aliased, dynamic or generated calls are not seen, so this does not prove there are none.\n");' \
+      "$1" "$TARGET" "$3" "$EXTS" \
+    | redact_out 200
+}
 case "$QUERY" in
-  callers)
-    # find files that call/reference the target function
-    find "$ROOT" \( -name node_modules -o -name .git -o -name dist -o -name build \) -prune \
-      -o -type f \( -name '*.ts' -o -name '*.js' -o -name '*.py' -o -name '*.go' -o -name '*.rb' -o -name '*.php' \) -print 2>/dev/null \
-      | while IFS= read -r f; do
-        grep -nE "\\b${TARGET}\\b" "$f" 2>/dev/null | while IFS= read -r hit; do
-          LN=$(echo "$hit" | cut -d: -f1)
-          TXT=$(echo "$hit" | cut -d: -f2- | head -c 200)
-          node -e 'process.stdout.write(JSON.stringify({
-            tool:"grep-cpg",query:"callers",file:process.argv[1],line:parseInt(process.argv[2]),
-            snippet:process.argv[3],rationale:"Approximate caller (grep) of "+process.argv[4]
-          })+"\n");' "$f" "$LN" "$TXT" "$TARGET" || true
-        done
-      done
-    ;;
-  sinks)
-    # find sinks matching the target pattern (e.g. eval, exec, innerHTML, dangerouslySetInnerHTML)
-    find "$ROOT" \( -name node_modules -o -name .git \) -prune \
-      -o -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.jsx' \) -print 2>/dev/null \
-      | while IFS= read -r f; do
-        grep -nE "${TARGET}" "$f" 2>/dev/null | while IFS= read -r hit; do
-          LN=$(echo "$hit" | cut -d: -f1)
-          TXT=$(echo "$hit" | cut -d: -f2- | head -c 200)
-          node -e 'process.stdout.write(JSON.stringify({
-            tool:"grep-cpg",query:"sinks",file:process.argv[1],line:parseInt(process.argv[2]),
-            snippet:process.argv[3],rationale:"Potential sink matching "+process.argv[4]
-          })+"\n");' "$f" "$LN" "$TXT" "$TARGET" || true
-        done
-      done
-    ;;
+  callers) grep_sites callers "\\b${TARGET}\\b" "Approximate caller (grep) of " ;;
+  sinks) grep_sites sinks "$TARGET" "Potential sink matching " ;;
   reachable)
     echo "cpg.sh: 'reachable' needs Joern (joern-parse + joern-query on PATH); there is no grep fallback for data-flow — nothing was queried, so no output does NOT mean unreachable. Use 'callers' and trace by hand." >&2
     ;;

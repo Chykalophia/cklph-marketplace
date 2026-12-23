@@ -1,9 +1,13 @@
 {
   "name": "cklph-regression-watch",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "type": "module",
   "private": true,
+  "license": "MIT",
   "description": "Agentic regression monitor for live/staging sites — capture a baseline, re-check on a schedule, alert only on confirmed regressions with evidence.",
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "capture": "node skills/monitor/scripts/capture.mjs",
     "check": "node skills/monitor/scripts/run_checks.mjs",

@@ -1,6 +1,6 @@
 ---
 name: availability-lens
-description: The availability lens: shared capacity and operator spend that one principal can exhaust for others. Unbounded input (body, upload, array length, decompression, nesting), ReDoS and query amplification, unbounded fan-out, missing pagination caps, per-tenant queue starvation, denial of wallet on paid APIs (LLM, SMS, email, image, enrichment), retry storms, poison messages, serverless timeout and cost amplification. Pure reasoning over rg recall. Loaded by audit-reviewer when auditing a unit through the availability lens.
+description: "The availability lens: shared capacity and operator spend that one principal can exhaust for others. Unbounded input (body, upload, array length, decompression, nesting), ReDoS and query amplification, unbounded fan-out, missing pagination caps, per-tenant queue starvation, denial of wallet on paid APIs (LLM, SMS, email, image, enrichment), retry storms, poison messages, serverless timeout and cost amplification. Pure reasoning over rg recall. Loaded by audit-reviewer when auditing a unit through the availability lens."
 ---
 
 # availability-lens: shared capacity and operator spend (pure reasoning)

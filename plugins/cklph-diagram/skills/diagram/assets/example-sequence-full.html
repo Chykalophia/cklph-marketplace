@@ -13,7 +13,7 @@
       --color-paper-2:     #ececec;
       --color-ink:         #2d3142;
       --color-muted:       #4f5d75;
-      --color-soft:        #7a8399;
+      --color-soft:        #5d6579;
       --color-rule:        rgba(45,49,66,0.12);
       --color-rule-solid:  rgba(79,93,117,0.25);
       --color-accent:      #eb6c36;
@@ -71,6 +71,7 @@
       padding: 1.5rem;
       overflow-x: auto;
     }
+    .diagram-container:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
 
     svg { width: 100%; min-width: 900px; display: block; }
 
@@ -120,7 +121,7 @@
     .card-dot.coral  { background: var(--color-accent); }
     .card-dot.link   { background: var(--color-link); }
 
-    .card h3 {
+    .card h2 {
       font-family: var(--font-sans);
       font-size: 0.875rem;
       font-weight: 600;
@@ -182,7 +183,7 @@
     </div>
 
     <!-- Sequence Diagram -->
-    <div class="diagram-container">
+    <div class="diagram-container" tabindex="0" role="region" aria-label="Article request, cold cache, scrollable diagram">
       <svg viewBox="0 0 1000 584" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="sequence-full-title sequence-full-desc">
         <title id="sequence-full-title">Article request, cold cache</title>
         <desc id="sequence-full-desc">Sequence diagram showing a cold-cache article request moving from reader and browser through Cloudflare to an Astro origin and analytics beacon.</desc>
@@ -271,7 +272,7 @@
 
         <!-- M5 label (coral · primary response) -->
         <rect x="192" y="392" width="96" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="240" y="402" fill="#eb6c36" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">200 · EDGE-CACHED</text>
+        <text x="240" y="402" fill="#a44c26" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">200 · EDGE-CACHED</text>
 
         <!-- M6 label (placed between Astro and Analytics lifelines, a clear gap) -->
         <rect x="648" y="448" width="96" height="12" rx="2" fill="#f5f5f5"/>
@@ -284,9 +285,9 @@
 
         <!-- Actor 1: Reader (external / soft) -->
         <rect x="56" y="72" width="144" height="56" rx="6" fill="#f5f5f5"/>
-        <rect x="56" y="72" width="144" height="56" rx="6" fill="rgba(79,93,117,0.10)" stroke="#7a8399" stroke-width="1"/>
+        <rect x="56" y="72" width="144" height="56" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5d6579" stroke-width="1"/>
         <rect x="64" y="80" width="28" height="12" rx="2" fill="transparent" stroke="rgba(122,131,153,0.40)" stroke-width="0.8"/>
-        <text x="78" y="89" fill="#7a8399" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+        <text x="78" y="89" fill="#5d6579" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
         <text x="128" y="104" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Reader</text>
         <text x="128" y="119" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Browser</text>
 
@@ -294,7 +295,7 @@
         <rect x="280" y="72" width="144" height="56" rx="6" fill="#f5f5f5"/>
         <rect x="280" y="72" width="144" height="56" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
         <rect x="288" y="80" width="32" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8"/>
-        <text x="304" y="89" fill="#7a8399" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EDGE</text>
+        <text x="304" y="89" fill="#5d6579" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EDGE</text>
         <text x="352" y="104" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Cloudflare</text>
         <text x="352" y="119" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Pages · cache</text>
 
@@ -302,7 +303,7 @@
         <rect x="504" y="72" width="160" height="56" rx="6" fill="#f5f5f5"/>
         <rect x="504" y="72" width="160" height="56" rx="6" fill="rgba(235,108,54,0.08)" stroke="#eb6c36" stroke-width="1"/>
         <rect x="512" y="80" width="32" height="12" rx="2" fill="transparent" stroke="rgba(235,108,54,0.50)" stroke-width="0.8"/>
-        <text x="528" y="89" fill="#eb6c36" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">ORIG</text>
+        <text x="528" y="89" fill="#a44c26" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">ORIG</text>
         <text x="584" y="104" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Astro Origin</text>
         <text x="584" y="119" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">SSR + MDX</text>
 
@@ -310,7 +311,7 @@
         <rect x="728" y="72" width="144" height="56" rx="6" fill="#f5f5f5"/>
         <rect x="728" y="72" width="144" height="56" rx="6" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="4,3"/>
         <rect x="736" y="80" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8"/>
-        <text x="750" y="89" fill="#7a8399" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">ASY</text>
+        <text x="750" y="89" fill="#5d6579" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">ASY</text>
         <text x="800" y="104" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Analytics</text>
         <text x="800" y="119" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Beacon · async</text>
 
@@ -350,7 +351,7 @@
         <p class="eyebrow">THE HEADLINE</p>
         <div class="card-header">
           <span class="card-dot coral"></span>
-          <h3>Edge handles the hot path</h3>
+          <h2>Edge handles the hot path</h2>
         </div>
         <p>On subsequent reads the whole exchange collapses to M1 → M5. Cloudflare serves the cached HTML without waking the origin. The coral arrow is the only one the reader ever perceives.</p>
       </div>
@@ -358,7 +359,7 @@
       <div class="card">
         <div class="card-header">
           <span class="card-dot ink"></span>
-          <h3>Origin render on miss</h3>
+          <h2>Origin render on miss</h2>
         </div>
         <ul>
           <li>Astro SSRs MDX on cold cache</li>
@@ -371,7 +372,7 @@
       <div class="card">
         <div class="card-header">
           <span class="card-dot muted"></span>
-          <h3>Analytics is fire-and-forget</h3>
+          <h2>Analytics is fire-and-forget</h2>
         </div>
         <p>The pageview beacon is dashed for a reason: the reader never waits on it, and a failed beacon never breaks the page.</p>
       </div>

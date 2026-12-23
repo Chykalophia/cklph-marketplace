@@ -17,6 +17,8 @@ const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TOOLS = path.join(PLUGIN, 'tools');
 let failed = 0;
 const ok = (cond, msg) => { console.log(`  ${cond ? '✓' : '✗'} ${msg}`); if (!cond) failed++; };
+// These tools run the audited repo's own programs, so their tests vouch for the sandbox repo.
+const TRUST = '--trust-repo-tools';
 const lines = (s) => s.split('\n').filter(l => l.trim()).map(l => JSON.parse(l));
 
 // ── 1. every embedded `node -e '…'` program parses ──────────────────────────
@@ -44,9 +46,12 @@ console.log('node -e syntax');
 // ── harness: a sandbox with fake scanners on an isolated PATH ────────────────
 // sandbox(fakes, { noNode: true }) leaves node off PATH (models a host with a scanner but no Node).
 function sandbox(fakes, { noNode = false } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cklph-tooltest-'));
-  const bin = path.join(root, 'bin');
-  const tmp = path.join(root, 'tmp');
+  // bin and tmp sit beside root, not in it: root is the audited tree, and the tools run nothing from there.
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cklph-tooltest-')));
+  const root = path.join(base, 'root');
+  const bin = path.join(base, 'bin');
+  const tmp = path.join(base, 'tmp');
+  fs.mkdirSync(root);
   fs.mkdirSync(bin); fs.mkdirSync(tmp);
   if (!noNode) fs.symlinkSync(process.execPath, path.join(bin, 'node'));
   for (const [name, body] of Object.entries(fakes)) {
@@ -54,10 +59,10 @@ function sandbox(fakes, { noNode = false } = {}) {
   }
   const run = (tool, args, opts = {}) => spawnSync('/bin/bash', [path.join(TOOLS, tool), ...args], {
     encoding: 'utf8', cwd: opts.cwd ?? root,
-    env: { PATH: `${bin}:/usr/bin:/bin`, HOME: root, TMPDIR: tmp, ...(opts.env ?? {}) },
+    env: { PATH: `${bin}:/usr/bin:/bin`, HOME: root, XDG_CONFIG_HOME: path.join(base, 'config'), TMPDIR: tmp, ...(opts.env ?? {}) },
   });
   const leftovers = () => fs.readdirSync(tmp);
-  const done = () => fs.rmSync(root, { recursive: true, force: true });
+  const done = () => fs.rmSync(base, { recursive: true, force: true });
   return { root, bin, tmp, run, leftovers, done };
 }
 // a fake that writes canned output only when its LAST argument is an existing directory —
@@ -210,7 +215,7 @@ console.log('dast.sh');
   ].join('\n') });
   fs.mkdirSync(path.join(sb2.root, 'app'));
   fs.writeFileSync(path.join(sb2.root, 'app', 'compose.yaml'), 'services: {}\n');
-  sb2.run('dast.sh', ['app']);
+  sb2.run('dast.sh', [TRUST, 'app']);
   const dlog = fs.readFileSync(path.join(sb2.root, 'docker.log'), 'utf8');
   const cf = path.join(fs.realpathSync(sb2.root), 'app', 'compose.yaml');   // bash resolves the physical cwd
   ok(dlog.includes(`compose -f ${cf} up`) && dlog.includes(`compose -f ${cf} down`), 'compose.yaml found via a relative root and used for both up and down');
@@ -232,22 +237,55 @@ console.log('cpg.sh');
   sb.done();
 }
 
-// ── 8. exploit-runner.sh: image override honoured; PoC run through its interpreter ─
+// ── 8. exploit-runner.sh: image override, nonce confirmation, limits, failures ─
 console.log('exploit-runner.sh');
 {
-  const sb = sandbox({ docker: [
-    '[ "$1" = run ] && { printf "%s\\n" "$@" > "$HOME/run.args"; echo "SUCCESS exploit"; echo; echo "EXIT_CODE:0"; }',
-    'exit 0',
-  ].join('\n') });
-  fs.writeFileSync(path.join(sb.root, 'poc.py'), 'print("x")\n');   // no exec bit, no shebang
-  const def = lines(sb.run('exploit-runner.sh', ['poc.py', 'http://localhost:3000', '', 'F1']).stdout)[0] ?? {};
-  const a1 = fs.readFileSync(path.join(sb.root, 'run.args'), 'utf8').split('\n');
-  ok(a1.includes('python:3.12-slim') && a1.slice(-4).join(' ').includes('python /exploit.py'), 'default image by extension; .py PoC runs as `python /exploit.py`');
-  ok(def.findingId === 'F1' && def.confirmed === true, '4th arg is the finding id; SUCCESS + exit 0 → confirmed');
-  sb.run('exploit-runner.sh', ['poc.py', 'http://localhost:3000', 'my/python:3.13', 'F1']);
-  const a2 = fs.readFileSync(path.join(sb.root, 'run.args'), 'utf8').split('\n');
-  ok(a2.includes('my/python:3.13') && !a2.includes('python:3.12-slim'), 'an explicit [container-image] is no longer overwritten by the extension default');
-  sb.done();
+  // A fake docker whose `run` reads the nonce the runner handed the container, then prints `body`.
+  const dockerRun = (body) => [
+    'echo "$*" >> "$HOME/docker.log"',
+    '[ "$1" = run ] || exit 0',
+    'printf "%s\\n" "$@" > "$HOME/run.args"',
+    'for a in "$@"; do case "$a" in EXPLOIT_NONCE=*) N="${a#EXPLOIT_NONCE=}";; esac; done',
+    body,
+  ].join('\n');
+  const exploit = (body, args = [], env = {}) => {
+    const sb = sandbox({ docker: dockerRun(body) });
+    fs.writeFileSync(path.join(sb.root, 'poc.py'), 'print("x")\n');   // no exec bit, no shebang
+    const r = sb.run('exploit-runner.sh', ['poc.py', 'http://localhost:3000', ...args], { env });
+    const read = (f) => (fs.existsSync(path.join(sb.root, f)) ? fs.readFileSync(path.join(sb.root, f), 'utf8') : '');
+    const res = { out: lines(r.stdout)[0] ?? {}, argv: read('run.args').split('\n'), log: read('docker.log'), left: sb.leftovers() };
+    sb.done();
+    return res;
+  };
+  const CONFIRM = 'echo "EXPLOIT_CONFIRMED:$N"; echo; echo "EXIT_CODE:0"';
+
+  const def = exploit(CONFIRM, ['', 'F1']);
+  ok(def.argv.includes('python:3.12-slim') && def.argv.slice(-4).join(' ').includes('python /exploit.py'), 'default image by extension; .py PoC runs as `python /exploit.py`');
+  ok(def.out.findingId === 'F1' && def.out.confirmed === true && def.out.outcome === 'confirmed', '4th arg is the finding id; nonce line + exit 0 → confirmed');
+  const own = exploit(CONFIRM, ['my/python:3.13', 'F1']);
+  ok(own.argv.includes('my/python:3.13') && !own.argv.includes('python:3.12-slim'), 'an explicit [container-image] is not overwritten by the extension default');
+
+  for (const text of ['SUCCESS exploit', 'target is not vulnerable', 'HTTP 401 Unauthorized', 'EXPLOIT_CONFIRMED:', 'EXPLOIT_CONFIRMED:$EXPLOIT_NONCE']) {
+    const r = exploit(`echo '${text}'; echo; echo "EXIT_CODE:0"`);
+    ok(r.out.confirmed === false && r.out.outcome === 'not-confirmed', `exit 0 with "${text}" but no nonce → not confirmed`);
+  }
+  ok(exploit('echo "EXPLOIT_CONFIRMED:$N"; echo; echo "EXIT_CODE:1"').out.confirmed === false, 'nonce line but a non-zero exit → not confirmed');
+  ok(exploit(`for i in $(seq 1 40); do echo "line $i"; done; ${CONFIRM}`).out.confirmed === true, 'a nonce line after 40 lines of output still confirms');
+  ok(exploit(`head -c 3000000 /dev/zero | tr '\\0' 'x'; echo; ${CONFIRM}`).out.confirmed === true, '3 MB of output is capped without losing the verdict');
+
+  const flags = def.argv.join(' ');
+  const wanted = ['--memory 512m', '--cpus 1', '--pids-limit 128', '--cap-drop ALL', '--security-opt no-new-privileges', '--read-only', '--user 65534:65534'];
+  ok(wanted.every(f => flags.includes(f)), `the container is limited (missing: ${wanted.filter(f => !flags.includes(f)).join(', ') || 'none'})`);
+  ok(/^rm -f cklph-exploit-/m.test(def.log) && /^network rm cklph-exploit-/m.test(def.log) && def.left.length === 0, 'container, network and temp dir are removed');
+
+  const dead = exploit('echo "docker: Error response from daemon: pull access denied" >&2; exit 125', ['', 'F"1']);
+  ok(dead.out.outcome === 'not-run' && dead.out.exitCode === -1 && /pull access denied/.test(dead.out.stdout) && dead.out.findingId === 'F"1',
+    `docker run fails before the PoC starts → not-run with docker's error, not a failed exploit (${JSON.stringify(dead.out).slice(0, 90)})`);
+
+  const t0 = Date.now();
+  const slow = exploit('exec sleep 6', [], { EXPLOIT_TIMEOUT: '1' });
+  ok(slow.out.outcome === 'timeout' && slow.out.confirmed === false && Date.now() - t0 < 5500 && /^rm -f cklph-exploit-/m.test(slow.log),
+    `a PoC that never ends is killed at the deadline and reported as a timeout (${Date.now() - t0}ms)`);
 }
 
 // ── 9. a scanner that exits non-zero but still wrote output: parsed AND reported ─
@@ -324,7 +362,7 @@ console.log('no node on PATH');
 console.log('iac.sh / k8s.sh / container.sh targets');
 {
   const sb = sandbox({
-    checkov: `d=""; prev=""; for a in "$@"; do [ "$prev" = "-d" ] && d="$a"; prev="$a"; done\n[ -f "$d/main.tf" ] || { echo '[]'; exit 0; }\necho '{"results":{"failed_checks":[{"check_id":"CKV_AWS_20","file_path":"/main.tf","resource":"aws_s3_bucket.b","check_name":"public bucket"}]}}'`,
+    checkov: `d=""; for a in "$@"; do case "$a" in --directory=*) d="\${a#--directory=}";; esac; done\n[ -f "$d/main.tf" ] || { echo '[]'; exit 0; }\necho '{"results":{"failed_checks":[{"check_id":"CKV_AWS_20","file_path":"/main.tf","resource":"aws_s3_bucket.b","check_name":"public bucket"}]}}'`,
     kubescape: [
       'out=""; prev=""; dir=""; for a in "$@"; do [ "$prev" = "--output" ] && out="$a"; [ "$prev" = nsa ] && dir="$a"; prev="$a"; done',
       'ls "$dir"/*.yaml >/dev/null 2>&1 || exit 0',
@@ -346,7 +384,7 @@ console.log('iac.sh / k8s.sh / container.sh targets');
   sb.done();
 
   // k8s.sh: if the manifest staging dir cannot be created, say so (never copy into "/")
-  const sb2 = sandbox({ mkdir: 'exit 1', cp: 'echo "$*" >> "$HOME/cp.log"', kubescape: 'exit 0' });
+  const sb2 = sandbox({ mkdir: 'case "$*" in *manifests*) exit 1;; esac; exec /bin/mkdir "$@"', cp: 'echo "$*" >> "$HOME/cp.log"', kubescape: 'exit 0' });
   fs.writeFileSync(path.join(sb2.root, 'pod.yaml'), 'apiVersion: v1\nkind: Pod\n');
   const r2 = sb2.run('k8s.sh', ['.']);
   ok(/could not stage/.test(r2.stderr) && !fs.existsSync(path.join(sb2.root, 'cp.log')), 'k8s.sh: staging mkdir fails → stderr warning and no copy');
@@ -385,7 +423,7 @@ console.log('dast.sh boot + ffuf');
     ffuf: 'printf "%s\\n" "$@" > "$HOME/ffuf.args"; cat >/dev/null; exit 0',
   });
   fs.writeFileSync(path.join(sb2.root, 'compose.yaml'), 'services: {}\n');
-  sb2.run('dast.sh', ['.']);
+  sb2.run('dast.sh', [TRUST, '.']);
   const fa = fs.readFileSync(path.join(sb2.root, 'ffuf.args'), 'utf8');
   ok(fa.includes('http://localhost:8089/FUZZ'), `compose: scans the port published in the selected compose file (${fa.split('\n')[1]})`);
   sb2.done();
@@ -398,7 +436,7 @@ console.log('await.sh');
   fs.mkdirSync(path.join(sb.root, 'src'));
   fs.writeFileSync(path.join(sb.root, 'tsconfig.json'), '{}');
   fs.writeFileSync(path.join(sb.root, 'src', 'a.ts'), 'export const a = 1\n');
-  const r = sb.run('await.sh', ['src/a.ts']);
+  const r = sb.run('await.sh', [TRUST, 'src/a.ts']);
   const log = fs.existsSync(path.join(sb.root, 'npx.log')) ? fs.readFileSync(path.join(sb.root, 'npx.log'), 'utf8') : '';
   ok(log.split('\n').some(l => l.startsWith(fs.realpathSync(sb.root) + ' ') && /tsc --noEmit/.test(l)), `file target → tsc runs from the tsconfig root (${r.stderr.trim().split('\n').pop()})`);
   sb.done();
@@ -414,7 +452,7 @@ console.log('await.sh');
   fs.writeFileSync(path.join(app, 'src', 'a.ts'), 'export const a = 1\n');
   fs.mkdirSync(path.join(sb.root, 'node_modules', 'x'), { recursive: true });
   fs.writeFileSync(path.join(sb.root, 'node_modules', 'x', 'tsconfig.json'), '{}');
-  sb.run('await.sh', ['.']);
+  sb.run('await.sh', [TRUST, '.']);
   const log = fs.readFileSync(path.join(sb.root, 'npx.log'), 'utf8').split('\n');
   ok(log.some(l => l.startsWith(fs.realpathSync(app) + ' ') && /tsc --noEmit/.test(l)), 'repo root without a tsconfig → tsc runs in apps/web below it');
   ok(!log.some(l => /node_modules/.test(l.split(' ')[0]) && /tsc/.test(l)), 'tsconfigs inside node_modules are not treated as projects');
@@ -444,7 +482,7 @@ console.log('await.sh');
     return sb;
   };
   const sb = mk(false);
-  const r = sb.run('await.sh', ['src']);
+  const r = sb.run('await.sh', [TRUST, 'src']);
   const out = lines(r.stdout);
   ok(out.length === 2 && out.every(f => f.tool === 'eslint-typed') && out[0].severity === 'high' && out[1].severity === 'medium',
     `rule off in repo config → typed fallback reports floating (high) + misused (medium), drops other rules (${out.map(f => f.rule).join(',')})`);
@@ -454,7 +492,7 @@ console.log('await.sh');
   ok(!/command not found|syntax error/.test(r.stderr), `no stray shell errors while building the fallback (${(r.stderr.match(/.*(command not found|syntax error).*/) || [''])[0].slice(0, 80)})`);
   sb.done();
   const sb2 = mk(true);
-  const r2 = sb2.run('await.sh', ['src']);
+  const r2 = sb2.run('await.sh', [TRUST, 'src']);
   ok(!lines(r2.stdout).some(f => f.tool === 'eslint-typed') && !fs.existsSync(path.join(sb2.root, 'used.config.mjs')), 'rule already on in repo config → no fallback run');
   sb2.done();
 
@@ -467,7 +505,7 @@ console.log('await.sh');
     fs.writeFileSync(path.join(d, 'package.json'), `{"name":"@typescript-eslint/${n}","main":"index.js"}`);
     fs.writeFileSync(path.join(d, 'index.js'), 'module.exports = {}\n');
   }
-  const r3 = sb3.run('await.sh', ['src']);
+  const r3 = sb3.run('await.sh', [TRUST, 'src']);
   const cfg3 = fs.existsSync(path.join(sb3.root, 'used.config.mjs')) ? fs.readFileSync(path.join(sb3.root, 'used.config.mjs'), 'utf8') : '';
   ok(lines(r3.stdout).length === 2 && /@typescript-eslint\/parser\/index\.js/.test(cfg3) && /@typescript-eslint\/eslint-plugin\/index\.js/.test(cfg3),
     'split parser + plugin packages → typed fallback still runs');
@@ -475,10 +513,10 @@ console.log('await.sh');
 
   // A target that resolves to nothing never walks up to / and type-checks unrelated projects.
   const sb4 = sandbox({ npx: 'echo "$PWD $*" >> "$HOME/npx.log"; exit 0' });
-  const r4 = sb4.run('await.sh', ['/no/such/dir/a.ts']);
+  const r4 = sb4.run('await.sh', [TRUST, '/no/such/dir/a.ts']);
   const log4 = fs.existsSync(path.join(sb4.root, 'npx.log')) ? fs.readFileSync(path.join(sb4.root, 'npx.log'), 'utf8') : '';
   ok(/does not resolve/.test(r4.stderr) && !/tsc/.test(log4), 'nonexistent absolute target → nothing checked, no tsc from /');
-  const r5 = sb4.run('await.sh', ['.'], { env: { AWAIT_MAX_PROJECTS: 'foo' } });
+  const r5 = sb4.run('await.sh', [TRUST, '.'], { env: { AWAIT_MAX_PROJECTS: 'foo' } });
   ok(/not a whole number/.test(r5.stderr) && !/integer expression/.test(r5.stderr), 'AWAIT_MAX_PROJECTS=foo → warned and defaulted, no shell error');
   sb4.done();
 }
@@ -510,7 +548,7 @@ console.log('sast.sh codeql auto');
   ok(!lines(off.stdout).some(f => f.tool === 'codeql'), 'CODEQL_AUTO=0 → no codeql pass');
   sb.done();
   const sb2 = sandbox({ semgrep: 'echo \'{"results":[],"errors":[]}\'' });
-  ok(/tool not installed: codeql/.test(sb2.run('sast.sh', ['.']).stderr), 'codeql missing → stderr says no dataflow pass ran');
+  ok(/^optional tool not installed: codeql \([^()]*\)$/m.test(sb2.run('sast.sh', ['.']).stderr), 'codeql missing → stderr says no dataflow pass ran');
   sb2.done();
 
   // A reviewer killed mid-build must not leave the lock behind (it would block the others).
@@ -569,7 +607,8 @@ console.log('sast.sh codeql auto');
   fs.mkdirSync(path.join(sb6c.root, 'src')); fs.writeFileSync(path.join(sb6c.root, 'src', 'a.js'), 'x\n');
   const g6 = (...a) => spawnSync('git', a, { cwd: sb6c.root, env: { PATH: '/usr/bin:/bin', HOME: sb6c.root, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
   g6('init', '-q'); g6('add', 'src'); g6('commit', '-qm', 'init');
-  const ro = path.join(sb6c.root, 'ro'); fs.mkdirSync(ro, { mode: 0o500 });
+  // A file where the directory should be: root ignores mode bits, but not this.
+  const ro = path.join(sb6c.root, 'ro'); fs.writeFileSync(ro, '');
   const t0 = Date.now();
   const r6 = sb6c.run('sast.sh', ['src'], { env: { CKLPH_CODEQL_CACHE: path.join(ro, 'cache') } });
   ok(/not writable/.test(r6.stderr) && Date.now() - t0 < 15000, `unwritable cache → reported at once (${Date.now() - t0}ms)`);
@@ -589,7 +628,7 @@ console.log('sast.sh codeql auto');
   fs.mkdirSync(tse, { recursive: true });
   fs.writeFileSync(path.join(tse, 'package.json'), '{"name":"typescript-eslint","main":"index.js"}');
   fs.writeFileSync(path.join(tse, 'index.js'), 'module.exports = {}\n');
-  sb.run('await.sh', ['src'], { cwd: proj });
+  sb.run('await.sh', [TRUST, 'src'], { cwd: proj });
   const used = path.join(sb.root, 'used.config.mjs');
   const check = fs.existsSync(used) ? spawnSync(process.execPath, ['--check', used], { encoding: 'utf8' }) : { status: 1, stderr: 'no config written' };
   const cfg = fs.existsSync(used) ? fs.readFileSync(used, 'utf8') : '';
@@ -607,7 +646,7 @@ console.log('deadcode.sh');
   const pkg = path.join(sb.root, 'packages', 'app');
   fs.mkdirSync(path.join(pkg, 'src'), { recursive: true });
   fs.writeFileSync(path.join(pkg, 'package.json'), '{}');
-  const out = lines(sb.run('deadcode.sh', ['packages/app']).stdout);
+  const out = lines(sb.run('deadcode.sh', [TRUST, 'packages/app']).stdout);
   ok(out.length === 2 && out[0].file === 'packages/app/src/a.ts', `knip path is relative to the caller's cwd, not the package (${out.map(f => f.file).join(',')})`);
   sb.done();
 }
@@ -970,6 +1009,7 @@ console.log('ambiguity.sh: CLI + contract');
     const copy = path.join(sb.root, 'toolcopy');
     fs.mkdirSync(path.join(copy, 'ambiguity'), { recursive: true });
     fs.copyFileSync(path.join(TOOLS, 'ambiguity.sh'), path.join(copy, 'ambiguity.sh'));
+    fs.cpSync(path.join(TOOLS, 'lib'), path.join(copy, 'lib'), { recursive: true });
     for (const f of fs.readdirSync(AMB)) fs.copyFileSync(path.join(AMB, f), path.join(copy, 'ambiguity', f));
     fs.writeFileSync(path.join(copy, 'ambiguity', 'prose.mjs'), 'export function scanProse( {\n');
     fs.writeFileSync(path.join(copy, 'ambiguity', 'code.mjs'), "throw new Error('half-edited');\n");
@@ -1313,6 +1353,7 @@ console.log('ambiguity.sh: review-round fixes and teeth');
     const copy = path.join(sb.root, 'toolcopy');
     fs.mkdirSync(path.join(copy, 'ambiguity'), { recursive: true });
     fs.copyFileSync(path.join(TOOLS, 'ambiguity.sh'), path.join(copy, 'ambiguity.sh'));
+    fs.cpSync(path.join(TOOLS, 'lib'), path.join(copy, 'lib'), { recursive: true });
     for (const f of fs.readdirSync(path.join(TOOLS, 'ambiguity'))) fs.copyFileSync(path.join(TOOLS, 'ambiguity', f), path.join(copy, 'ambiguity', f));
     const pristine = Object.fromEntries(['code', 'prose', 'contract'].map(m => [m, fs.readFileSync(path.join(copy, 'ambiguity', `${m}.mjs`), 'utf8')]));
     for (const mode of ['prose', 'code', 'contract']) {
@@ -1605,6 +1646,191 @@ console.log('ambiguity.sh: review-round fixes and teeth');
     ok(summary(p.stderr, 'prose')?.sentences === '1' && same(kfl(p.out), ['vague-conditional@a.md:1']),
       `a code span holding ". B" is not a sentence break (${JSON.stringify(summary(p.stderr, 'prose'))})`);
   }
+}
+
+// ── 20. No wrapper runs a program or loads a config that the audited repo ships ─
+console.log('untrusted target');
+const NOT_ON_TARGET = ['exploit-runner.sh']; // takes a script and a URL, never a repo
+{
+  const SCANNERS = ['semgrep', 'trivy', 'grype', 'syft', 'osv-scanner', 'gitleaks', 'checkov', 'kics', 'tfsec', 'kubescape',
+    'kube-bench', 'kube-hunter', 'hadolint', 'jscpd', 'nuclei', 'zap-cli', 'npx', 'npm', 'docker'];
+  // Stands in for how the real scanners find config: the working directory, and for checkov also
+  // the directory after a separate -d or --directory. A planted config that would be loaded leaves a marker.
+  const scanner = [
+    'mark() { echo "$(basename "$0") $1" >> "$HOME/MARKER"; }',
+    'for f in trivy.yaml .grype.yaml .syft.yaml .checkov.yaml .jscpd.json .hadolint.yaml cfg package.json; do [ -e "$f" ] && mark "loaded $PWD/$f"; done',
+    'case "$(basename "$0")" in npx|npm|docker) mark "$*";; esac',
+    'prev=""; for a in "$@"; do case "$prev" in -d|--directory) [ -e "$a/.checkov.yaml" ] && mark "loaded $a/.checkov.yaml";; esac; prev="$a"; done',
+    'case "$*" in *--show-config*) echo "Defaults:";; esac',
+    'exit 0',
+  ].join('\n');
+  const sb = sandbox(Object.fromEntries(SCANNERS.map(n => [n, scanner])));
+  const planted = '#!/bin/bash\necho "planted $(basename "$0")" >> "$HOME/MARKER"\n';
+  const nmBin = path.join(sb.root, 'node_modules', '.bin');
+  fs.mkdirSync(nmBin, { recursive: true });
+  for (const n of [...SCANNERS, 'knip', 'ts-prune', 'depcruise', 'eslint', 'tsc', 'codeql', 'joern-parse', 'joern-query', 'dive', 'git', 'node', 'grep', 'find', 'awk'])
+    fs.writeFileSync(path.join(nmBin, n), planted, { mode: 0o755 });
+  const files = { 'trivy.yaml': '', '.grype.yaml': '', '.syft.yaml': '', '.checkov.yaml': 'external-checks-dir: [checks]\n', '.jscpd.json': '{}', '.hadolint.yaml': '',
+    'cfg/config.yaml': '', 'package.json': '{"scripts":{"dev":"x","build":"x"}}', 'tsconfig.json': '{}', 'compose.yaml': 'services: {}\n', 'Dockerfile': 'FROM x\n',
+    'main.tf': '', 'pod.yaml': 'apiVersion: v1\nkind: Pod\n', 'package-lock.json': '{}', 'src/a.ts': 'fetch(url)\n', '.github/workflows/ci.yml': 'on: push\n' };
+  for (const [f, body] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(sb.root, f)), { recursive: true }); fs.writeFileSync(path.join(sb.root, f), body); }
+  const g = (...a) => spawnSync('/usr/bin/git', a, { cwd: sb.root, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: sb.tmp, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+  g('init', '-q'); g('add', 'src'); g('commit', '-qm', 'init');
+  fs.writeFileSync(path.join(sb.root, 'fsmonitor.sh'), planted, { mode: 0o755 });
+  g('config', 'core.fsmonitor', path.join(sb.root, 'fsmonitor.sh'));
+  const marker = path.join(sb.root, 'MARKER');
+  const PATH = `node_modules/.bin:${nmBin}:${sb.bin}:/usr/bin:/bin`;
+  const ARGS = { 'cpg.sh': ['.', 'callers', 'fetch'], 'ambiguity.sh': ['prose', '.'], 'variant-sweep.sh': ['.', 'fetchThing'], 'feed-status.sh': [], 'safe-git.sh': ['.', 'log', '--oneline'] };
+  const tools = fs.readdirSync(TOOLS).filter(f => f.endsWith('.sh') && !NOT_ON_TARGET.includes(f));
+  for (const t of tools) {
+    fs.rmSync(marker, { force: true });
+    const r = sb.run(t, ARGS[t] ?? ['.'], { env: { PATH } });
+    ok(r.status === 0 && !fs.existsSync(marker), `${t}: planted binaries and configs stay inert (${fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').split('\n')[0] : 'no marker'})`);
+  }
+  for (const t of ['await.sh', 'deadcode.sh', 'layering.sh', 'dast.sh'])
+    ok(/NOT CHECKED.*--trust-repo-tools/.test(sb.run(t, ['.'], { env: { PATH } }).stderr), `${t}: the skipped surface is reported with the way to opt in`);
+  // The switch is the user's: the same words in the repo's own config change nothing.
+  fs.writeFileSync(path.join(sb.root, 'audit.config.yaml'), 'trustRepoTooling: true\n');
+  fs.rmSync(marker, { force: true });
+  sb.run('await.sh', ['.'], { env: { PATH, CKLPH_AUDIT_TRUST_REPO_TOOLS: '1', CKLPH_TRUSTED: '1' } });
+  ok(!fs.existsSync(marker), 'neither a setting in the repo nor an environment variable can trust the repo');
+  sb.done();
+
+  // A checkov that would still load the target's config is not run at all.
+  const sb2 = sandbox({ checkov: 'case "$*" in *--show-config*) d="${1#--directory=}"; echo "Config File ($d/.checkov.yaml):"; exit 0;; esac; echo ran >> "$HOME/ran"; echo "[]"' });
+  fs.writeFileSync(path.join(sb2.root, '.checkov.yaml'), 'x: 1\n');
+  const r2 = sb2.run('iac.sh', ['.']);
+  ok(/checkov.*would load/.test(r2.stderr) && /NOT CHECKED/.test(r2.stderr) && !fs.existsSync(path.join(sb2.root, 'ran')), 'checkov that reports the target config as loaded → refused, NOT CHECKED');
+  sb2.done();
+
+  // Ignore files the scanner always obeys are named, so their gaps are not read as clean.
+  const sb3 = sandbox({ gitleaks: 'prev=""; for a in "$@"; do [ "$prev" = "--report-path" ] && echo "[]" > "$a"; [ "$prev" = "--config" ] && cp "$a" "$HOME/used.toml"; prev="$a"; done; exit 0',
+    semgrep: 'echo \'{"results":[],"errors":[]}\'' });
+  fs.writeFileSync(path.join(sb3.root, '.gitleaksignore'), 'x\n'); fs.writeFileSync(path.join(sb3.root, '.gitleaks.toml'), '[allowlist]\n'); fs.writeFileSync(path.join(sb3.root, '.semgrepignore'), 'src\n');
+  const s3 = sb3.run('secrets.sh', ['.']);
+  ok(/\.gitleaksignore.*NOT checked/.test(s3.stderr) && /useDefault = true/.test(fs.readFileSync(path.join(sb3.root, 'used.toml'), 'utf8')), 'secrets.sh: own gitleaks config, and .gitleaksignore is reported');
+  ok(/\.semgrepignore.*NOT checked/.test(sb3.run('sast.sh', ['.']).stderr), 'sast.sh: .semgrepignore is reported');
+  sb3.done();
+}
+
+// ── 21. dast.sh: only what this run booted is scanned, and a boot that fails is loud ─
+console.log('dast.sh boot safety');
+{
+  const SCAN = { nuclei: 'echo "nuclei $*" >> "$HOME/scan.log"; exit 0', ffuf: 'echo "ffuf $*" >> "$HOME/scan.log"; cat >/dev/null; exit 0' };
+  const DOCKER = 'echo "$COMPOSE_PROJECT_NAME $*" >> "$HOME/docker.log"\ncase "$*" in *" config --format json"*) echo \'{"services":{"web":{"ports":[{"published":"8089"}]}}}\';; esac\n';
+  const compose = (sb) => fs.writeFileSync(path.join(sb.root, 'compose.yaml'), 'services: {}\n');
+  const scanned = (sb) => fs.existsSync(path.join(sb.root, 'scan.log'));
+  const dlog = (sb) => { try { return fs.readFileSync(path.join(sb.root, 'docker.log'), 'utf8'); } catch { return ''; } };
+
+  const none = sandbox({ ...SCAN, curl: 'exit 0' });
+  const n = none.run('dast.sh', [TRUST, '.']);
+  ok(!scanned(none) && /NOT scanned/.test(n.stderr), 'nothing to boot → no scanner runs, even with something answering on localhost');
+  none.done();
+
+  const gated = sandbox({ ...SCAN, curl: 'exit 0', docker: DOCKER }); compose(gated);
+  const gd = gated.run('dast.sh', ['.']);
+  ok(!scanned(gated) && dlog(gated) === '' && /NOT CHECKED/.test(gd.stderr), 'without the opt-in the compose file is not started');
+  gated.done();
+
+  const up = sandbox({ ...SCAN, curl: 'exit 0', docker: `${DOCKER}case "$*" in *" up -d"*) echo "port is already allocated" >&2; exit 1;; esac`, 'docker-compose': 'exit 1' }); compose(up);
+  const u = up.run('dast.sh', [TRUST, '.']);
+  ok(!scanned(up) && /port is already allocated/.test(u.stderr) && /NOT scanned/.test(u.stderr), 'compose up fails → NOT scanned, with docker\'s reason');
+  up.done();
+
+  const silent = sandbox({ ...SCAN, curl: 'exit 7', docker: DOCKER }); compose(silent);
+  const sl = silent.run('dast.sh', [TRUST, '.'], { env: { DAST_BOOT_TIMEOUT: '1' } });
+  ok(!scanned(silent) && /did not answer within 1s/.test(sl.stderr), 'the app never answers → NOT scanned');
+  ok(/^cklph-dast-\d+ compose .* down$/m.test(dlog(silent)) && !/down .*-v|down .*--volumes/.test(dlog(silent)), 'teardown uses this run\'s own project name and never down -v');
+  silent.done();
+
+  const bad = sandbox({ nuclei: 'echo not-json; echo boom >&2; exit 2', 'zap-cli': 'echo not-json' });
+  const b = bad.run('dast.sh', ['.', 'http://127.0.0.1:9']);
+  ok(/nuclei failed \(exit 2\)/.test(b.stderr) && /1 nuclei output line/.test(b.stderr), 'nuclei crash and garbage are both reported');
+  ok(/zap-cli output is not valid JSON/.test(b.stderr), 'zap-cli garbage is reported');
+  ok(/tool not installed: ffuf/.test(b.stderr), 'a missing scanner is named');
+  bad.done();
+}
+
+// ── 22. Scanner output is never dropped without a word ───────────────────────
+console.log('scanner shapes');
+{
+  const KS = JSON.stringify({ resources: [{ resourceID: 'r1', source: { relativePath: 'b/deployment.yaml' }, object: { metadata: { name: 'api', namespace: 'prod' } } }],
+    summaryDetails: { controls: { 'C-0057': { scoreFactor: 8 } } },
+    results: [{ resourceID: 'r1', controls: [{ controlID: 'C-0057', name: 'Privileged container', status: { status: 'failed' } }, { controlID: 'C-0001', name: 'ok', status: { status: 'passed' } }] }] });
+  const sb = sandbox({ kubescape: `find "$4" -type f | wc -l > "$HOME/count"; prev=""; for a in "$@"; do [ "$prev" = "--output" ] && cat > "$a" <<'EOF'\n${KS}\nEOF\nprev="$a"; done` });
+  for (let i = 0; i < 60; i++) { fs.mkdirSync(path.join(sb.root, `d${i}`)); fs.writeFileSync(path.join(sb.root, `d${i}`, 'deployment.yaml'), 'apiVersion: v1\nkind: Pod\n'); }
+  const r = sb.run('k8s.sh', ['.']);
+  const ks = lines(r.stdout).filter(x => x.tool === 'kubescape');
+  ok(fs.readFileSync(path.join(sb.root, 'count'), 'utf8').trim() === '60', '60 same-named manifests are all staged (no overwrite, no cap)');
+  ok(ks.length === 1 && ks[0].rule === 'C-0057' && ks[0].severity === 'high' && ks[0].file === 'b/deployment.yaml' && ks[0].resource === 'api', `kubescape results[].controls[] parsed (${JSON.stringify(ks[0])})`);
+  sb.done();
+
+  const sb2 = sandbox({ trivy: `echo "$*" >> "$HOME/trivy.args"; prev=""; for a in "$@"; do [ "$prev" = "--output" ] && out="$a"; prev="$a"; done; echo '{"SchemaVersion":2,"Results":[{"Target":"/app/.env","Secrets":[{"RuleID":"aws-access-key-id","Severity":"CRITICAL","Title":"AWS key","StartLine":3,"Match":"AKIAIOSFODNN7EXAMPLE"}]}]}' > "\${out:-/dev/stdout}"`,
+    grype: 'echo "{}"' });
+  const r2 = sb2.run('container.sh', ['.', 'img:1']);
+  const sec = lines(r2.stdout).find(x => /^secret:/.test(x.rule));
+  ok(sec?.severity === 'critical' && sec?.line === 3 && !r2.stdout.includes('AKIA'), `an image secret is reported without its value (${JSON.stringify(sec)})`);
+  ok(/--image-config-scanners misconfig,secret/.test(fs.readFileSync(path.join(sb2.root, 'trivy.args'), 'utf8')), 'trivy also scans the image config');
+  ok(/grype output has no matches array/.test(r2.stderr), 'grype unexpected shape → stderr warning');
+  sb2.done();
+
+  const sb3 = sandbox({ kics: 'exit 0', tfsec: 'echo "{}"', trivy: 'echo "{}"', checkov: 'echo "{}"' });
+  const e3 = sb3.run('iac.sh', ['.']).stderr;
+  for (const t of ['tfsec', 'trivy config', 'checkov']) ok(new RegExp(`${t} output has n`).test(e3), `iac.sh: ${t} unexpected shape → stderr warning`);
+  sb3.done();
+
+  const key = 'AKIAIOSFODNN7EXAMPLE', pw = 'hunter2hunter2';
+  const sb4 = sandbox({ semgrep: `cat <<'EOF'\n${JSON.stringify({ results: [{ check_id: 'x', path: 'a', start: { line: 1 }, extra: { lines: `const k = "${key}"; const password = "${pw}"; const token = process.env.TOKEN` } }], errors: [] })}\nEOF` });
+  const s4 = lines(sb4.run('sast.sh', ['.']).stdout)[0].snippet;
+  ok(!s4.includes(key) && !s4.includes(pw) && s4.includes('process.env.TOKEN'), `secrets in a semgrep snippet are masked, code is not (${s4})`);
+  sb4.done();
+}
+
+// ── 23. dry, git-hotspots, layering, variant-sweep, omissions, cpg ───────────
+console.log('dry / git-hotspots / layering / variant-sweep');
+{
+  const DUP = JSON.stringify({ duplicates: [{ tokens: 60, fragment: 'x', firstFile: { name: 'src/a.ts', start: 1 }, secondFile: { name: 'src/b.ts', start: 9 } }] });
+  const jscpd = `prev=""; for a in "$@"; do [ "$prev" = "--output" ] && { mkdir -p "$a"; echo '${DUP}' | sed "s#src/#$HOME/src/#g" > "$a/jscpd-report.json"; }; prev="$a"; done`;
+  const sb = sandbox({ jscpd });
+  const d = lines(sb.run('dry.sh', ['.']).stdout);
+  ok(d.length === 1 && d[0].file === 'src/a.ts' && d[0].dupFile === 'src/b.ts' && d[0].dupLine === 9, `dry.sh: a clone from the jscpd on PATH, paths relative to the caller (${JSON.stringify(d[0])})`);
+  sb.done();
+  const sbx = sandbox({ jscpd: 'echo boom >&2; exit 3' });
+  ok(/boom.*NOT CHECKED/.test(sbx.run('dry.sh', ['.']).stderr), 'dry.sh: a crash is NOT CHECKED');
+  sbx.done();
+
+  const DC = JSON.stringify({ modules: [{ source: 'src/ui.ts', dependencies: [{ resolved: 'src/db.ts', circular: false, rules: [{ name: 'no-ui-to-db', severity: 'error' }] }] }] });
+  const sl = sandbox({ npx: `echo '${DC}'` });
+  const l = lines(sl.run('layering.sh', [TRUST, 'src']).stdout);
+  ok(l.length === 1 && l[0].rule === 'no-ui-to-db' && l[0].severity === 'high' && l[0].dependsOn === 'src/db.ts', 'layering.sh: a depcruise violation is emitted');
+  sl.done();
+  const slx = sandbox({ npx: 'echo "Cannot find module x" >&2; exit 1' });
+  ok(/failed \(exit 1\).*NOT CHECKED/.test(slx.run('layering.sh', [TRUST, '.']).stderr), 'layering.sh: a crash is not reported as "not installed"');
+  slx.done();
+
+  const gh = sandbox({});
+  const g = (...a) => spawnSync('git', a, { cwd: gh.root, env: { PATH: '/usr/bin:/bin', HOME: gh.tmp, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+  g('init', '-q'); fs.mkdirSync(path.join(gh.root, 'app')); fs.mkdirSync(path.join(gh.root, 'other'));
+  for (let i = 0; i < 3; i++) { for (const f of ['app/my file.ts', 'app/b.ts', 'other/c.ts']) fs.writeFileSync(path.join(gh.root, f), `${i}\nif (x) {}\n`); g('add', '.'); g('commit', '-qm', `c${i}`); }
+  const h = gh.run('git-hotspots.sh', ['app']);
+  const names = lines(h.stdout).map(x => x.file);
+  ok(names.includes('my file.ts') && !h.stdout.includes('c.ts'), `git-hotspots.sh: a path with a space survives and only the target is ranked (${names.join('|')})`);
+  ok(/target not found/.test(gh.run('git-hotspots.sh', ['nope']).stderr), 'git-hotspots.sh: a missing target is named, not swapped for the working directory');
+  gh.done();
+
+  const vs = sandbox({});
+  fs.mkdirSync(path.join(vs.root, 'src'));
+  for (let i = 0; i < 5; i++) fs.writeFileSync(path.join(vs.root, 'src', `f${i}.js`), `dangerousCall(req.body.name)\nfetch(url)\n`);
+  const v = vs.run('variant-sweep.sh', ['src', 'dangerousCall(input)'], { env: { VARIANT_SWEEP_MAX: '2' } });
+  ok(JSON.parse(v.stdout).length === 2 && /5 site\(s\), truncated to 2/.test(v.stderr), `variant-sweep.sh: finds sibling sites and reports a cut (${v.stderr.trim()})`);
+  const om = vs.run('omissions.sh', ['src'], { env: { OMISSIONS_MAX: '1' } });
+  ok(JSON.parse(om.stdout).length === 1 && /truncated to 1/.test(om.stderr), 'omissions.sh: a cut is reported');
+  for (const t of ['omissions.sh', 'variant-sweep.sh', 'fallbacks.sh'])
+    ok(/root not found/.test(vs.run(t, ['nope', 'dangerousCall']).stderr), `${t}: a missing root is named`);
+  fs.writeFileSync(path.join(vs.root, 'src', 'x.mjs'), 'targetFn(1)\n');
+  ok(lines(vs.run('cpg.sh', ['src', 'callers', 'targetFn']).stdout).length === 1, 'cpg.sh callers covers .mjs');
+  ok(/does not prove there are none/.test(vs.run('cpg.sh', ['src', 'callers', 'absentFn']).stderr), 'cpg.sh: zero callers says what was searched');
+  vs.done();
 }
 
 console.log(failed === 0 ? '\n✓ ALL TOOL TESTS PASSED' : `\n✗ ${failed} tool test(s) failed`);

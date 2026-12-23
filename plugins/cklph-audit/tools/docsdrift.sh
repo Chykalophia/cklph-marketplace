@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # docsdrift.sh — docs-vs-reality drift detection for the docs-drift lens (recall layer).
 # Usage: docsdrift.sh <repo-root> <doc>...
 # Extracts backtick-quoted path-like tokens (contains / or a file extension), pnpm|npm|yarn
@@ -9,6 +9,10 @@
 # Deps: bash + standard POSIX utils only. jq NOT assumed; node used for package.json
 # parsing when present, sed fallback otherwise. Degrades gracefully.
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
+# shellcheck source=lib/untrusted-target.sh
+. "$HERE/lib/untrusted-target.sh" || { printf '[]\n'; echo "docsdrift.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
+guard_target "${1:-.}"
 
 ROOT="${1:-.}"
 [ $# -gt 0 ] && shift
@@ -18,7 +22,7 @@ ENTRIES=""
 
 json_escape() {
   local s="$1"
-  s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$'\t'/\\t}"
+  s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$'\t'/\\t}"; s="${s//[[:cntrl:]]/ }"
   printf '%s' "$s"
 }
 
@@ -32,19 +36,19 @@ emit() { # doc line token kind exists(true|false)
 SCRIPTS=""
 if [ -f "$PKG" ]; then
   if command -v node >/dev/null 2>&1; then
-    SCRIPTS="$(node -e 'try{const p=require(process.argv[1]);process.stdout.write(Object.keys(p.scripts||{}).join("\n"))}catch(e){}' "$PKG" 2>/dev/null)"
+    SCRIPTS="$(node -e 'try{const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(Object.keys(p.scripts||{}).join("\n"))}catch(e){}' "$PKG" 2>/dev/null)"
   else
     # dependency-free fallback: quoted keys inside the "scripts" block
     SCRIPTS="$(sed -n '/"scripts"[[:space:]]*:/,/}/p' "$PKG" 2>/dev/null | sed -n 's/^[[:space:]]*"\([^"]*\)"[[:space:]]*:.*/\1/p' | grep -v '^scripts$')"
   fi
 fi
 
-script_exists() { [ -n "$SCRIPTS" ] && printf '%s\n' "$SCRIPTS" | grep -qFx -- "$1"; }
+script_exists() { [ -n "$SCRIPTS" ] && grep -qFx -- "$1" <<<"$SCRIPTS"; }
 
 dep_exists() { # npm package present in any dependency block?
   [ -f "$PKG" ] || return 1
   if command -v node >/dev/null 2>&1; then
-    node -e 'try{const p=require(process.argv[1]);const d=Object.assign({},p.dependencies,p.devDependencies,p.peerDependencies,p.optionalDependencies);process.exit(d[process.argv[2]]?0:1)}catch(e){process.exit(1)}' "$PKG" "$1" 2>/dev/null
+    node -e 'try{const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const d=Object.assign({},p.dependencies,p.devDependencies,p.peerDependencies,p.optionalDependencies);process.exit(d[process.argv[2]]?0:1)}catch(e){process.exit(1)}' "$PKG" "$1" 2>/dev/null
   else
     grep -qF "\"$1\"" "$PKG" 2>/dev/null
   fi
@@ -85,15 +89,15 @@ for DOC in "$@"; do
       case "$T" in
         *" "*|*"://"*|*'$'*) continue ;; # commands, URLs, templated paths — not checkable
       esac
-      if printf '%s\n' "$T" | grep -qE '^@[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'; then
+      if grep -qE '^@[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' <<<"$T"; then
         emit "$DOC" "$N" "$T" "package" "$(bool dep_exists "$T")"
       elif [ "${T#*/}" != "$T" ]; then # contains /
         emit "$DOC" "$N" "$T" "path" "$(bool path_exists "$T")"
-      elif printf '%s\n' "$T" | grep -qE '^\.[A-Za-z0-9]+$'; then
+      elif grep -qE '^\.[A-Za-z0-9]+$' <<<"$T"; then
         # bare dot token: a real dotfile (.env) is worth recording; a prose extension
         # mention (".ts files") is near-certain noise — emit only when it resolves
         path_exists "$T" && emit "$DOC" "$N" "$T" "path" "true"
-      elif printf '%s\n' "$T" | grep -qE '^[A-Za-z0-9@_-][A-Za-z0-9._-]*\.[A-Za-z][A-Za-z0-9]{0,7}$'; then
+      elif grep -qE '^[A-Za-z0-9@_-][A-Za-z0-9._-]*\.[A-Za-z][A-Za-z0-9]{0,7}$' <<<"$T"; then
         emit "$DOC" "$N" "$T" "path" "$(bool path_exists "$T")"
       fi
     done <<<"$TOKS"
@@ -111,5 +115,5 @@ for DOC in "$@"; do
   done < "$DOC"
 done
 
-printf '[%s]\n' "$ENTRIES"
+printf '[%s]\n' "$ENTRIES" | redact_out
 exit 0

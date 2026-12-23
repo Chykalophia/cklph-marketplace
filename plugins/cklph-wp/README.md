@@ -30,8 +30,11 @@ watchdog; `cwp down` when done). Commands: `up`/`status`/`down` (connection), `w
 
 1. Add an SSH alias to `~/.ssh/config` (identity only; `cwp` sets the connection-sharing options
    itself, see `wp-connect`).
-2. `export CKLPH_WP_HOST=my-wp`, or put `CKLPH_WP_HOST=my-wp` (and any other `CKLPH_WP_*` vars) in a
-   `./.cklph-wp` **file** in the project. Per-site notes go in the `./.cklph-wp.d/` directory.
+2. `export CKLPH_WP_HOST=my-wp`, or put `CKLPH_WP_HOST=my-wp` in a `./.cklph-wp` **file** in the project.
+   The file also takes `CKLPH_WP_MUX`, `CKLPH_WP_PERSIST` and `CKLPH_WP_MAXLIFE`. It is read as
+   `KEY=VALUE` data, never run as shell. Blank lines and `#` comments are fine, and any other line is an
+   error (only `cwp help` skips the file). It cannot name another host than
+   one you exported (exit 2), and it can only lower the two time limits. Per-site notes go in the `./.cklph-wp.d/` directory.
 3. `cwp env` to confirm.
 
 ### Running `cwp` (PATH)

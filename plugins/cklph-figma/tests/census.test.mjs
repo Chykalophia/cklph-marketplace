@@ -42,6 +42,13 @@ test('toPx reads px, rem and bare numbers', () => {
   assert.equal(toPx('clamp(1rem, 2vw, 2rem)'), null);
 });
 
+test('an unreadable color token is named and skipped, and the rest are still compared', () => {
+  const t = tokensFrom({ colors: { navy: '#09182f', gone: '{colors.missing}', hue: 'hsl(0 100% 50%)', loop: '{colors.loop}', group: { a: '#fff' } } });
+  assert.deepEqual(t.colors.map((c) => c.name), ['navy']);
+  assert.deepEqual(t.dropped.map((d) => d.split(' ')[1]), ['gone', 'hue', 'loop', 'group']);
+  assert.ok(analyze(census(), t).skipped.some((s) => s.includes('{colors.missing}')));
+});
+
 test('a color within 2 Delta E of a token is the token, not a finding', () => {
   const r = analyze(census(), tokens());
   assert.equal(find(r, 'off-token color', '#09182f'), undefined);
@@ -148,6 +155,25 @@ test('CLI exits 2 with findings, 0 when the page uses only tokens, 1 on bad inpu
   fs.writeFileSync(bad, '{"url": "x"}');
   assert.equal(run([bad, '--design-md', DESIGN]).status, 1);
   assert.equal(run([CENSUS]).status, 1);
+});
+
+test('CLI exits 1, not 0, when no color token can be read, and still compares the rest', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'census-'));
+  const page = path.join(dir, 'page.json');
+  const design = path.join(dir, 'DESIGN.md');
+  const go = (colors, family) => {
+    fs.writeFileSync(page, JSON.stringify({ url: 'x', tally: { text: { 'rgb(0, 0, 0)': 10 }, family: { [family]: 10 } } }));
+    fs.writeFileSync(design, `---\ncolors:\n${colors}typography:\n  body:\n    fontFamily: Inter\n---\n`);
+    return run([page, '--design-md', design]);
+  };
+  const blind = go('  a: "color-mix(in srgb, red, blue)"\n', 'Inter');
+  assert.equal(blind.status, 1, blind.stdout + blind.stderr);
+  assert.match(blind.stdout, /no color token in DESIGN\.md can be read/);
+  assert.doesNotMatch(blind.stdout, /Nothing off-token|has no color tokens/);
+  assert.equal(go('  a: "color-mix(in srgb, red, blue)"\n', 'Comic Neue').status, 2);
+  // One readable token is enough: every painted color is compared, so the missing one can only add findings.
+  assert.equal(go('  a: "color-mix(in srgb, red, blue)"\n  ink: "#000000"\n', 'Inter').status, 0);
+  assert.equal(go('  a: "color-mix(in srgb, red, blue)"\n  ink: "#ffffff"\n', 'Inter').status, 2);
 });
 
 test('CLI reads the census as the browser tool returns it, a JSON string', () => {

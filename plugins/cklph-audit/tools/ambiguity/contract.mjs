@@ -38,7 +38,6 @@ function stringValues(body) {
 }
 const onlyStrings = body => body.replace(STR_LIT, '').replace(/[\s,]/g, '') === '';
 
-// ── schema enum harvest (H1, H2, H3, H5) ──────────────────────────────────────
 const H1 = /(['"]?)([A-Za-z_][\w-]*)\1\s*:\s*\{[^{}]*?\benum['"]?\s*:\s*\[([^\]]*)\]/g;
 const H2 = /([A-Za-z_]\w*)\s*:\s*z\.enum\(\s*\[([^\]]*)\]/g;
 const LIT = `(?:'[^'\\\\\\n]*'|"[^"\\\\\\n]*")`;
@@ -67,7 +66,6 @@ function harvest(schemaFiles) {
   return enums.sort((a, b) => (a.order - b.order) || (a.line - b.line));
 }
 
-// ── doc helpers ───────────────────────────────────────────────────────────────
 // HTML comments removed, newlines kept, so line numbers survive.
 const stripHtmlComments = t => t.replace(/<!--[\s\S]*?-->/g, m => m.replace(/[^\n]/g, ''));
 
@@ -114,7 +112,6 @@ function leadToken(cell) {
   return m ? m[1] : null;
 }
 
-// ── main entry ────────────────────────────────────────────────────────────────
 export function scanContract({ schemaFiles, docFiles, packageMarkers }) {
   const enums = harvest(schemaFiles);
   const fields = [...new Set(enums.map(e => e.field))].sort(asc);

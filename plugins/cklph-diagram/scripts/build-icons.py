@@ -500,7 +500,7 @@ GALLERY_TEMPLATE = """<!DOCTYPE html>
       --color-paper-2: #ececec;
       --color-ink:     #2d3142;
       --color-muted:   #4f5d75;
-      --color-soft:    #7a8399;
+      --color-soft:    #5d6579;
       --color-rule:    rgba(45,49,66,0.12);
       --color-accent:  #eb6c36;
       --font-sans:     'Geist', system-ui, sans-serif;

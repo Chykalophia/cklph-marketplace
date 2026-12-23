@@ -16,8 +16,13 @@ Extends the five-gate model past the PDP. The gate model's "De-risk" and "Act" g
 - Levers: thumb-zone primary CTAs, sticky bottom add-to-cart, numeric keypad for card/phone fields, pinch/tap gallery (40% of sites fail mobile gestures — Baymard), no hover-dependent UI, compress steps.
 
 ## Accessibility as CRO (and as legal exposure)
-- **European Accessibility Act enforced June 28, 2025** across the EU; requires **WCAG 2.1 AA** and applies to any business selling to EU consumers (non-EU stores included). Existing services have until June 2030 but should publish an accessibility statement now. [directional-legal]
-- US **ADA web-accessibility lawsuits ~5,100+ in 2025, ~70% targeting ecommerce**, disproportionately retailers under $25M. [directional]
+Not legal advice: tell a client to confirm scope and duties with counsel in each market.
+- **European Accessibility Act (Directive (EU) 2019/882)** covers e-commerce services provided to consumers in the EU after **June 28, 2025** (Art. 2). https://eur-lex.europa.eu/eli/dir/2019/882/oj/eng [primary]
+  - It asks for websites that are "perceivable, operable, understandable and robust" (Annex I) and **names no WCAG level**. The usual technical target is EN 301 549, whose v3.2.1 uses WCAG 2.1 AA. Audit to WCAG 2.2 AA, which includes it.
+  - Do not promise a grace period. The June 2030 date (Art. 32) covers products already in use to provide a service and contracts agreed before June 28, 2025, not existing websites in general.
+  - Service micro-enterprises are exempt (Art. 4(5)): fewer than 10 people **and** turnover or balance sheet of at most EUR 2 million. Others can claim a disproportionate burden only with a documented assessment (Art. 14).
+  - The store must publish how its service meets the requirements, in its terms or an equivalent document (Art. 13(2), Annex V).
+- US **digital accessibility lawsuits: 5,114 in 2025** (3,210 federal, 1,904 in New York and California state courts), about **70% against ecommerce** and about 64% against companies under $25M revenue. https://info.usablenet.com/2025-year-end-digital-accessibility-lawsuit-report-plain-text [directional: vendor count]
 - Every defect is both legal risk and a conversion blocker: label every form field, keyboard-navigable flows, visible focus states, 4.5:1 text contrast, alt text on product imagery, `aria-live`/`role="status"` on price and inventory so variant changes are announced, accessible modals (focus trap + Esc), 44×44px touch targets. Treat accessibility as reinforcement of the De-risk and Act gates.
 
 ## Search, navigation & merchandising

@@ -498,6 +498,86 @@ allow 'npm run -w pkg publish'
 allow 'npm run --workspace pkg publish'
 block 'x+=1 git reset --hard'
 
+echo "== package runners, wp flags, open heredocs, rm paths spelled another way"
+block 'npx supabase@latest db reset --linked'
+block 'npx -y supabase@latest db reset --linked'
+block 'npx -w web supabase db reset --linked'
+block 'pnpm dlx supabase@2 db reset --linked'
+block 'pnpm supabase db reset --linked'
+block 'yarn supabase db reset --linked'
+block 'yarn workspace web supabase db reset --linked'
+block 'pnpm --filter web exec supabase db reset --linked'
+block 'npm run supabase -- db reset --linked'
+block 'npx npm@latest publish'
+block 'npx pnpm@9 dlx supabase@2 db reset --linked'
+block 'pnpm git reset --hard'
+allow 'npx supabase@latest db reset'
+allow 'npx supabase@latest db push --linked'
+allow 'npx create-next-app@latest my-app'
+allow 'npx @scope/tool@1.2.3 publish'
+allow 'pnpm rm -r lodash'
+allow 'pnpm supabase start'
+allow 'npm run build -- --force'
+block 'wp db --yes reset'
+block 'wp db --allow-root drop --yes'
+block "wp db --allow-root query 'DROP TABLE x'"
+allow 'wp db --allow-root export x.sql'
+allow 'wp option get db drop'
+expect 2 'block: let x=1<<2 then a destructive line' "$(printf 'let x=1<<2\ngit reset --hard')"
+expect 2 'block: a tab after the heredoc delimiter' "$(printf 'cat <<EOF\t# note\nbody\nEOF\ngit reset --hard')"
+expect 2 'block: a quoted heredoc delimiter with a space' "$(printf 'cat <<"END OF"\nbody\nEND OF\ngit reset --hard')"
+expect 0 'allow: a body under a quoted delimiter with a space' "$(printf 'cat <<"END OF"\ngit reset --hard\nEND OF\necho ok')"
+expect 0 'allow: a tab after the delimiter keeps the body a body' "$(printf 'cat <<EOF\t# note\ngit reset --hard\nEOF')"
+RN=$(basename "$REPO_ROOT"); RP=$(dirname "$REPO_ROOT")
+expect 2 'block: cd .. && rm -rf <repo>' "cd .. && rm -rf $RN"
+expect 2 'block: rm -rf ../<repo>' "rm -rf ../$RN"
+expect 2 'block: rm -rf <parent>/x/../<repo>' "rm -rf $RP/x/../$RN"
+expect 2 'block: rm -rf $PWD/../<repo>' "rm -rf \$PWD/../$RN"
+expect 2 'block: rm -rf <parent of the repo>' "rm -rf $RP"
+expect 2 'block: cd <parent>; bash -c rm <repo>' "cd $RP; bash -c 'rm -rf $RN'"
+expect 2 'block: cd test && rm -rf ../../<repo>/*' "cd test && rm -rf ../../$RN/*"
+block 'rm -rf ${HOME:?}/*'
+block 'rm -rf "${HOME:?not set}"'
+block 'rm -rf ${HOME%/}/'
+block 'cd && rm -rf ../$(basename x) ~'
+expect 0 'allow: cd .. && rm -rf <repo>-old' "cd .. && rm -rf $RN-old"
+expect 0 'allow: rm -rf ../<repo>-old' "rm -rf ../$RN-old"
+allow 'cd test && rm -rf ../dist'
+allow 'rm -rf "$BUILD_DIR/.."'
+allow 'cd "$X" && rm -rf dist'
+allow 'rm -rf ""'
+allow 'rm -rf ${HOME:?}/tmp/scratch'
+allow 'rm -rf node_modules/.cache/../.vite'
+# The cwd in the payload wins over the folder the hook process happens to run in.
+got=$(printf '{"tool_name":"Bash","cwd":"%s","tool_input":{"command":"rm -rf %s"}}' "$RP" "$RN" | (cd "$REPO_ROOT" && "$BASH_BIN" "$GATE") >/dev/null 2>&1; echo $?)
+if [ "$got" = 2 ]; then pass=$((pass + 1)); echo "PASS  exit=2  block: relative repo name from the payload cwd"
+else fail=$((fail + 1)); echo "FAIL  want=2 got=$got  block: relative repo name from the payload cwd"; fi
+# A broken install must not look like a clean command.
+LONE=$(mktemp -d); cp "$GATE" "$LONE/gate.sh"
+payload 'git reset --hard' | "$BASH_BIN" "$LONE/gate.sh" >/dev/null 2>&1; got=$?; rm -rf "$LONE"
+if [ "$got" = 2 ]; then pass=$((pass + 1)); echo "PASS  exit=2  block: the tokenizer file is missing"
+else fail=$((fail + 1)); echo "FAIL  want=2 got=$got  block: the tokenizer file is missing"; fi
+
+# The prefix is the agent's own text, so it must reach the user as a question, not pass silently.
+got=$(payload 'CKLPH_ALLOW_DESTRUCTIVE=1 git push --force origin feat/x' | "$BASH_BIN" "$GATE" 2>/dev/null)
+case "$got" in
+    *'"permissionDecision":"ask"'*) pass=$((pass + 1)); echo "PASS  the bypass prefix asks the user" ;;
+    *) fail=$((fail + 1)); echo "FAIL  the bypass prefix did not ask the user" ;;
+esac
+
+echo "== .git, docker-compose"
+expect 2 'block: rm -rf <repo root>/.git' "rm -rf $REPO_ROOT/.git"
+expect 2 'block: cd <repo root> && rm -rf .git' "cd $REPO_ROOT && rm -rf .git"
+expect 2 'block: cd <repo root> && rm -rf ./.git/' "cd $REPO_ROOT && rm -rf ./.git/"
+expect 2 'block: cd <repo root> && rm -rf .git/*' "cd $REPO_ROOT && rm -rf .git/*"
+expect 0 'allow: rm -rf .git of another folder' "rm -rf /tmp/scratch-clone/.git"
+expect 0 'allow: rm -rf .github/old' "cd $REPO_ROOT && rm -rf .github/old .gitignore.d"
+expect 0 'allow: rm of a stale lock in .git' "rm -f $REPO_ROOT/.git/index.lock"
+block 'docker-compose exec db psql -c "DROP TABLE x"'
+block 'docker-compose exec -T db sh -c "psql -c \"DROP TABLE x\""'
+allow 'docker-compose exec db psql -c "SELECT 1"'
+allow 'docker-compose up -d --build'
+
 echo "== large commands stay fast (a quadratic substitution once made 41 KB take 164 s)"
 BIG="git add"; for k in $(seq 1 1600); do BIG="$BIG src/components/feature-$k/index.ts"; done
 BIGP=$(payload "$BIG && psql -c 'select 1'")
@@ -514,11 +594,14 @@ else fail=$((fail + 1)); echo "FAIL  ${#BIG}-byte command took ${bms} ms (limit 
 # segment: a word-array copy per -c made that quadratic (41-51 s) in another draft. execrm
 # repeats a real script: only the first is tokenized (checking every one took 76 s). entryrun is
 # `-c -c … -c 1`: each -c re-read the whole run until the scan resumed where the last one stopped.
-for shape in sql upper execopt execc entryc entryrun execrm; do
-    case "$shape" in execopt|execc|execrm) BIG="docker exec db" ;; entryc|entryrun) BIG="docker run --entrypoint sh img" ;; *) BIG="" ;; esac
+# cdrm walks one folder deeper per command, so resolving the whole path each time would be quadratic.
+# openhd is one heredoc that never closes, whose lines are all read a second time.
+for shape in sql upper execopt execc entryc entryrun execrm cdrm openhd; do
+    case "$shape" in execopt|execc|execrm) BIG="docker exec db" ;; entryc|entryrun) BIG="docker run --entrypoint sh img" ;; openhd) BIG="cat <<EOF" ;; *) BIG="" ;; esac
     for k in $(seq 1 2000); do
         case "$shape" in sql) BIG="$BIG psql -c \"select $k\";" ;; upper) BIG="$BIG NODE_ENV=test Rscript run$k.R && GIT Status;" ;;
-            execopt) BIG="$BIG bash -o" ;; execc) BIG="$BIG bash -c 1" ;; entryc) BIG="$BIG -c 1" ;; entryrun) BIG="$BIG -c" ;; execrm) BIG="$BIG bash -c 'echo rm'" ;; esac
+            execopt) BIG="$BIG bash -o" ;; execc) BIG="$BIG bash -c 1" ;; entryc) BIG="$BIG -c 1" ;; entryrun) BIG="$BIG -c" ;; execrm) BIG="$BIG bash -c 'echo rm'" ;;
+            cdrm) BIG="$BIG cd d && rm -rf x;" ;; openhd) BIG="$BIG"$'\n'"let x=1<<$k rm" ;; esac
     done
     [ "$shape" = entryrun ] && BIG="$BIG 1"
     BIGP=$(payload "$BIG")
@@ -560,7 +643,7 @@ echo "== prose copies mirror the gate (STANDARD.md one-owner exception)"
 # Desktop reads security-hardening and the web reads the repo's AGENTS.md; neither loads this hook.
 # A rule the gate blocks but a copy omits is a rule those surfaces silently lose.
 # One entry per BLOCKS line in the hook header; add a row here when the header gains one.
-RULES=('`rm -r`' 'rm -rf' '`$HOME`' '`..`' '`/*`' '`.*`' 'git push --force' '+branch' '--force-with-lease' '--mirror' '--prune' 'git reset --hard' 'git checkout .'
+RULES=('`rm -r`' 'rm -rf' '`$HOME`' '`..`' '`/*`' '`.*`' '`.git`' 'git push --force' '+branch' '--force-with-lease' '--mirror' '--prune' 'git reset --hard' 'git checkout .'
     'git restore .' 'git clean -f' '--no-verify' 'git commit -n' 'DROP TABLE' 'DROP DATABASE'
     'DROP SCHEMA' 'TRUNCATE' 'wp db drop' 'wp db reset' 'docker system prune' 'docker volume prune'
     'podman' 'chmod 777' 'world-writable' 'a+rwx' 'o+w' 'pnpm' 'publish' 'supabase db reset'

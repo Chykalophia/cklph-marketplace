@@ -36,7 +36,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from colorlib import check_ramp, is_exempt, passes  # noqa: E402
+from colorlib import check_ramp, contrast_pairs, passes  # noqa: E402
 
 def _find_brands_dir() -> Path:
     """Locate the bundled references/brands, in the repo or installed alone.
@@ -400,28 +400,14 @@ def validate(brand: dict, mode: str = "light") -> list[str]:
         problems.append(f"missing core roles in {mode}: {', '.join(missing)}")
 
     paper = tokens.get("paper")
-    if paper:
-        for role, value in tokens.items():
-            if is_exempt(role):
-                continue
-            try:
-                ok, got, need = passes(value, paper, role, base=paper)
-            except ValueError as exc:
-                problems.append(f"{role}: {exc}")
-                continue
-            if not ok:
-                problems.append(
-                    f"contrast {role} on paper ({mode}): {got:.2f}:1, needs {need:.1f}:1"
-                )
-        if "accent" in tokens and "accent-tint" in tokens:
-            ok, got, need = passes(
-                tokens["accent"], tokens["accent-tint"], "accent", base=paper
-            )
-            if not ok:
-                problems.append(
-                    f"contrast accent on accent-tint ({mode}): {got:.2f}:1, "
-                    f"needs {need:.1f}:1"
-                )
+    for role, ground in contrast_pairs(tokens):
+        try:
+            ok, got, need = passes(tokens[role], tokens[ground], role, base=paper)
+        except ValueError as exc:
+            problems.append(f"{role}: {exc}")
+            continue
+        if not ok:
+            problems.append(f"contrast {role} on {ground} ({mode}): {got:.2f}:1, needs {need:.1f}:1")
 
     # Ramps are fills: judged on monotonicity and step separation, not on
     # contrast against paper. See colorlib.check_ramp.

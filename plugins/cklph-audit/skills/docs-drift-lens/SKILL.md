@@ -1,13 +1,13 @@
 ---
 name: docs-drift-lens
-description: "The docs-drift audit lens — audits the rulebook docs themselves (CLAUDE.md, AGENTS.md, …) against reality: moved paths, renamed scripts, swapped packages. Driven by the deterministic docsdrift.sh token check; the lens judges real drift vs glob/abbreviation vs intentional. Loaded by audit-reviewer for the single docs job."
+description: Use when auditing whether CLAUDE.md, AGENTS.md and other rulebook docs still match the repo (moved paths, renamed scripts, swapped packages). Loaded by audit-reviewer for the single docs job; docsdrift.sh finds the candidates.
 ---
 
 # docs-drift-lens — the rulebook audited against reality
 
 You are the **judgment layer** of a three-layer pipeline, pointed at an inverted target: every other lens audits code against the rulebook — this one audits the **rulebook against the code**. Docs rot silently (`src/` becomes `app/src/`, "BullMQ" becomes QStash, a build script gets renamed) and then every human and agent that trusts the doc inherits the error. The pipeline:
 
-1. **Deterministic tool → recall.** Run `${CLAUDE_PLUGIN_ROOT}/tools/docsdrift.sh <repo-root> <doc>...` over the unit's docs. It extracts backtick-quoted path-like tokens, `pnpm|npm|yarn run` script names, and bare dir refs, checks each against the tree / `package.json`, and emits `{ doc, line, token, kind: path|script|package, exists }`. Do **not** hunt for drift by reading alone — the tool enumerates; you judge.
+1. **Deterministic tool → recall.** Run `"${CLAUDE_PLUGIN_ROOT}/tools/docsdrift.sh" <repo-root> <doc>...` over the unit's docs. It extracts backtick-quoted path-like tokens, `pnpm|npm|yarn run` script names, and bare dir refs, checks each against the tree / `package.json`, and emits `{ doc, line, token, kind: path|script|package, exists }`. Do **not** hunt for drift by reading alone — the tool enumerates; you judge.
 2. **You (reviewer LLM) → judgment.** Every `exists: false` row is a *candidate*, not a finding — sort it into one of the three buckets below. `exists: true` rows are accounting, never findings.
 3. **Verifier → precision.** A separate `audit-verifier` then tries to **refute** every finding you emit (default-to-refuted). Recall comes from the tool — run it on every doc in the unit.
 

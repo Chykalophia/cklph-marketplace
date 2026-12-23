@@ -42,7 +42,7 @@ G, SURF, INK, SOFT = "#faf8f4", "#ffffff", "#191621", "#57505f"
 ACC, BLUE, GREEN, GOLD, PLUM = "#b4245f", "#1f5f8b", "#046a52", "#8a5a12", "#5b3a7e"
 
 
-def shell(n, title, note, tech, svg, caveat=""):
+def shell(n, title, note, tech, svg, caveat="", alt=""):
     cav = f'<p class="cav"><strong>Watch out:</strong> {caveat}</p>' if caveat else ""
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{title}</title>
@@ -70,7 +70,7 @@ def shell(n, title, note, tech, svg, caveat=""):
 <p class="note">{note}</p><p class="tech">{tech}</p>
 {svg}
 {cav}
-<div class="alt"><h2>Described in words</h2><p>{note}</p></div>
+<div class="alt"><h2>Described in words</h2><p>{alt or note}</p></div>
 </main></body></html>"""
 
 
@@ -201,14 +201,15 @@ def glass():
     for x1, x2 in ((280, 340), (560, 620)):
         body += (f'<line x1="{x1}" y1="205" x2="{x2}" y2="205" stroke="#ffffff" stroke-opacity=".5" '
                  f'stroke-width="2.5" stroke-linecap="round"/>')
-    body += ('<text x="60" y="376" font-size="13" fill="#dbe4f0">Every text block sits on a solid '
+    body += ('<rect x="46" y="354" width="808" height="34" rx="10" fill="#101828" opacity=".72"/>'
+             '<text x="60" y="376" font-size="13" fill="#dbe4f0">Every text block sits on a solid '
              'barrier layer, so contrast is measured against a known fill.</text>')
     return wrap(body, d, 430, bg="#22304d", label="Three tier zones as frosted glass panels")
 
 
 # ---------------------------------------------------------------- 14
 def scifi():
-    bg, line, hot, dim = "#0b1015", "#5fd4c4", "#f0a852", "#4d6068"
+    bg, line, hot, dim, quiet = "#0b1015", "#5fd4c4", "#f0a852", "#4d6068", "#8a9da6"
     d = BLURDEFS
     body = f'<rect width="900" height="430" fill="{bg}"/>'
     for i in range(0, 901, 60):
@@ -228,7 +229,7 @@ def scifi():
         body += (f'<text x="{x+16}" y="{y+34}" font-size="16" font-weight="650" '
                  f'font-family="ui-monospace,monospace" fill="#dff0ee" letter-spacing=".08em">{name}</text>'
                  f'<text x="{x+16}" y="{y+56}" font-size="12.5" font-family="ui-monospace,monospace" '
-                 f'fill="{dim}" letter-spacing=".14em">{role.upper()}</text>'
+                 f'fill="{quiet}" letter-spacing=".14em">{role.upper()}</text>'
                  f'<rect x="{x+16}" y="{y+72}" width="168" height="1" fill="{col}" opacity=".45"/>'
                  f'<text x="{x+16}" y="{y+98}" font-size="13" font-family="ui-monospace,monospace" '
                  f'fill="{col}" letter-spacing=".1em">{st}</text>')
@@ -250,8 +251,8 @@ def scifi():
     body += ('<path d="M' + " L".join(f"{a:.0f},{b:.0f}" for a, b in pts) +
              f'" fill="none" stroke="{line}" stroke-width="1.8"/>')
     body += (f'<text x="76" y="278" font-size="12.5" font-family="ui-monospace,monospace" '
-             f'fill="{dim}" letter-spacing=".14em">THROUGHPUT · 24H</text>'
-             f'<text x="76" y="380" font-size="13" fill="{dim}">Corner brackets and tick scales do '
+             f'fill="{quiet}" letter-spacing=".14em">THROUGHPUT · 24H</text>'
+             f'<text x="76" y="380" font-size="13" fill="{quiet}">Corner brackets and tick scales do '
              f'the sci-fi work. No glow, no scanlines, no chrome for its own sake.</text>')
     return wrap(body, d, 430, bg=bg, label="Ops console in a restrained sci-fi HUD register")
 
@@ -351,7 +352,7 @@ def dof():
                     f'<text x="{x+16}" y="{y+28*scale:.0f}" font-size="{15*scale:.0f}" '
                     f'font-weight="600" fill="{INK}">{n}</text></g>')
         return out
-    body += tier(60, ["region-eu", "region-us", "region-ap", "region-sa"], "#b9b2ab", "far", .38, .85)
+    body += tier(60, ["region-eu", "region-us", "region-ap", "region-sa"], "#b9b2ab", "far", .66, .85)
     body += tier(170, ["cluster-a", "cluster-b", "cluster-c", "cluster-d"], "#8fa8bd", "mid", .72, 1)
     body += tier(290, ["pod-1", "pod-2", "pod-3", "pod-4"], ACC, "", 1, 1.15)
     for lab, y, note in (("BACKGROUND", 46, "regions — context only"),
@@ -641,13 +642,22 @@ DEMOS = [
 ]
 
 
+# A blurred label cannot be read in the drawing, so the prose has to carry it.
+ALTS = {
+    17: "Three tiers. In the background, blurred, four regions: region-eu, region-us, region-ap and "
+        "region-sa. In the middle, slightly blurred, four clusters: cluster-a, cluster-b, cluster-c and "
+        "cluster-d. In front, sharp and larger, four pods: pod-1, pod-2, pod-3 and pod-4. The pods are "
+        "what the diagram is about.",
+}
+
+
 def main() -> int:
     OUT.mkdir(exist_ok=True)
     for k in (INK, SOFT, ACC, BLUE, GREEN, GOLD, PLUM):
         assert contrast_ratio(k, G) >= 4.5, k
     for n, slug, title, fn, note, tech, caveat in DEMOS:
         (OUT / f"{n}-{slug}.html").write_text(
-            shell(n, title, note, tech, fn(), caveat), encoding="utf-8")
+            shell(n, title, note, tech, fn(), caveat, ALTS.get(n, "")), encoding="utf-8")
         print(f"  {n}-{slug}")
     print(f"\n{len(DEMOS)} demos -> {OUT.name}/")
     return 0

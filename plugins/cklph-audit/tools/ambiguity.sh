@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # ambiguity.sh — recall layer for the ambiguity lens (SPEC-v4-ambiguity.md §3).
 # Usage: ambiguity.sh <code|prose|contract> <root> [--exclude <glob>]... [glob...]
 #   code     globs filter source files; none = default source extensions
@@ -10,6 +10,10 @@
 # Exits 0 ALWAYS; every failure prints [] plus a loud "NOTHING scanned" line (never a silent []).
 # Deps: bash + node >= 18 (no fallback). The work lives in ambiguity/main.mjs.
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
+# shellcheck source=lib/untrusted-target.sh
+. "$HERE/lib/untrusted-target.sh" || { printf '[]\n'; echo "ambiguity.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
+guard_target "${2:-.}"
 
 MODE="${1:-}"
 case "$MODE" in
@@ -27,11 +31,10 @@ if ! command -v node >/dev/null 2>&1; then
   printf '[]\n'; printf 'ambiguity.sh: node not found, NOTHING scanned\n' >&2; exit 0
 fi
 
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT="$(node "$HERE/ambiguity/main.mjs" "$MODE" "$ROOT" "$@")"
 RC=$?
 if [ "$RC" -ne 0 ] || [ -z "$OUT" ]; then
   printf '[]\n'; printf 'ambiguity.sh: helper failed (exit %s), NOTHING scanned\n' "$RC" >&2; exit 0
 fi
-printf '%s\n' "$OUT"
+printf '%s\n' "$OUT" | redact_out
 exit 0

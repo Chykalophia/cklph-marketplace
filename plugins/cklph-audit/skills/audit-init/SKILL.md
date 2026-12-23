@@ -1,6 +1,6 @@
 ---
 name: audit-init
-description: One-time scaffold for a repo's audit state — detect subsystems and write audit.config.yaml (tailored to the repo) plus an empty .audit-baseline.json. Invoked by /cklph-audit:init.
+description: Use when a repo has no audit.config.yaml yet, or the user runs /cklph-audit:init. Detects subsystems once and writes audit.config.yaml plus an empty .audit-baseline.json.
 ---
 
 # audit-init — scaffold audit.config.yaml + .audit-baseline.json
@@ -37,7 +37,7 @@ This is detection for tailoring — keep it fast. You are not auditing; the scou
 
 Start from `${CLAUDE_PLUGIN_ROOT}/templates/audit.config.example.yaml` and tailor it to what you detected:
 
-- Set `lenses: [security, correctness, architecture]` (add `docs-drift`, `omission` — the negative-space lens — and `fallback` with it (failures hidden behind a default), and/or `agent-config` when the repo ships MCP configs, hooks, or agent instructions). Suggest `ambiguity` when the repo ships policy docs (`SECURITY.md`, `CONTRIBUTING.md`, ...) or an instruction layer (skills, agents, commands, `CLAUDE.md`). Sizing rule: if `git ls-files '*.md' | grep -cE '/(skills|agents|commands)/'` is above 40, write `ambiguity.prose.groups` split per top-level package or plugin dir (one review job per group) instead of the default `policy` + `instructions` pair. Leave `ambiguity.code` off.
+- Set `lenses: [security, correctness, architecture]` (add `docs-drift`, `omission` — the negative-space lens — and `fallback` with it (failures hidden behind a default), and/or `agent-config` when the repo ships MCP configs, hooks, or agent instructions). Suggest `ambiguity` when the repo ships policy docs (`SECURITY.md`, `CONTRIBUTING.md`, ...) or an instruction layer (skills, agents, commands, `CLAUDE.md`). Sizing rule: if `"${CLAUDE_PLUGIN_ROOT}/tools/safe-git.sh" . ls-files '*.md' | grep -cE '/(skills|agents|commands)/'` is above 40, write `ambiguity.prose.groups` split per top-level package or plugin dir (one review job per group) instead of the default `policy` + `instructions` pair. Leave `ambiguity.code` off.
 - Suggest the depth lenses from what the tree shows. Run each probe read-only from the repo root and name the hit that triggered the suggestion; suggest, never add silently. These six lenses cleared the fixture gate once, on small fixture sets (see the CHANGELOG for 1.5.0); every finding is still a reasoning finding, so say it is a candidate for human review.
   - `llm` when `rg -l -t ts -t js -t py -e '@anthropic-ai/sdk' -e "from ['\"]ai['\"]" -e '@ai-sdk/' -e '\bopenai\b' -e 'langchain'` finds app code (not only dev tooling).
   - `data-isolation` when the app is multi-tenant or multi-user: `rg -l -e 'tenant_id' -e 'org_id' -e 'organization_id' -e 'workspace_id' -e 'SERVICE_ROLE'` or Supabase migrations with `create policy`.
@@ -46,7 +46,7 @@ Start from `${CLAUDE_PLUGIN_ROOT}/templates/audit.config.example.yaml` and tailo
   - `messaging` when it receives webhooks or queue jobs or uses realtime: `rg -l -e 'webhook' -e '@upstash/qstash' -e 'bullmq' -e "['\"]use server['\"]" -e '\.channel\('`.
   - `availability` when it calls paid APIs or sends messages on request: `openai`, `@anthropic-ai/sdk`, `twilio`, `@sendgrid/`, `resend`, or file uploads.
 - Seed `units.list` with the high-risk subsystems you found, with real `globs` for THIS repo (or leave `units.list` empty and `autoInfer: true` to let the scout infer — but always set the high-risk ones if obvious).
-- Set `ignore` to the patterns that actually apply here.
+- Set `ignore` to the patterns that actually apply here. Keep the template's three globs exactly as written where they apply: any other glob that hides a file makes every run `partial`, so add one only when the user wants that, and say so.
 - Set `rulesFrom` to the rule files that actually exist in the repo.
 - Keep the template defaults for `verify.voters` (3), `verify.maxVerifierAgents` (400 — the fan-out cap; overflow findings are deferred+surfaced, so a huge repo can't blow the 1000-agent runtime cap), `severityFloor`, `budget`, `quick.topN`, `report.dir: audits`, `units.deepMapThreshold` (0.7), `recon.enabled` (true), `recon.quick` (false — quick mode skips recon), `positiveControls.max` (15; 0 disables), `map.enabled` (true — the Map/threat-model phase), `variant` (`enabled: true`, `maxSeeds: 8`, `maxPerSeed: 20` — the sibling-hunt phase), and `riskRouting` (`enabled: true`, `highThreshold: 0.7`, `lowThreshold: 0.4`, `highVotersDelta: 2`, `lowVotersDelta: -1` — verifier depth by unit risk). All are safe on-by-default; leave them unless the repo needs tuning, and note that `map` + `variant` skip in `:quick` mode.
 

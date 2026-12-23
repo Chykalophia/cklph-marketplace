@@ -1,9 +1,9 @@
 ---
 name: diagram
-description: Create accessible, brand-correct diagrams as standalone HTML with inline SVG, across 46 types, including architecture, flowchart, sequence, state, ER, DB schema, timeline, swimlane, journey, kanban, org chart, sitemap, wireframe, scope tiers, fishbone, Wardley, Sankey, treemap, heatmap, bar, waterfall, line, Gantt, scatter and more. Use this skill whenever a diagram, chart, schematic, flow, architecture drawing, or "can you visualise this" comes up for Chykalophia or any Chykalophia client, even if the user does not say "diagram". Renders in the correct client brand from a multi-brand token registry (CKLPH by default, per-client override by name), and refuses to render a named client whose brand has not been onboarded rather than silently shipping house colours into a client deliverable. Every diagram is WCAG AA at the sizes used, with a non-colour cue for every colour distinction and a prose alternative. Ships SVG, PNG and animated GIF/MP4 for docs, slides and email; imports draw.io, Mermaid, Excalidraw.
+description: Draw accessible, on-brand diagrams and charts as HTML, SVG, PNG or GIF. Use for any diagram, chart, flowchart, architecture, sequence, ER, timeline, Gantt, org chart, sitemap, wireframe or "visualise this" request, including draw.io, Mermaid and Excalidraw imports, for Chykalophia or its clients.
 license: MIT
 metadata:
-  version: "3.10-cklph"
+  version: "3.11-cklph"
   upstream: cathrynlavery/diagram-design @ 57148ac (2.6.46)
 ---
 
@@ -11,12 +11,12 @@ metadata:
 
 Create visual diagrams as self-contained HTML files with inline SVG and CSS, following an opinionated editorial design system.
 
-Forty-one visual types. Semantic patterns describe behaviour; type references describe layout. One shared design system, complexity budget, and taste gate. Type-specific conventions live in `references/` and are loaded only when you pick a type.
+Forty-six visual types. Semantic patterns describe behaviour; type references describe layout. One shared design system, complexity budget, and taste gate. Type-specific conventions live in `references/` and are loaded only when you pick a type.
 
 **Four things make this fork different from upstream, and all four are load bearing:**
 
 1. **Multi-brand.** Tokens live in [`references/brands/`](references/brands/), one file per brand, resolved per request. §0.
-2. **Accessibility is mechanical.** [`references/accessibility.md`](references/accessibility.md) is enforced by `scripts/lint-a11y.py`, which fails the build. Not a checklist. §13.
+2. **Accessibility is checked, then reviewed.** `scripts/lint-a11y.py` and the browser gate fail a diagram on what they can measure from [`references/accessibility.md`](references/accessibility.md). They do not establish WCAG conformance; a person reviews the rest. §13.
 3. **Cognitive load is a design constraint.** [`references/cognitive-load.md`](references/cognitive-load.md) — predictable grammar, one reading order, hard node ceiling, no crossing lines. §14.
 4. **Source first.** Every diagram is a JSON source — content *and* placement — that you write before drawing and read back on every later edit. The SVG is drawn from it, and `scripts/check.py` fails a drawing that disagrees with it. [`references/diagram-source.md`](references/diagram-source.md), §10.
 
@@ -27,6 +27,12 @@ Read [`references/design-thesis.md`](references/design-thesis.md) once before yo
 > quote its hexes and run 7–9px labels. Where they disagree with this file, this
 > file wins — colours come from the resolved brand (§0), and no rendered text goes
 > below 12px (§5). Read them for layout grammar, not for values.
+>
+> **The shipped examples do not yet meet the brand lint.** Every
+> `assets/example-*.html` file fails `lint-a11y.py`: labels under 12px, no prose
+> alternative, no high-contrast variant, colours that are not brand tokens. Only
+> their text contrast is checked. Never hand one over as a deliverable, and never
+> cite one as an accessible example.
 
 ---
 
@@ -589,7 +595,7 @@ Every diagram ships in three variants (see `assets/`):
 
 **Animation** (optional presentation layer) — `assets/template-motion.html` and [animation.md](references/animation.md). Modes are `none` (default), `reveal`, `step`, and `loop`; motion never changes the static meaning or raises the complexity budget, and A6 requires a reduced-motion guard.
 
-`template.html`, `template-dark.html` and `template-motion.html` lint clean as shipped. `template-full.html`'s baked-in sample diagram still carries upstream's hexes and 9px labels (the Phase 2 backlog in FORK-NOTES.md), so replace its SVG body entirely rather than editing around it.
+`template.html`, `template-dark.html` and `template-motion.html` lint clean as shipped. `template-full.html`'s baked-in sample diagram still has labels below the 12px floor (the Phase 2 backlog in FORK-NOTES.md), so replace its SVG body entirely rather than editing around it.
 
 ### To create a new diagram
 
@@ -758,7 +764,7 @@ Do not hand back a diagram that failed `check.py`; hand back its findings.
 
 ## 13. Accessibility
 
-Full rules, each tagged `[lint]` or `[human]`: [`references/accessibility.md`](references/accessibility.md). `scripts/lint-a11y.py` fails the build on the mechanical ones.
+Full rules, each tagged `[lint]`, `[browser]` or `[human]`: [`references/accessibility.md`](references/accessibility.md). `scripts/check.py` runs the first two. A pass is not a statement of WCAG conformance.
 
 | Rule | Requirement |
 |---|---|
@@ -769,7 +775,8 @@ Full rules, each tagged `[lint]` or `[human]`: [`references/accessibility.md`](r
 | A5 | 12px minimum *rendered* text, measured through the viewBox scale (`data-render-width`) |
 | A6 | Any animation is guarded by `prefers-reduced-motion` |
 | A7 | A `prefers-contrast: more` variant (`brand-tokens.py` emits it) |
-| A8 | Focus order and visible focus ring for anything interactive `[human]` |
+| A8 | The scroller around a wide diagram takes keyboard focus and has a name; focus order and a visible focus ring for anything interactive `[human]` |
+| A9 | Page basics: `lang`, a real `<title>`, zoom allowed, `alt` on images |
 
 ---
 

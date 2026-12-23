@@ -1,6 +1,6 @@
 ---
 name: fallback-lens
-description: The fallback audit lens (opt-in): failures turned into plausible results. Per catch, promise .catch and default laid over an awaited call, decide whether the failure stays visible to a caller, a log, a test or the user, and report the ones that hide it, layered over the repo's own rules. The partner to omission-lens. Loaded by audit-reviewer when auditing a unit through the fallback lens.
+description: "The fallback audit lens (opt-in): failures turned into plausible results. Per catch, promise .catch and default laid over an awaited call, decide whether the failure stays visible to a caller, a log, a test or the user, and report the ones that hide it, layered over the repo's own rules. The partner to omission-lens. Loaded by audit-reviewer when auditing a unit through the fallback lens."
 ---
 
 # fallback-lens: guards that hide failures
@@ -28,7 +28,7 @@ other.
 
 ## TOOL
 
-Run `${CLAUDE_PLUGIN_ROOT}/tools/fallbacks.sh <root> [glob...]` on the unit's globs. It strips
+Run `"${CLAUDE_PLUGIN_ROOT}/tools/fallbacks.sh" <root> [glob...]` on the unit's globs. It strips
 comments (block comments across lines too), reads JS/TS and Python, skips tests, `e2e/` and a
 top-level `scripts/` unless a glob names them, never reads minified files, source maps or
 `public/`, and prints `[{ file, line, kind, signal }]`:

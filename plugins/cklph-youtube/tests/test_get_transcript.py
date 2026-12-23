@@ -2,7 +2,7 @@
 
 Run: bash plugins/cklph-youtube/tests/get_transcript.test.sh
 """
-import importlib.util, os, sys, tempfile, unittest
+import importlib.util, io, json, os, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -10,6 +10,16 @@ SCRIPT = os.path.join(HERE, "..", "skills", "transcript", "scripts", "get_transc
 spec = importlib.util.spec_from_file_location("get_transcript", SCRIPT)
 gt = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gt)
+
+
+def make_venv(venv, pip=True):
+    """The files a finished `python -m venv` leaves; pip=False is what an interrupted one leaves."""
+    py = os.path.join(venv, "bin", "python")
+    os.makedirs(os.path.dirname(py), exist_ok=True); open(py, "w").close()
+    if pip:
+        info = os.path.join(venv, "lib", "python3.12", "site-packages", "pip-24.0.dist-info")
+        os.makedirs(info); open(os.path.join(info, "RECORD"), "w").close()
+    return py
 
 
 class ExtractId(unittest.TestCase):
@@ -95,8 +105,7 @@ class Venv(unittest.TestCase):
 
     def test_from_a_project_venv_reexecs_into_ours(self):
         with tempfile.TemporaryDirectory() as d:
-            venv = os.path.join(d, "venv"); py = os.path.join(venv, "bin", "python")
-            os.makedirs(os.path.dirname(py)); open(py, "w").close()
+            venv = os.path.join(d, "venv"); py = make_venv(venv)
             with mock.patch.object(gt, "VENV", venv), \
                  mock.patch.object(gt.sys, "prefix", "/some/project/.venv"), \
                  mock.patch.object(gt.sys, "base_prefix", "/usr"), \
@@ -111,7 +120,7 @@ class Venv(unittest.TestCase):
 
             def fake_run(cmd, **kw):
                 self.assertEqual(cmd, [sys.executable, "-m", "venv", venv])
-                os.makedirs(os.path.dirname(py)); open(py, "w").close()
+                make_venv(venv)
                 return mock.Mock(returncode=0)
 
             with mock.patch.object(gt, "VENV", venv), mock.patch.object(gt.sys, "prefix", "/usr"), \
@@ -130,10 +139,30 @@ class Venv(unittest.TestCase):
         ex.assert_not_called()
         self.assertEqual(os.environ.get("CKLPH_YT_NO_VENV"), "1")
 
+    def test_a_half_built_venv_is_rebuilt_not_reused(self):
+        with tempfile.TemporaryDirectory() as d:
+            venv = os.path.join(d, "venv"); make_venv(venv, pip=False)
+            with mock.patch.object(gt, "VENV", venv), mock.patch.object(gt.sys, "prefix", "/usr"), \
+                 mock.patch.object(gt.subprocess, "run", return_value=mock.Mock(returncode=1)) as run, \
+                 mock.patch.object(gt.os, "execv") as ex:
+                gt.ensure_venv()
+        run.assert_called_once()
+        ex.assert_not_called()
+        self.assertEqual(os.environ.get("CKLPH_YT_NO_VENV"), "1")
+
+    def test_a_failed_install_is_reported_with_pips_own_error(self):
+        bad = mock.Mock(returncode=1, stderr="ERROR: No matching distribution found", stdout="")
+        with mock.patch.object(gt.subprocess, "run", return_value=bad):
+            with self.assertRaisesRegex(RuntimeError, "No matching distribution"):
+                gt.pip_install("cklph-no-such-package")
+            with mock.patch.object(gt, "log") as log:
+                gt.pip_install("json")
+        self.assertIn("using the installed version", log.call_args[0][0])
+
     def test_break_system_packages_only_outside_a_venv(self):
         for prefix, base, want in [("/v", "/usr", False), ("/usr", "/usr", True)]:
             with mock.patch.object(gt.sys, "prefix", prefix), mock.patch.object(gt.sys, "base_prefix", base), \
-                 mock.patch.object(gt.subprocess, "run") as run:
+                 mock.patch.object(gt.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
                 gt.pip_install("yt-dlp")
             self.assertEqual("--break-system-packages" in run.call_args[0][0], want, prefix)
 
@@ -192,6 +221,81 @@ class YtdlpWiring(unittest.TestCase):
         self.assertEqual(run.call_count, 6)
 
 
+class CallersDirectory(unittest.TestCase):
+    """The caller's directory can be someone else's repository: no code or config in it may run."""
+
+    def test_modules_planted_in_the_cwd_do_not_run(self):
+        cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as d:
+            for mod in ("pip", "yt_dlp", "venv"):
+                with open(os.path.join(d, mod + ".py"), "w") as f:
+                    f.write(f"open({os.path.join(d, 'RAN-' + mod)!r}, 'w').close()\n")
+            os.chdir(d)
+            try:
+                gt.run_module("pip", "--version")
+                gt.run_module("yt_dlp", "--version")
+                gt.run_module("venv", "--help")
+            finally:
+                os.chdir(cwd)
+            self.assertEqual([f for f in os.listdir(d) if f.startswith("RAN")], [])
+
+    def test_every_child_process_gets_its_own_cwd(self):
+        seen, here = [], os.getcwd()
+
+        def fake_run(args, **kw):
+            seen.append(kw.get("cwd"))
+            return mock.Mock(returncode=0, stderr="There are no subtitles", stdout="There are no subtitles")
+
+        with mock.patch.object(gt.subprocess, "run", side_effect=fake_run):
+            gt.via_ytdlp("dQw4w9WgXcQ", ["en"])
+        self.assertEqual(len(seen), 2)
+        for c in seen:
+            self.assertTrue(c and os.path.isabs(c) and c != here, c)
+
+    def test_the_cookies_file_is_found_from_a_relative_or_home_path(self):
+        with tempfile.TemporaryDirectory() as home:
+            cookies = os.path.join(home, "c.txt")
+            open(cookies, "w").close()
+            for value in ["~/c.txt", os.path.relpath(cookies)]:
+                with mock.patch.dict(os.environ, {"YT_COOKIES_FILE": value, "HOME": home}), mock.patch.object(gt, "pip_install"), \
+                     mock.patch.object(gt.subprocess, "run", return_value=mock.Mock(returncode=1, stderr="no subtitles", stdout="")) as run:
+                    gt.via_ytdlp("dQw4w9WgXcQ", ["en"])
+                args = run.call_args[0][0]
+                self.assertEqual(args[args.index("--cookies") + 1], cookies, value)
+
+    def test_a_missing_cookies_file_is_an_error(self):
+        with mock.patch.dict(os.environ, {"YT_COOKIES_FILE": "no-such-file.txt"}), mock.patch.object(gt, "pip_install"), \
+             mock.patch.object(gt.subprocess, "run") as run, self.assertRaisesRegex(RuntimeError, "YT_COOKIES_FILE does not exist"):
+            gt.via_ytdlp("dQw4w9WgXcQ", ["en"])
+        run.assert_not_called()
+
+
+class WatchPage(unittest.TestCase):
+    def fetch(self, tracks):
+        opened = []
+
+        def urlopen(req, timeout=None):
+            opened.append(getattr(req, "full_url", req))
+            body = "x" + json.dumps({"captionTracks": tracks, "after": [1]}, separators=(",", ":")) if len(opened) == 1 \
+                else '<text start="1.5" dur="1">hi &amp;amp; bye</text>'
+            return io.BytesIO(body.encode())
+
+        with mock.patch.object(gt.urllib.request, "urlopen", side_effect=urlopen):
+            return opened, gt.via_watchpage("dQw4w9WgXcQ", ["en"])
+
+    def test_a_track_with_a_nested_array_parses(self):
+        opened, segs = self.fetch([{"name": {"runs": [{"text": "English"}]}, "languageCode": "en",
+                                    "baseUrl": "/api/timedtext?v=1&lang=en"}])
+        self.assertEqual(opened[1], "https://www.youtube.com/api/timedtext?v=1&lang=en")
+        self.assertEqual(segs, [(1.5, "hi &amp; bye")])
+
+    def test_a_caption_url_off_youtube_is_refused(self):
+        for url in ["file:///etc/passwd", "http://www.youtube.com/x", "https://evil.test/x",
+                    "https://youtube.com.evil.test/x", "https://notyoutube.com/x", "//127.0.0.1/x"]:
+            with self.assertRaisesRegex(RuntimeError, "not on youtube.com", msg=url):
+                self.fetch([{"languageCode": "en", "baseUrl": url}])
+
+
 class Housekeeping(unittest.TestCase):
     def test_ytdlp_temp_dir_is_removed_even_on_failure(self):
         d = tempfile.mkdtemp()
@@ -234,7 +338,7 @@ class Housekeeping(unittest.TestCase):
 
 
 def io_capture(fn):
-    import contextlib, io, json
+    import contextlib
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         assert fn() == 0

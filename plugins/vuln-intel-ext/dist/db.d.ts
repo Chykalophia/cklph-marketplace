@@ -28,13 +28,15 @@ export declare function getLatestSnapshot(label?: string): SnapshotRecord | null
 export declare function saveScanRecord(rec: {
     snapshot_id: number | null;
     since: string;
+    scanned_at: string;
     new_count: number;
     modified_count: number;
     withdrawn_count: number;
     worst_severity: string | null;
     vulns_json: string;
 }): void;
-export declare function getLatestScan(): ScanRecord | null;
+/** The last scan, or with `snapshotId` the last one of that saved snapshot. */
+export declare function getLatestScan(snapshotId?: number): ScanRecord | null;
 export declare function getWPScanCache(type: string, name: string, version?: string): {
     data: unknown;
     cached_at: string;

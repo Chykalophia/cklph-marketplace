@@ -1,25 +1,34 @@
 #!/usr/bin/env python3
 """Fail the build on accessibility violations in generated diagrams.
 
-Implements the six mechanical rules from
-``skills/diagram/references/accessibility.md``:
+Implements the mechanical part of ``skills/diagram/references/accessibility.md``:
 
     A1  no encoding by colour alone (mechanical half)
-    A2  AA contrast at the sizes actually used
+    A2  every colour comes from the brand's audited palette
     A3  SVG semantics (role, aria-labelledby, title-first, prefixed ids)
-    A4  prose text alternative present
+    A4  prose text alternative present and filled in
     A5  minimum *rendered* font size
     A6  prefers-reduced-motion guard on any animation
     A7  prefers-contrast: more variant present
+    A8  a scrolling diagram is reachable by keyboard and named
+    A9  page basics (lang, page title, zoom allowed, alt on images)
 
 Plus the one cognitive-load rule that is countable:
 
     C3  hard node ceiling
 
+A2 proves where a colour came from, not which text sits on which fill. The
+browser gate (browser_check.py) measures that. HTML and CSS comments are never
+read as evidence. A clean run is not a statement of WCAG conformance.
+
 Usage:
     python scripts/lint-a11y.py out/*.html --brand cklph
     python scripts/lint-a11y.py out/foo.html --brand cklph --mode dark
     python scripts/lint-a11y.py out/*.html --brand cklph --warn-only
+    python scripts/lint-a11y.py assets/template.html --brand _default --template
+
+--template accepts unfilled [placeholders]. It is for the shipped templates only.
+Exit 1 when a file fails, 2 when a file is missing.
 """
 
 from __future__ import annotations
@@ -28,10 +37,11 @@ import argparse
 import re
 import sys
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from colorlib import is_exempt, parse_color, passes  # noqa: E402
+from colorlib import parse_color  # noqa: E402
 
 # Brands are resolved by brand-tokens.py (load_brand below), never by a path
 # of our own: it searches the local brands directory ($CKLPH_DIAGRAM_BRANDS or
@@ -49,17 +59,161 @@ COLOR_LITERAL_RE = re.compile(
 )
 FONT_SIZE_ATTR_RE = re.compile(r"""font-size\s*[:=]\s*["']?\s*([\d.]+)(px|rem|em)?""", re.I)
 WRITING_MODE_RE = re.compile(r"writing-mode\s*[:=]\s*[\"']?\s*(vertical|tb)", re.I)
-ANIM_RE = re.compile(r"(<animate\b|<animateTransform\b|@keyframes\b|transition\s*:)", re.I)
-REDUCED_MOTION_RE = re.compile(r"prefers-reduced-motion", re.I)
-CONTRAST_MORE_RE = re.compile(r"prefers-contrast\s*:\s*more", re.I)
-ALT_BLOCK_RE = re.compile(r"""class\s*=\s*["'][^"']*\bdiagram-alt\b""", re.I)
+CONTRAST_MORE_RE = re.compile(r"@media[^{]*prefers-contrast\s*:\s*more[^{]*\{[^{}]*\{[^{}]*:", re.I)
 NODE_RE = re.compile(r"""data-node\s*=\s*["']""", re.I)
 CAT_VAR_RE = re.compile(r"var\(\s*--(cat-[1-5])\s*\)", re.I)
 SHAPE_CUE_RE = re.compile(r"""\b(rx|stroke-width|stroke-dasharray)\s*=\s*["']([^"']+)""", re.I)
 
-# Colours that are always fine wherever they appear: fully transparent, and
-# pure black/white inside a prefers-contrast override.
-ALWAYS_OK = {"none", "transparent", "currentcolor", "inherit"}
+COLOR_PROPS = {
+    "fill", "stroke", "color", "stop-color", "flood-color", "lighting-color", "bgcolor",
+}
+# Shorthands mix colours with lengths and keywords, so only their colour-like words are judged.
+SHORTHAND_RE = re.compile(r"^(--.*|background.*|border.*|outline.*|column-rule.*|text-decoration.*|.*shadow|.*-color|filter)$")
+KEYWORD_COLORS = {"none", "transparent", "currentcolor", "inherit"}
+COLOR_FUNCTIONS = ("rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color",
+                   "color-mix", "light-dark", "device-cmyk", "contrast-color")
+FUNCTION_RE = re.compile(r"(?<![\w-])([a-z][\w-]*)\(", re.I)
+NAMED_COLORS = frozenset("""
+aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown
+burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan
+darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid
+darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet
+deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro
+ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki
+lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow
+lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray
+lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine
+mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise
+mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab
+orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru
+pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown
+seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan
+teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen accentcolor
+accentcolortext activetext buttonborder buttonface buttontext canvas canvastext field fieldtext
+graytext highlight highlighttext linktext mark marktext selecteditem selecteditemtext visitedtext
+""".split())
+# A prefers-contrast or forced-colors block replaces the palette on purpose.
+OVERRIDE_LITERALS = ("#ffffff", "#000000", "rgba(0,0,0,0.55)", "rgba(255,255,255,0.55)")
+# Translucent by definition, so text painted with them cannot reach AA on any fill.
+NEVER_TEXT = {"rule", "accent-tint"}
+
+CSS_COMMENT_RE = re.compile(r"/\*.*?(?:\*/|\Z)", re.S)
+HTML_COMMENT_RE = re.compile(r"<!--.*?(?:-->|\Z)", re.S)
+CSS_URL_RE = re.compile(r"""url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)""", re.I)
+DECLARATION_RE = re.compile(r"(?<![\w-])(-{0,2}[a-z][\w-]*)\s*:\s*([^;{}]*)(?=[;}]|\Z)", re.I)
+MOTION_RE = re.compile(r"(?<![\w-])(animation|transition)(?:-name|-property)?\s*:\s*(?!\s*(?:none|unset|initial)\b)[^;}]+", re.I)
+SMIL_TAGS = {"animate", "animatetransform", "animatemotion", "animatecolor", "set"}
+VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+BLOCK_TAGS = {"p", "li", "td", "th", "dd", "dt", "div", "details", "section"}
+
+
+class Page(HTMLParser):
+    """The facts of one page that the rules below read. Comments never reach it."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.lang: str | None = None
+        self.title: str | None = None
+        self.viewport = ""
+        self.unnamed_images = 0
+        self.scrollers: list[dict[str, str]] = []
+        self.css: list[str] = []
+        self.inline_css: list[str] = []
+        self.scripts: list[str] = []
+        self.colors: list[tuple[str, str]] = []
+        self.text_fills: list[str] = []
+        self.smil: list[str] = []
+        self.alt_blocks: list[str] = []
+        self.alt_found = False
+        self._stack: list[str] = []
+        self._alt_depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        a = {k: (v or "") for k, v in reversed(attrs)}
+        if tag == "html" and self.lang is None:
+            self.lang = a.get("lang", "").strip()
+        elif tag == "meta" and a.get("name", "").lower() == "viewport":
+            self.viewport += "," + a.get("content", "")
+        elif tag == "img" and "alt" not in a:
+            self.unnamed_images += 1
+        elif tag in SMIL_TAGS:
+            self.smil.append(tag)
+            if a.get("attributename", "").lower() in COLOR_PROPS:
+                values = [a.get("from", ""), a.get("to", ""), a.get("by", ""), *a.get("values", "").split(";")]
+                self.colors += [("fill", v) for v in values if v.strip()]
+        self.colors += [(k, v) for k, v in a.items() if k in COLOR_PROPS]
+        if a.get("style"):
+            style = a["style"]
+            if tag == "path" and "data-line-overlay" in a:
+                # bake.py draws a side face as a brand token darkened with black.
+                style = re.sub(r"(color-mix\(in srgb, (?:var\(--[\w-]+\)|#[0-9a-fA-F]{3,8}) \d+%), black\)", r"\1, transparent)", style)
+            self.inline_css.append(style)
+        if "diagram-container" in a.get("class", "").split():
+            self.scrollers.append(a)
+        if tag in ("text", "tspan", "textpath") and a.get("aria-hidden") != "true":
+            own = [v for k, v in declarations(a.get("style", "")) if k == "fill"]
+            if own or "fill" in a:
+                self.text_fills.append((own or [a["fill"]])[-1])
+        hidden = "hidden" in a or a.get("aria-hidden") == "true" or re.search(r"display\s*:\s*none", a.get("style", ""))
+        if not self._alt_depth and "diagram-alt" in a.get("class", "").split() and not hidden:
+            self.alt_found = True
+            self._alt_depth = len(self._stack) + 1
+        if self._alt_depth and tag in BLOCK_TAGS:
+            self.alt_blocks.append("")
+        if tag == "title" and "svg" not in self._stack and self.title is None:
+            self.title = ""
+        if tag not in VOID_TAGS:
+            self._stack.append(tag)
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        if tag not in VOID_TAGS:
+            self.handle_endtag(tag)
+
+    def handle_endtag(self, tag):
+        if tag in self._stack:
+            while self._stack.pop() != tag:
+                pass
+        if len(self._stack) < self._alt_depth:
+            self._alt_depth = 0
+
+    def handle_data(self, data):
+        where = self._stack[-1] if self._stack else ""
+        if where == "style":
+            self.css.append(data)
+        elif where == "script":
+            self.scripts.append(data)
+        elif where == "title" and "svg" not in self._stack:
+            self.title = (self.title or "") + data
+        elif self._alt_depth and self.alt_blocks and "summary" not in self._stack:
+            self.alt_blocks[-1] += data
+
+
+def declarations(css: str) -> list[tuple[str, str]]:
+    return [(k.lower(), v.strip()) for k, v in DECLARATION_RE.findall(css)]
+
+
+def split_media(css: str, feature: str) -> tuple[str, dict[str, str]]:
+    """``css`` without its @media blocks on ``feature``, and those blocks by query."""
+    inside: dict[str, str] = {}
+    pattern = re.compile(rf"@media([^{{}}]*{feature}[^{{}}]*)\{{", re.I)
+    while m := pattern.search(css):
+        depth, i = 1, m.end()
+        while i < len(css) and depth:
+            depth += {"{": 1, "}": -1}.get(css[i], 0)
+            i += 1
+        query = re.sub(r"\s+", " ", m.group(1)).strip().lower()
+        inside[query] = inside.get(query, "") + css[m.end() : i - 1]
+        css = css[: m.start()] + css[i:]
+    return css, inside
+
+
+def is_placeholder(text: str) -> bool:
+    """True when nothing is written beyond a label and [bracketed] prompts."""
+    if not re.search(r"\[[^\]]+\]", text):
+        return False
+    left = re.sub(r"\[[^\]]*\]", "", re.sub(r"^\s*[\w ]+\.\s", "", text))
+    return not re.search(r"\w", left)
 
 
 @dataclass
@@ -112,7 +266,7 @@ def svg_blocks(text: str) -> list[tuple[dict[str, str], str, int]]:
     return blocks
 
 
-def check_semantics(rep: Report, attrs: dict[str, str], body: str, index: int) -> None:
+def check_semantics(rep: Report, attrs: dict[str, str], body: str, index: int, template: bool) -> None:
     """A3 — the accessible SVG contract."""
     if attrs.get("aria-hidden") == "true":
         return  # decorative; correctly opted out
@@ -146,6 +300,10 @@ def check_semantics(rep: Report, attrs: dict[str, str], body: str, index: int) -
             rep.warn("A3", f"svg #{index}: <title> over 60 chars")
         if not title_m.group(1).strip():
             rep.error("A3", f"svg #{index}: <title> is empty")
+
+    for tag, m in (("title", title_m), ("desc", desc_m)):
+        if m and is_placeholder(m.group(1)) and not template:
+            rep.error("A3", f"svg #{index}: <{tag}> is a placeholder: {m.group(1).strip()}")
 
     if desc_m and not desc_m.group(1).strip():
         rep.error("A3", f"svg #{index}: <desc> is empty")
@@ -215,67 +373,146 @@ def check_color_only(rep: Report, body: str, index: int) -> None:
         )
 
 
-def check_tokens(
-    rep: Report, text: str, tokens: dict[str, str], mode: str
-) -> None:
-    """A2 — every colour literal must be a brand token.
+def color_key(value: str) -> tuple:
+    c = parse_color(value)
+    return c[:3] + (round(c[3], 3),)
 
-    Contrast is enforced once, at the brand level, where it can be reasoned
-    about. Here we only have to prove the diagram did not invent a colour
-    outside that audited set — which is both cheaper and stricter than trying
-    to infer every foreground/background pairing from the SVG source.
+
+def bad_colors(prop: str, value: str, allowed: set, defined: set[str]) -> list[str]:
+    """The parts of a declaration that are neither a brand token nor inert."""
+    value = re.sub(r"!\s*important\s*$", "", value.strip(), flags=re.I).strip()
+    bad = [f"var({name})" for name in re.findall(r"var\(\s*(--[\w-]+)", value) if name not in defined]
+    text = CSS_URL_RE.sub(" ", value)
+    text = re.sub(r"\"[^\"]*\"|'[^']*'", " ", text)
+
+    def literal(m: re.Match) -> str:
+        try:
+            ok = color_key(m.group(0)) in allowed
+        except ValueError:
+            ok = False
+        if not ok:
+            bad.append(m.group(0))
+        return " "
+
+    text = re.sub(r"#[0-9a-z]+|(?<![\w-])rgba?\([^()]*\)", literal, text, flags=re.I)
+    names = [f.lower() for f in FUNCTION_RE.findall(text)]
+    bad += [f"{f}()" for f in names if f in COLOR_FUNCTIONS and f != "color-mix"]
+    text = re.sub(r"var\(\s*--[\w-]+", "var(", text)
+    if prop.startswith("--font"):
+        return bad
+    words = [w.lower() for w in re.findall(r"(?<![\w.%-])[a-z][\w-]*(?![\w(-])", text, re.I)]
+    bad += [w for w in words if w in NAMED_COLORS]
+    if prop in COLOR_PROPS and not bad:
+        inert = KEYWORD_COLORS | {"var", "color-mix", "in", "srgb", "oklab", "oklch", "context-fill", "context-stroke"}
+        bad += [w for w in words if w not in inert]
+        if not value:
+            bad.append("an empty value")
+    return bad
+
+
+def check_tokens(rep: Report, page: Page, css: str, tokens: dict[str, str], mode: str) -> None:
+    """A2: every colour is a token of the brand, or paints nothing.
+
+    Contrast is audited per brand (brand-tokens.py) and measured per page
+    (browser_check.py). Here the page only has to prove that it did not bring a
+    colour of its own. A colour this cannot read is an error, not a pass.
     """
     allowed = set()
     for value in tokens.values():
         try:
-            allowed.add(parse_color(value)[:3] + (round(parse_color(value)[3], 3),))
+            allowed.add(color_key(value))
         except ValueError:
             continue
-    # the prefers-contrast override is allowed to reach for absolute black/white
-    for extra in ("#ffffff", "#000000", "rgba(0,0,0,0.55)", "rgba(255,255,255,0.55)"):
-        c = parse_color(extra)
-        allowed.add(c[:3] + (round(c[3], 3),))
+    override = allowed | {color_key(v) for v in OVERRIDE_LITERALS}
+
+    plain, forced = split_media(css, "forced-colors")
+    plain, contrast = split_media(plain, "prefers-contrast")
+    defined = {k for k, _ in DECLARATION_RE.findall(css + ";".join(page.inline_css)) if k.startswith("--")}
+
+    found = [(k, v, allowed) for k, v in page.colors]
+    for sheet in (plain, *page.inline_css):
+        found += [(k, v, allowed) for k, v in declarations(sheet)]
+    for block in contrast.values():
+        found += [(k, v, override) for k, v in declarations(block)]
+    for block in forced.values():
+        found += [(k, v, override) for k, v in declarations(block) if v.lower() not in NAMED_COLORS]
 
     offenders: dict[str, int] = {}
-    for m in COLOR_LITERAL_RE.finditer(text):
-        literal = m.group(1)
-        if literal.lower() in ALWAYS_OK:
-            continue
-        try:
-            c = parse_color(literal)
-        except ValueError:
-            continue
-        key = c[:3] + (round(c[3], 3),)
-        if key not in allowed:
-            offenders[literal] = offenders.get(literal, 0) + 1
+    for prop, value, ok in found:
+        if prop in COLOR_PROPS or SHORTHAND_RE.match(prop):
+            for part in bad_colors(prop, value, ok, defined):
+                offenders[part] = offenders.get(part, 0) + 1
+    for script in page.scripts:
+        for m in COLOR_LITERAL_RE.finditer(script):
+            offenders.update({x: offenders.get(x, 0) + 1 for x in bad_colors("fill", m.group(1), allowed, defined)})
 
-    for literal, count in sorted(offenders.items(), key=lambda kv: -kv[1]):
+    for part, count in sorted(offenders.items(), key=lambda kv: -kv[1]):
         rep.error(
             "A2",
-            f"colour {literal} (x{count}) is not a token in this brand's "
+            f"colour {part} (x{count}) is not a token in this brand's "
             f"{mode} palette — untokenised colour is unaudited contrast",
         )
+    for value in sorted(set(page.text_fills)):
+        name = re.fullmatch(r"var\(\s*--([\w-]+)\s*\)", value.strip())
+        if value.strip().lower() in ("none", "transparent") or (name and name.group(1) in NEVER_TEXT):
+            rep.error("A2", f"text filled with {value.strip()} cannot be read on any background")
 
 
-def check_document(rep: Report, text: str) -> None:
-    """A4, A6, A7, C3 and the writing-mode ban — document-level checks."""
-    if not ALT_BLOCK_RE.search(text):
-        rep.error(
-            "A4",
-            'no prose alternative — expected an element with class="diagram-alt" '
-            "(see references/prose-alternative.md)",
-        )
-
-    anim = ANIM_RE.search(text)
-    if anim and not REDUCED_MOTION_RE.search(text):
+def check_motion(rep: Report, page: Page, css: str) -> None:
+    """A6: motion is off, not only mentioned, when the reader asks for less."""
+    plain, queries = split_media(css, "prefers-reduced-motion")
+    reduce = " ".join(v for q, v in queries.items() if "no-preference" not in q)
+    used = {m.group(1).lower() for m in MOTION_RE.finditer(plain + ";" + ";".join(page.inline_css))}
+    for kind in sorted(used):
+        if not re.search(rf"(?<![\w-]){kind}[\w-]*\s*:", reduce):
+            rep.error("A6", f"CSS {kind} with no prefers-reduced-motion guard that turns it off")
+    if page.smil and not re.search(r"display\s*:\s*none", reduce):
         rep.error(
             "A6",
-            f"animation present ({anim.group(1).strip()}) with no "
-            "prefers-reduced-motion guard",
+            f"<{page.smil[0]}> runs whatever the reader's motion setting — CSS cannot pause it, so hide "
+            "it with display: none in a prefers-reduced-motion: reduce block",
         )
 
-    if not CONTRAST_MORE_RE.search(text):
+
+def check_document(rep: Report, text: str, page: Page, css: str, template: bool) -> None:
+    """A4, A7, A8, A9, C3 and the writing-mode ban — document-level checks."""
+    written = [b for b in page.alt_blocks if b.strip()]
+    if not page.alt_found:
+        rep.error(
+            "A4",
+            'no prose alternative — expected a visible element with class="diagram-alt" '
+            "(see references/prose-alternative.md)",
+        )
+    elif not written:
+        rep.error("A4", "the prose alternative is empty")
+    elif not template and any(is_placeholder(b) for b in written):
+        rep.error("A4", "the prose alternative still holds the template's [placeholder] text")
+
+    if not CONTRAST_MORE_RE.search(css):
         rep.error("A7", "no prefers-contrast: more variant block")
+
+    for a in page.scrollers:
+        if a.get("tabindex") != "0" or a.get("role") != "region" or not a.get("aria-label", "").strip():
+            rep.error(
+                "A8",
+                'the .diagram-container scroller needs tabindex="0", role="region" and an aria-label, '
+                "or a keyboard cannot scroll it",
+            )
+            break
+
+    if not page.lang:
+        rep.error("A9", "<html> has no lang, so a screen reader guesses the language")
+    title = (page.title or "").strip()
+    if not title:
+        rep.error("A9", "the page has no <title>")
+    elif is_placeholder(title) and not template:
+        rep.error("A9", f"the page <title> is a placeholder: {title}")
+    zoom = page.viewport.lower().replace(" ", "")
+    limit = re.search(r"maximum-scale=([\d.]+)", zoom)
+    if re.search(r"user-scalable=(no|0)", zoom) or (limit and float(limit.group(1).strip(".") or 0) < 2):
+        rep.error("A9", "the viewport stops the reader zooming to 200%")
+    if page.unnamed_images:
+        rep.error("A9", f'{page.unnamed_images} <img> without alt (use alt="" when it is decoration)')
 
     nodes = len(NODE_RE.findall(text))
     if nodes > NODE_CEILING:
@@ -291,9 +528,17 @@ def check_document(rep: Report, text: str) -> None:
         rep.error("C7", "vertical writing-mode text is unreadable in diagrams")
 
 
-def lint(path: Path, tokens: dict[str, str], mode: str) -> Report:
+def lint(path: Path, tokens: dict[str, str], mode: str, template: bool = False) -> Report:
     rep = Report(path)
-    text = path.read_text(encoding="utf-8")
+    text = HTML_COMMENT_RE.sub("", path.read_text(encoding="utf-8"))
+    page = Page()
+    page.feed(text)
+    page.close()
+    css = CSS_COMMENT_RE.sub("", "\n".join(page.css))
+    css = CSS_URL_RE.sub(lambda m: m.group(0) if "#" in m.group(0)[:6] else "url()", css)
+    # Scripts hold the embedded source and the motion controller, not markup.
+    text = re.sub(r"(<script\b[^>]*>).*?(</script>)", r"\1\2", text, flags=re.S | re.I)
+    text = re.sub(r"(<style\b[^>]*>).*?(</style>)", r"\1\2", text, flags=re.S | re.I)
 
     blocks = svg_blocks(text)
     if not blocks:
@@ -301,41 +546,45 @@ def lint(path: Path, tokens: dict[str, str], mode: str) -> Report:
     for i, (attrs, body, _) in enumerate(blocks, start=1):
         if attrs.get("aria-hidden") == "true":
             continue
-        check_semantics(rep, attrs, body, i)
+        check_semantics(rep, attrs, body, i, template)
         check_font_sizes(rep, attrs, body, i)
         check_color_only(rep, body, i)
 
-    check_document(rep, text)
-    check_tokens(rep, text, tokens, mode)
+    check_document(rep, text + css, page, css, template)
+    check_motion(rep, page, css)
+    check_tokens(rep, page, css, tokens, mode)
     return rep
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("paths", nargs="+", type=Path)
     ap.add_argument("--brand", required=True)
     ap.add_argument("--mode", default="light", choices=["light", "dark"])
     ap.add_argument(
         "--warn-only", action="store_true", help="report but always exit 0"
     )
+    ap.add_argument(
+        "--template", action="store_true", help="accept unfilled [placeholders]; for the shipped templates only"
+    )
     args = ap.parse_args()
 
     tokens = load_brand(args.brand, args.mode)
 
     files = [p for p in args.paths if p.is_file()]
-    if not files:
-        print("error: no files to lint", file=sys.stderr)
-        return 2
+    missing = [p for p in args.paths if not p.is_file()]
+    for path in missing:
+        print(f"error: {path} is not a file, so it was not linted", file=sys.stderr)
 
     failed = 0
     for path in files:
-        rep = lint(path, tokens, args.mode)
+        rep = lint(path, tokens, args.mode, args.template)
         if rep.errors or rep.warnings:
             print(f"\n{path}")
             for e in rep.errors:
                 print(f"  FAIL {e}")
             for w in rep.warnings:
-                print(f"  warn {e if False else w}")
+                print(f"  warn {w}")
         else:
             print(f"ok   {path}")
         if rep.errors:
@@ -345,6 +594,8 @@ def main() -> int:
         f"\n{len(files)} file(s), {failed} failing "
         f"(brand={args.brand}, mode={args.mode})"
     )
+    if missing:
+        return 2
     if failed and not args.warn_only:
         return 1
     return 0

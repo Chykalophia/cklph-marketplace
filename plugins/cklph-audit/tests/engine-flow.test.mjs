@@ -9,6 +9,7 @@
 // see (this class shipped 0.3.0–0.3.2 as runtime bugs). No agent registry, no
 // tokens, no network. Exits non-zero on any conflict so it can gate a release.
 import fs from 'node:fs';
+import { fullScope } from './lib-scope.mjs';
 
 const ENGINE = new URL('../workflows/audit.workflow.js', import.meta.url);
 let src = fs.readFileSync(ENGINE, 'utf8');
@@ -278,7 +279,7 @@ if (!freshC.includes('A1')) { problems++; console.log(`  ✗ confirmed agent-con
 else console.log('  ✓ confirmed agent-config finding reaches the report');
 // C4: app code under a generic hooks/ dir (React hooks) is NOT in the agent-config scope, while
 // real agent hook dirs are. Uses the engine's own globMatch over the globs the job was handed.
-const globMatch = new Function(src.match(/function globMatch[\s\S]*?\n}\n/)[0] + '; return globMatch')();
+const globMatch = new Function(src.match(/\/\/ BEGIN SHARED GLOBS[\s\S]*?function globMatch[\s\S]*?\n}\n/)[0] + '; return globMatch')();
 const jobGlobs = (p) => { const m = p.match(/globs: (\[[^\]]*\])/); try { return m ? JSON.parse(m[1]) : []; } catch { return []; } };
 const acGlobs = jobGlobs(acPrompt);
 if (!acGlobs.length) { problems++; console.log('  ✗ could not read the agent-config job globs from its prompt'); }
@@ -461,13 +462,14 @@ console.log('\n=== SCENARIO E: ambiguity lens ===');
     a.config.units.list = JSON.parse(JSON.stringify(UNITS_E));
     Object.assign(a.config, JSON.parse(JSON.stringify(cfg)));
     if (path !== undefined) a.path = path;
+    a.scope = fullScope(a.config);
     const stub = async (prompt, opts = {}) => {
       const label = opts.label || '';
       calls.push({ label, prompt, schema: opts.schema });
       if (over[label] !== undefined) return typeof over[label] === 'function' ? over[label](prompt) : over[label];
       if (label.startsWith('verify:') && over.verify) return over.verify(prompt);
       if (label === 'recon:ambiguity') return { domain: 'ambiguity', denominators: [], seeds: SEEDS_E, safeControls: [] };
-      if (label.startsWith('review:')) return { findings: [], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0 } };
+      if (label.startsWith('review:')) return { findings: [], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, toolFailures: [], filesReviewed: ['docs/a.md'] } };
       if (label === 'synthesize:report') return { markdown: '# report', waves: [], counts: { critical: 0, high: 0, medium: 0, low: 0, info: 0 } };
       return agent(prompt, opts);
     };
@@ -477,7 +479,7 @@ console.log('\n=== SCENARIO E: ambiguity lens ===');
   };
   const globsOf = (p) => { const m = (p || '').match(/globs: (\[[^\]]*\])/); try { return m ? JSON.parse(m[1]) : []; } catch { return []; } };
   const skipOf = (p) => { const m = (p || '').match(/\(skip: (\[[^\]]*\])\)/); try { return m ? JSON.parse(m[1]) : []; } catch { return []; } };
-  const toolCmd = (p, mode) => ((p || '').match(new RegExp('`([^`]*ambiguity\\.sh ' + mode + ' [^`]*)`')) || [])[1] || '';
+  const toolCmd = (p, mode) => ((p || '').match(new RegExp('`([^`]*ambiguity\\.sh" ' + mode + ' [^`]*)`')) || [])[1] || '';
   const toolArgs = (cmd) => { const o = { ex: [], globs: [] }; for (const m of cmd.matchAll(/(--exclude )?'([^']*)'/g)) (m[1] ? o.ex : o.globs).push(m[2]); return o; };
   const block = (p, name) => { const s = (p || '').split(`\n${name}:\n`)[1]; if (s === undefined) return undefined; try { return JSON.parse(s.split('\n\n')[0]); } catch { return undefined; } };
   const findingOf = (p) => { const m = (p || '').match(/FINDING:\s*(\{[\s\S]*\})/); try { return m ? JSON.parse(m[1]) : {}; } catch { return {}; } };
@@ -544,16 +546,16 @@ console.log('\n=== SCENARIO E: ambiguity lens ===');
   else ok('prose-policy globs scoped to packages/app/ with no ./ or // artefacts');
   const c4 = toolCmd(p4, 'prose'), t4 = toolArgs(c4);
   // kills: the reviewer running the tool from the repo root, or with the scoped globs
-  if (!p4.includes('TOOL ROOT: `packages/app`') || !c4.includes('ambiguity.sh prose packages/app ') || !t4.globs.includes('**/SECURITY.md') || c4.includes('packages/app/**/SECURITY.md')) fail(`prose tool command not rooted at packages/app with unscoped globs: ${JSON.stringify(c4)}`);
+  if (!p4.includes('TOOL ROOT: `packages/app`') || !c4.includes('ambiguity.sh" prose packages/app ') || !t4.globs.includes('**/SECURITY.md') || c4.includes('packages/app/**/SECURITY.md')) fail(`prose tool command not rooted at packages/app with unscoped globs: ${JSON.stringify(c4)}`);
   else ok('prose prompt: TOOL ROOT `packages/app`, `ambiguity.sh prose packages/app … **/SECURITY.md` (unscoped)');
   // kills: passing config.ignore to the tool verbatim (repo-relative) or dropping it
   if (!t4.ex.includes('gen/**') || t4.ex.some(g => g.startsWith('other/') || g.startsWith('packages/app/'))) fail(`tool excludes not rebased onto TOOL ROOT: ${JSON.stringify(t4.ex)}`);
   else ok('config.ignore rebased for the tool: gen/** in, other/** out');
   // kills: the contract command (or recon) using a different root/globs than the review prose command
-  if (!toolCmd(p4, 'contract').includes('ambiguity.sh contract packages/app ') || !r4.prompt('recon:ambiguity').includes('TOOL ROOT: `packages/app`') || !r4.prompt('recon:ambiguity').includes(c4)) fail('contract command or recon not rooted at the same TOOL ROOT / prose command');
+  if (!toolCmd(p4, 'contract').includes('ambiguity.sh" contract packages/app ') || !r4.prompt('recon:ambiguity').includes('TOOL ROOT: `packages/app`') || !r4.prompt('recon:ambiguity').includes(c4)) fail('contract command or recon not rooted at the same TOOL ROOT / prose command');
   else ok('contract command and recon:ambiguity use the same TOOL ROOT and prose command');
   // kills: an unscoped run with an empty or repo-absolute tool root
-  if (!r0.prompt(POL).includes('TOOL ROOT: `.`') || !toolCmd(r0.prompt(POL), 'prose').includes('ambiguity.sh prose . ')) fail('unscoped run: TOOL ROOT is not `.`');
+  if (!r0.prompt(POL).includes('TOOL ROOT: `.`') || !toolCmd(r0.prompt(POL), 'prose').includes('ambiguity.sh" prose . ')) fail('unscoped run: TOOL ROOT is not `.`');
   else ok('unscoped run: TOOL ROOT is `.`');
 
   // AC-025: quick mode samples units, never the prose jobs
@@ -726,7 +728,7 @@ console.log('\n=== SCENARIO E: ambiguity lens ===');
   // kills: the code-job command losing its D25 rebase (scoped unit globs from TOOL ROOT match nothing)
   const r10 = await runE({ path: 'packages/app/', cfg: { ambiguity: { code: true }, units: { autoInfer: false, list: [{ key: 'app', title: 'App', globs: ['packages/app/lib/**'], riskScore: 0.5 }] } } });
   const c10 = toolCmd(r10.prompt('review:app:ambiguity'), 'code');
-  if (!c10.includes("ambiguity.sh code packages/app 'lib/**'") || c10.includes('packages/app/lib')) fail(`scoped code-job command not rebased: ${JSON.stringify(c10)}`);
+  if (!c10.includes(`ambiguity.sh" code packages/app 'lib/**'`) || c10.includes('packages/app/lib')) fail(`scoped code-job command not rebased: ${JSON.stringify(c10)}`);
   else ok("scoped code job: ambiguity.sh code packages/app 'lib/**'");
 
   // kills: case-sensitive policy defaults (a lowercase docs/security.md reached no prose job)
@@ -877,7 +879,7 @@ console.log('\n=== SCENARIO E: ambiguity lens ===');
   const rCR = await runE({
     over: {
       ...RS,
-      [POL]: { findings: [mkF('RF1', 'low', { line: 5 }), mkF('RF2', 'medium', { line: 6 })], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0 } },
+      [POL]: { findings: [mkF('RF1', 'low', { line: 5 }), mkF('RF2', 'medium', { line: 6 })], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, filesReviewed: ['SECURITY.md'] } },
       verify: () => ({ refuted: true, reason: 'one reading only: the clause names its subject' }),
     },
   });
@@ -897,7 +899,7 @@ console.log('\n=== SCENARIO E: ambiguity lens ===');
 
   // TOOL-FAILURE CLEAN — kills: a run whose every reviewer said its recall tool scanned nothing
   // ("target not found") was written up as "result: clean ... reviewers raised nothing".
-  const dead = { findings: [], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, toolFailures: ['ambiguity.sh: target not found, nothing scanned'] } };
+  const dead = { findings: [], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, filesReviewed: ['docs/a.md'], toolFailures: ['ambiguity.sh: target not found, nothing scanned'] } };
   const rTF = await runE({ over: { [POL]: dead } });
   const tfr = rTF.res?.cleanReport || '';
   if (rTF.res?.report !== null) fail(`tool-failure probe produced a findings report (${JSON.stringify(rTF.res?.report)}), want the no-findings path`);
@@ -909,13 +911,13 @@ console.log('\n=== SCENARIO E: ambiguity lens ===');
   const dr = rDead.res?.cleanReport || '';
   if (!/result: incomplete/.test(dr) || !/reviewer returned nothing/.test(dr)) fail(`a dead reviewer still reads as clean: ${JSON.stringify(dr.slice(0, 300))}`);
   else ok('a reviewer that returned nothing makes the run result: incomplete and names the unit');
-  // partial coverage is reported but does not flip a clean run to incomplete
-  const part = { findings: [], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, toolFailures: [], partial: ['skipped docs/legacy.md: not valid UTF-8'] } };
+  // partial coverage is neither clean nor a failure
+  const part = { findings: [], ruleChecks: [], coverage: { seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, toolFailures: [], filesReviewed: ['docs/a.md'], partial: ['skipped docs/legacy.md: not valid UTF-8'] } };
   const rPart = await runE({ over: { [POL]: part } });
   const prr = rPart.res?.cleanReport || '';
-  if (!/result: clean/.test(prr) || !/## Partially checked \(1\)/.test(prr) || !/not valid UTF-8/.test(prr) || (rPart.res?.partialCoverage ?? []).length !== 1)
+  if (!/result: partial/.test(prr) || !/## Partially checked \(1\)/.test(prr) || !/not valid UTF-8/.test(prr) || (rPart.res?.partialCoverage ?? []).length !== 1)
     fail(`partial coverage is lost or flips the run: ${JSON.stringify(prr.slice(0, 400))}`);
-  else ok('partial coverage stays result: clean, lists what was skipped, and returns partialCoverage');
+  else ok('partial coverage gives result: partial, lists what was skipped, and returns partialCoverage');
   if (!/result: clean/.test(r0.res?.cleanReport || '') || /Not checked: tool failures/.test(r0.res?.cleanReport || '') || (r0.res?.toolFailures ?? []).length)
     fail('paired: a truly clean run lost result: clean or gained a tool-failure section');
   else ok('paired: a truly clean run stays result: clean with no tool-failure section');

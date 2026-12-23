@@ -2,9 +2,9 @@
 
 A Chykalophia fork of [`cathrynlavery/diagram-design`](https://github.com/cathrynlavery/diagram-design)
 (MIT), turning a single-skin personal diagramming skill into a multi-brand
-agency tool with mechanically enforced accessibility.
+agency tool with scripted accessibility checks.
 
-Forty-one visual types, built as deliverables: every diagram ships as SVG and
+Forty-six visual types, built as deliverables: every diagram ships as SVG and
 PNG (and GIF/MP4 when animated) for docs, slides and client email, plus a
 self-contained HTML page. Imports draw.io, Mermaid and Excalidraw sources.
 
@@ -18,7 +18,7 @@ self-contained HTML page. Imports draw.io, Mermaid and Excalidraw sources.
 | **Client safety** | First-run gate, once per project | A named client with no brand file **stops the run**. No fallback to house colours, ever. |
 | **Per-repo brand** | `.diagram-design` profile marker, ignored if invalid | `.cklph-diagram` marker (`brand: <slug>`) at a client repo's root; an invalid one **refuses** |
 | **Colour** | One accent, one series palette | Categorical / sequential / diverging scales, each AA-verified, each with a mandatory non-colour cue |
-| **Accessibility** | Contrast checked at onboarding; SVG title/desc linted | Eight rules (A1–A8), most enforced by `lint-a11y.py`, which fails the build |
+| **Accessibility** | Contrast checked at onboarding; SVG title/desc linted | Nine rules (A1–A9). `lint-a11y.py` and the browser check fail on what a script can measure; a person reviews the rest, and a pass is not a WCAG conformance claim |
 | **Cognitive load** | Density budget | Nine rules (C1–C9) — predictable grammar, one reading order, node ceiling, no crossing lines |
 | **Type sizes** | 7–9px mono labels | 12px floor, enforced |
 | **Themes** | One look | 23 opt-in themes for geometry, chrome and density, plus a 10-file component library; the brand always keeps colour and typefaces |
@@ -56,8 +56,13 @@ cd cklph-marketplace/plugins/cklph-diagram
 ./install.sh              # -> ~/.claude/skills/cklph-diagram
 ./install.sh --bundle     # -> cklph-diagram.skill, for claude.ai upload
 ./install.sh --dir <path> # -> somewhere else
-./install.sh --uninstall
+./install.sh --uninstall  # refuses while the skill folder holds a client brand
 ```
+
+`--uninstall` stops when the installed copy holds a brand file that exists
+nowhere else. Move that file to the brands directory first, or add
+`--delete-brands` to remove it as well. `--bundle` packs only the skill's own
+files, and never a client brand.
 
 Requires Python 3 (standard library only — no pip install, no dependencies).
 
@@ -86,6 +91,15 @@ python3 scripts/lint-a11y.py out/*-cklph-light.html --brand cklph
 # everything above, for every live brand, plus the refusal path
 ./scripts/verify.sh
 ```
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/cklph-diagram:export-diagram` | Export a diagram to SVG, PNG and, when it has steps, GIF or MP4 |
+| `/cklph-diagram:import-drawio` | Redraw a draw.io file |
+| `/cklph-diagram:import-excalidraw` | Redraw an Excalidraw board |
+| `/cklph-diagram:import-mermaid` | Redraw Mermaid, from a `.mmd` file or a Markdown fence |
 
 ## The registry
 
@@ -167,8 +181,13 @@ scripts/
 ├── export.py                   SVG, PNG, and GIF/MP4 from the source's steps
 ├── diagram_source.py           validate / embed / match / diff the JSON source
 ├── browser_check.py            measured in headless Chrome at 1440px and 375px
-├── test-check.py               24 planted defects + 3 warnings, each caught at the right gate
-├── test-tools.py               30 outcome tests for scaffold, layout and export
+├── page_guard.py               opens a page in Chrome with nothing allowed to run or load
+├── test-check.py               planted defects, each caught at the right gate
+├── test-lint.py                planted accessibility defects, each caught by the right rule
+├── test-tools.py               outcome tests for scaffold, layout, safety and export
+├── test-extractors.py          the draw.io, Excalidraw and Mermaid importers
+├── test-page-guard.py          hostile pages: refused by the checker, harmless in Chrome without it
+├── verify-contrast.py          text contrast of every shipped page, measured in Chrome
 ├── self_check.py               single-file safety + accessible-SVG contract
 ├── verify-export.py            an SVG export keeps the brand's tokens and fonts
 ├── verify-geometry.py          label masks never clipped by a later node
@@ -182,7 +201,6 @@ scripts/
 ├── build-ui-explorations.py    gallery/ui (demos 11-21)
 ├── build-line-lab.py           gallery/ui/22-line-lab.html
 ├── check-themes.py             every theme's fallback palette passes AA
-├── fix-mojibake.py             one-off encoding repair utility
 └── verify.sh                   the whole gate
 
 gallery/                        every theme and component, rendered (repo only)
@@ -195,9 +213,16 @@ SVG by hand against the references — the harness is not a diagram generator.
 
 ## Status
 
+**The shipped examples do not yet meet the brand lint.** All 167
+`assets/example-*.html` files and all 59 gallery pages fail `lint-a11y.py`. The
+examples have labels under 12px, no prose alternative, no high-contrast variant
+and colours that are not brand tokens. Their text contrast does meet AA, and
+`verify.sh` holds it there. Use them to study layout. Do not publish one or copy
+its values.
+
 Phase 1 of the scoping spec is complete and verified, and the skill is synced
-with upstream 2.6.46. Phases 2–4 (a11y hardening across the 167 inherited
-example assets, the orthogonal connector routing engine, and the remaining new
+with upstream 2.6.46. Phases 2–4 (the rest of the a11y hardening across the 167 inherited
+example assets, whose text contrast is done, the orthogonal connector routing engine, and the remaining new
 chart types) are not started — see [`FORK-NOTES.md`](FORK-NOTES.md), which
 records what is measured rather than estimated.
 
@@ -211,7 +236,7 @@ Forked from [`cathrynlavery/diagram-design`](https://github.com/cathrynlavery/di
 design system, the original 41 visual types, the semantic patterns, the import extractors,
 and the taste gate come from. This fork adds
 the five planning types (sitemap, wireframe, accountability map, scope tiers, scope boundary),
-the multi-brand registry and its refusal path, mechanically enforced accessibility,
+the multi-brand registry and its refusal path, scripted accessibility checks,
 the cognitive-load rules, and CI. What changed and why is recorded in
 [`FORK-NOTES.md`](FORK-NOTES.md).
 

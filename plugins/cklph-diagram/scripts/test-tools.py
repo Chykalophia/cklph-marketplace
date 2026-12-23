@@ -10,8 +10,10 @@ Each case asserts what the tool produced or refused, not that a code path ran.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import importlib.util
+import io
 import json
 import re
 import shutil
@@ -167,6 +169,24 @@ def test_layout() -> None:
          not boxed["edges"][0].get("points") and any("by hand" in n for n in notes), notes)
 
 
+    looped = fixture()
+    looped["edges"][0].pop("points")
+    looped["edges"].append({"id": "retry", "from": "worker", "to": "worker"})
+    notes = layout.route(looped)
+    case("route leaves a self-loop for the author and routes the rest",
+         looped["edges"][0].get("points") and any("retry" in n and "by hand" in n for n in notes), notes)
+
+
+def test_paths() -> None:
+    want = [(0, 0), (40, 0), (40, 40)]
+    for d in ("M0 0 H40 V40", "m0,0 l40,0 l0,40", "M 0 0 L 32 0 Q 40 0 40 8 L 40 40", "M0 0h32a8 8 0 0 1 8 8v32",
+              "M0 0 L32 0 C36 0 40 4 40 8 T40 40"):
+        got = ds.path_points(d)
+        away = max(ds._farthest(got, want), ds._farthest(want, got))[0]
+        case(f"path_points follows {d}", got[0] == (0, 0) and got[-1] == (40, 40) and away < ds.ROUTE_TOLERANCE, got)
+    case("path_points finds nothing in an empty path", ds.path_points("") is None and ds.path_points("M 1 1") is None)
+
+
 def test_decision_and_steps() -> None:
     src = fixture()
     src["nodes"].append({"id": "ok", "kind": "decision", "label": "Valid?", "sublabel": "schema",
@@ -195,6 +215,93 @@ def test_decision_and_steps() -> None:
     html = html.replace('<g data-node="intake">', '<g data-node="intake" data-motion-item data-step="1">', 1)
     codes = {f.code for f in ds.match(src, html).errors}
     case("a drawn step matching the source passes", "step" not in codes, codes)
+
+
+RUNS = "<script>document.title='ran'</script>"
+# Markup that a browser runs or loads from a page the checker once read as inert.
+UNSAFE = {
+    "a script inside an SVG style": f"<style>{RUNS}</style>",
+    "an img onerror inside an SVG style": "<style><img src=x onerror=alert(1)></style>",
+    "a script inside an SVG title": f"<title>{RUNS}</title>",
+    "a style after a stray end tag": f"<foreignObject><div></svg></div></foreignObject><style>{RUNS}</style>",
+    "a script after an ambiguous comment": f"<!--> {RUNS} -->",
+    "a script after a --!> comment end": f"<!-- --!> {RUNS} -->",
+    "a script in a CDATA section": f"<![CDATA[ > {RUNS} ]]>",
+    "a set that rewrites a link": '<a href="#x"><set attributeName="href" to="javascript:alert(1)"/></a>',
+    "an iframe": '<iframe src="other.html"></iframe>',
+    "an SVG document behind a link": '<a href="data:image/svg+xml,%3Csvg/%3E">x</a>',
+    "a repeated href": '<a href="javascript:alert(1)" href="#ok">x</a>',
+}
+
+
+def test_safety(tmp: Path) -> None:
+    clean = bx.render(fixture(), "light")
+    path = tmp / "unsafe.html"
+
+    def refused(name: str, page: str) -> None:
+        assert page != clean, name
+        path.write_text(page, encoding="utf-8")
+        check_run = run(str(SCRIPTS / "self_check.py"), str(path))
+        case(f"self_check refuses {name}", check_run.returncode == 1, check_run.stdout[-300:])
+        svg = path.with_suffix(".svg")
+        svg.unlink(missing_ok=True)
+        for tool in (("export_svg.py", str(path)), ("export.py", str(path), "--svg")):
+            r = run(str(SCRIPTS / tool[0]), *tool[1:])
+            case(f"{tool[0]} refuses {name}", r.returncode != 0 and not svg.exists() and "safety" in r.stderr,
+                 r.stdout + r.stderr)
+
+    path.write_text(clean, encoding="utf-8")
+    r = run(str(SCRIPTS / "self_check.py"), str(path))
+    case("self_check passes the clean page", r.returncode == 0, r.stdout)
+    for name, payload in UNSAFE.items():
+        refused(name, clean.replace("</defs>", "</defs>" + payload, 1))
+    refused("a meta refresh", clean.replace("</title>", '</title><meta http-equiv="refresh" content="0;url=x">', 1))
+
+
+def test_svg_css() -> None:
+    import export_svg
+    css = ("<style>/* a */ :root { --muted: #444444; } .q::after { content: '}'; }"
+           "@media (prefers-contrast: more) { :root { --muted: #000000; } }"
+           "@media print { :root { --muted: #111111; } body { margin: 0; } }"
+           "@media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; } }"
+           "@keyframes dash { from { opacity: 0; } to { opacity: 1; } }</style>")
+    rules = dict(export_svg.css_rules(export_svg.diagram_css_from_html(css, "r")))
+    case("the exported base token is the brand's, not the high-contrast one",
+         rules.get("#r") == "--muted: #444444;", rules)
+    case("the high-contrast tokens stay inside their media query",
+         "#r { --muted: #000000; }" in rules.get("@media (prefers-contrast: more)", ""), rules)
+    case("print rules stay inside their media query, without page layout",
+         rules.get("@media print") == "#r { --muted: #111111; }", rules)
+    case("the reduced-motion guard reaches the exported drawing",
+         "#r *" in rules.get("@media (prefers-reduced-motion: reduce)", ""), rules)
+    case("keyframes are exported whole", "from { opacity: 0; }" in rules.get("@keyframes dash", ""), rules)
+
+
+def test_dotted_names(tmp: Path) -> None:
+    case("scaffold keeps a dotted slug", scaffold.file_for(Path("arch.v2.json"), "light", "light").name == "arch.v2.html"
+         and scaffold.file_for(Path("arch.v2.json"), "dark", "light").name == "arch.v2-dark.html")
+    page = bx.render(fixture(), "light")
+    for name in ("dotted.html", "dotted.sketch.html"):
+        (tmp / name).write_text(page, encoding="utf-8")
+    (tmp / "dotted.svg").write_text("the clean export", encoding="utf-8")
+    r = run(str(SCRIPTS / "export.py"), str(tmp / "dotted.sketch.html"), "--svg")
+    case("exporting foo.sketch.html leaves foo.svg alone",
+         r.returncode == 0 and (tmp / "dotted.svg").read_text() == "the clean export"
+         and (tmp / "dotted.sketch.svg").is_file(), r.stdout + r.stderr)
+
+
+def test_failed_chrome(tmp: Path) -> None:
+    page = tmp / "stale.html"
+    page.write_text(bx.render(fixture(), "light"), encoding="utf-8")
+    old = tmp / "stale.png"
+    old.write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + (784 * 2).to_bytes(4, "big") + (480 * 2).to_bytes(4, "big"))
+    before = old.read_bytes()
+    chrome = tmp / "chrome-that-crashes"
+    chrome.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    chrome.chmod(0o755)
+    r = run(str(SCRIPTS / "export.py"), str(page), "--png", env={"CHROME": str(chrome)})
+    case("a crashed Chrome is a failed export, not an old PNG reported as new",
+         r.returncode != 0 and "wrote" not in r.stdout and old.read_bytes() == before, r.stdout + r.stderr)
 
 
 def test_export(tmp: Path) -> None:
@@ -269,16 +376,104 @@ def test_fonts(tmp: Path) -> None:
     case("non-font data in CSS is still rejected", sc.returncode != 0, sc.stdout[-200:])
 
 
+def test_export_comments() -> None:
+    """HTML allows "--" inside a comment and XML does not, and template.html has one."""
+    import export_svg
+
+    refused = []
+    for page in sorted((SCRIPTS.parent / "assets").glob("template*.html")):
+        try:
+            export_svg.export_svg_document(page.read_text(encoding="utf-8"), page)
+        except ValueError as exc:
+            refused.append(f"{page.name}: {exc}")
+    case("every shipped template exports to SVG", not refused, refused[:2])
+    drop = export_svg.drop_xml_invalid_comments
+    case("only comments that XML refuses are dropped", drop("<g><!-- a -- b --><!-- keep --></g>") == "<g><!-- keep --></g>")
+    case("a comment marker inside an attribute stays", drop('<g a="<!-- x -- y -->"/>') == '<g a="<!-- x -- y -->"/>')
+
+
+def test_contrast_gate_covers_every_page() -> None:
+    spec = importlib.util.spec_from_file_location("verify_contrast", ROOT / "scripts/verify-contrast.py")
+    vc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(vc)
+    pages = {p for d in ("gallery", "skills/diagram/assets") for p in (ROOT / d).rglob("*.html")}
+    missed = sorted(str(p.relative_to(ROOT)) for p in pages - set(vc.shipped()))
+    case("the contrast gate measures every page in the gallery and the assets", bool(pages) and not missed,
+         f"{len(missed)} left out: {missed[:3]}")
+
+    # Text that is large at 1440px and small on a phone needs the higher ratio there.
+    seen = []
+
+    def measure(chrome, html, width, page_scripts=False):
+        seen.append(width)
+        if width == 375:
+            return {"read": 1, "faint": [{"s": "5/5", "ratio": 3.66, "known": True, "need": 4.5}]}
+        return {"read": 1, "faint": []}
+
+    checker = vc.browser_check
+    real = checker.measure, checker.find_chrome
+    checker.measure, checker.find_chrome = measure, lambda: "chrome"
+    said = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(said):
+            code = vc.main([str(vc.ASSETS / "template.html")])
+    finally:
+        checker.measure, checker.find_chrome = real
+    case("the contrast gate fails on text that is too faint only on a phone",
+         code == 1 and sorted(seen) == [375, 1440] and "@375px" in said.getvalue(), f"{code} {seen} {said.getvalue()}")
+
+
+def test_soft_colour() -> None:
+    """One page, one soft colour: strokes and arrowheads must not keep a paler one than the text."""
+    stale = [p.name for p in sorted((SCRIPTS.parent / "assets").glob("example-*.html"))
+             if re.search(r"(?<!--side-stroke:)#(?:7a8399|8e98ac)\b", p.read_text(encoding="utf-8"))]
+    case("the shipped examples draw soft lines in the soft colour of their text", not stale, stale[:3])
+
+
+def test_scroller_keys() -> None:
+    """A focused scroller keeps its arrow keys while there is something to scroll to."""
+    import browser_check
+    import page_guard
+    import self_check
+
+    probe = """
+    const root = document.querySelector('[data-motion-root]'), box = root.querySelector('.diagram-container, .diagram-wrap');
+    const press = (on, key) => {
+      const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      on.dispatchEvent(e);
+      return [e.defaultPrevented, +root.dataset.stepCurrent];
+    };
+    press(root, 'Home');
+    report({ box: press(box, 'ArrowRight'), root: press(root, 'ArrowRight') });
+    """
+    chrome = browser_check.find_chrome()
+    for page in ("template-motion.html", "example-queue-animated.html"):
+        html = (SCRIPTS.parent / "assets" / page).read_text(encoding="utf-8")
+        for width, want in ((375, {"box": [False, 0], "root": [True, 1]}), (1440, {"box": [True, 1], "root": [True, 2]})):
+            got, err = page_guard.evaluate(chrome, html, probe, width=width, height=900, window=(1440, 900), timeout=60,
+                                           allow=self_check.controller_hashes(html))
+            case(f"arrow keys on the scroller of {page} at {width}px", got == want, f"{got} {err[-200:]}")
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
         test_scaffold(tmp)
         test_motion(tmp)
         test_layout()
+        test_paths()
         test_decision_and_steps()
         test_fonts(tmp)
+        test_safety(tmp)
+        test_svg_css()
+        test_export_comments()
+        test_contrast_gate_covers_every_page()
+        test_soft_colour()
+        test_dotted_names(tmp)
+        test_failed_chrome(tmp)
         if not STATIC:
             test_export(tmp)
+            test_scroller_keys()
     print(f"\n{'all cases pass' if not failures else f'{len(failures)} case(s) failed'}")
     return 1 if failures else 0
 

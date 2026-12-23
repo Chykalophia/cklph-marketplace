@@ -1,0 +1,3 @@
+# GitHub requests this review on every non-draft pull request. It blocks merging only when branch protection
+# on main requires code-owner review.
+*  @PiotrKrzyzek

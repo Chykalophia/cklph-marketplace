@@ -59,7 +59,9 @@ function sandbox() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cklph-soft404-'));
   const bin = path.join(root, 'bin');
   const tmp = path.join(root, 'tmp');
-  fs.mkdirSync(bin); fs.mkdirSync(tmp);
+  // The audited dir is apart from bin: dast.sh ignores PATH entries inside the audited tree.
+  const app = path.join(root, 'app');
+  fs.mkdirSync(bin); fs.mkdirSync(tmp); fs.mkdirSync(app);
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));
   // fake ffuf: reports three hits on the origin it was handed with -u
   fs.writeFileSync(path.join(bin, 'ffuf'), [
@@ -69,9 +71,9 @@ function sandbox() {
     'for p in admin .env backup; do echo "{\\"status\\":200,\\"length\\":1,\\"url\\":\\"$O/$p\\"}"; done',
   ].join('\n'), { mode: 0o755 });
   const run = (args, env = {}) => spawnSync('/bin/bash', [path.join(TOOLS, 'dast.sh'), ...args], {
-    encoding: 'utf8', cwd: root, env: { PATH: `${bin}:/usr/bin:/bin`, HOME: root, TMPDIR: tmp, ...env },
+    encoding: 'utf8', cwd: app, env: { PATH: `${bin}:/usr/bin:/bin`, HOME: root, TMPDIR: tmp, ...env },
   });
-  return { root, tmp, run, done: () => fs.rmSync(root, { recursive: true, force: true }) };
+  return { root, app, tmp, run, done: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
 
 const hits = out => out.split('\n').filter(l => l.trim()).map(l => JSON.parse(l)).filter(f => f.tool === 'ffuf').map(f => new URL(f.url).pathname);
@@ -94,10 +96,10 @@ console.log('dast.sh with a soft-404 host');
     const copy = path.join(sb.root, 'tools');
     fs.cpSync(TOOLS, copy, { recursive: true });
     const src = fs.readFileSync(path.join(copy, 'dast.sh'), 'utf8');
-    const noFilter = src.replace('then node "$SCRIPT_DIR/soft404.mjs" filter "$BASELINE_FILE"; else cat; fi', 'then cat; else cat; fi');
+    const noFilter = src.replace('| node "$SCRIPT_DIR/soft404.mjs" filter "$BASELINE_FILE"', '| cat');
     ok(noFilter !== src, 'teeth: the filter line was found and disabled in a copy');
     fs.writeFileSync(path.join(copy, 'dast.sh'), noFilter);
-    const r2 = spawnSync('/bin/bash', [path.join(copy, 'dast.sh'), '.', origin], { encoding: 'utf8', cwd: sb.root, env: { PATH: `${path.join(sb.root, 'bin')}:/usr/bin:/bin`, HOME: sb.root, TMPDIR: sb.tmp } });
+    const r2 = spawnSync('/bin/bash', [path.join(copy, 'dast.sh'), '.', origin], { encoding: 'utf8', cwd: sb.app, env: { PATH: `${path.join(sb.root, 'bin')}:/usr/bin:/bin`, HOME: sb.root, TMPDIR: sb.tmp } });
     ok(hits(r2.stdout).length === 3, `teeth: without the filter all 3 hits are reported (${hits(r2.stdout).length})`);
     sb.done();
   } finally {

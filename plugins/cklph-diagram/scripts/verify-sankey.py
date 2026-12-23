@@ -3,7 +3,7 @@
 
 A sankey's claim is that **ribbon width is volume and volume is conserved**.
 Every way of breaking that claim renders perfectly. Nothing errors, nothing
-disappears, and no existing gate would notice: `lint-skin.py` reads colors,
+disappears, and no existing gate would notice: `lint-a11y.py` reads colors,
 fonts and the a11y contract; `verify-geometry.py` reads label masks against
 later-painted nodes. Neither compares a ribbon against the number printed
 beside it, and neither adds up what enters a node against what leaves it.
@@ -413,8 +413,8 @@ def stroke_width_px(attrs: dict) -> tuple[float | None, str | None]:
 def fill_alpha(value: str) -> tuple[float | None, str | None]:
     """Alpha of a CSS colour, or a reason it cannot be read. None means opaque.
 
-    Written once, for every syntax, because writing it per-syntax is how this
-    file came to reject `rgb(235 108 54 / 0.16)` while accepting `#eb6c3600`.
+    One reader for every syntax, so `rgb(235 108 54 / 0.16)` and `#eb6c3600`
+    get the same answer.
     """
     colour = value.strip().lower()
     if not colour:
@@ -736,7 +736,7 @@ def attach_values(source: str, bars: list[Bar], findings: list[str], name: str) 
 ALLOWED_TAGS = frozenset((
     # page chrome
     "html", "head", "meta", "title", "link", "style", "body",
-    "div", "h1", "h3", "p", "span",
+    "div", "h1", "h2", "h3", "p", "span",
     # the figure
     "svg", "g", "desc", "defs", "pattern", "circle", "rect", "path", "line", "text",
 ))
@@ -745,10 +745,10 @@ SVG_TAGS = frozenset((
     "line", "text",
 ))
 ALLOWED_ATTRS = frozenset((
-    "aria-labelledby", "charset", "class", "content", "cx", "cy", "d", "fill",
+    "aria-label", "aria-labelledby", "charset", "class", "content", "cx", "cy", "d", "fill",
     "font-family", "font-size", "font-style", "font-weight", "height", "href", "id", "lang",
     "letter-spacing", "name", "opacity", "patternunits", "r", "rel", "role",
-    "rx", "stroke", "stroke-width", "text-anchor", "viewbox", "width",
+    "rx", "stroke", "stroke-width", "tabindex", "text-anchor", "viewbox", "width",
     "x", "x1", "x2", "xmlns", "y", "y1", "y2",
     # documented in references/type-sankey.md, unused by the shipped example
     "fill-opacity", "stroke-dasharray", "stroke-opacity", "stroke-linecap",
@@ -818,12 +818,9 @@ def certify_readable(name: str, source: str) -> list[str]:
                                "own — a transform written without the word, rescaling "
                                "every ribbon under it while the coordinates stay as "
                                "authored")
-        # Every coordinate and size, read through the one length parser. These
-        # used to be read where they were needed - with a bare float() in one
-        # place, wrapped in `except ValueError: continue` - so `<text x="528px">`
-        # is legal SVG that renders exactly where it says, and the label was
-        # silently dropped from validation instead. A value this checker cannot
-        # read is a check it is not performing, and the file still passed.
+        # Every coordinate and size goes through the one length parser. A value
+        # it cannot read is refused, because a skipped value is a check that did
+        # not run. `<text x="528px">` is legal SVG, so units are read as well.
         full_bleed_size = (attrs.get("width", "").strip() == "100%"
                            and attrs.get("height", "").strip() == "100%")
         for geometric in GEOMETRIC_ATTRS:

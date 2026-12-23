@@ -287,10 +287,14 @@ website, is not ours to do.
 
 ## Not started
 
-**Phase 2 — a11y hardening across the inherited example assets.** A1–A8 and
+**Phase 2 — a11y hardening across the inherited example assets.** A1–A9 and
 C1–C9 are written and enforced on new output, but the inherited `type-*.md`
 references and the pre-baked `assets/example-*.html` files still carry upstream's
-conventions (7–9px labels, `series-*` tokens, single-skin hexes).
+conventions (7–9px labels, `series-*` tokens, single-skin hexes). Their text
+contrast is held at AA as far as `verify-contrast.py` can measure it: it opens every
+shipped page, the gallery included, in Chrome at 1440px and 375px, and `verify.sh`
+fails on a regression. It does not see filters, masks or blend modes, it skips
+`aria-hidden` text in an SVG, and `ALLOW_NO_BROWSER=1` skips the measurement.
 
 Measured, not estimated — `lint-a11y.py assets/example-*.html --brand cklph`,
 after the upstream sync (it was 100 files at the original fork):
@@ -298,13 +302,13 @@ after the upstream sync (it was 100 files at the original fork):
 ```
 167 file(s), 167 failing
 
-2220  A2  untokenised colour (single-skin hexes)
+2487  A2  untokenised colour (single-skin hexes)
  601  A5  below the 12px rendered floor
  167  A7  no prefers-contrast: more variant
  167  A4  no prose alternative
 ```
 
-Every inherited example fails. The sync cleared the old A6 and A3 failures. A4 and A7 are the cheap bulk — they are per-file
+Every inherited example fails. The sync cleared the old A6 and A3 failures. A2 here means "not a brand token", not low contrast. A4 and A7 are the cheap bulk — they are per-file
 boilerplate and could be scripted. A2 is mechanical once each example is
 re-rendered from a brand. A5 is the one that needs judgement: dropping 8px to
 12px changes layouts, and some of those diagrams are over budget at the larger
@@ -315,8 +319,8 @@ viewBox scaling, so an 8px label in a 1000-unit viewBox displayed at 720px is
 reported at 5.8px. Authored size is not the thing readers experience.
 
 `template.html`, `template-dark.html` and `template-motion.html` lint clean and
-are gated in `verify.sh`. `template-full.html`'s baked-in sample diagram (upstream
-hexes, 9px labels) is still in the backlog — SKILL.md §10 says to replace its SVG
+are gated in `verify.sh`. `template-full.html`'s baked-in sample diagram (7 to
+9px labels) is still in the backlog — SKILL.md §10 says to replace its SVG
 body wholesale. The `example-*.html` files are the rest of it. They are reference reading
 rather than the copy path, which is why this is Phase 2 and not a release
 blocker.

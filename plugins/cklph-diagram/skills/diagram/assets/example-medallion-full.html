@@ -9,7 +9,7 @@
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
       --paper: #f5f5f5; --paper-2: #ececec; --ink: #2d3142; --muted: #4f5d75;
-      --soft: #7a8399; --rule: rgba(45,49,66,0.12); --accent: #eb6c36;
+      --soft: #5d6579; --rule: rgba(45,49,66,0.12); --accent: #eb6c36;
       --accent-tint: rgba(235,108,54,0.08); --link: #2e5aa8;
       --sans: 'Geist', system-ui, sans-serif; --serif: 'Instrument Serif', serif;
       --mono: 'Geist Mono', ui-monospace, monospace;
@@ -34,6 +34,7 @@
     .header h1 { margin-bottom: 0.5rem; }
     .subtitle { max-width: 62ch; color: var(--muted); font-size: 1rem; line-height: 1.55; }
     .diagram-container { overflow-x: auto; padding: 1.5rem; background: var(--paper-2); border: 1px solid var(--rule); border-radius: 8px; }
+    .diagram-container:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
     .cards { display: grid; grid-template-columns: 1.1fr 1fr 0.9fr; gap: 1rem; margin-top: 1.5rem; }
     .card { padding: 1.25rem; background: #fff; border: 1px solid var(--rule); border-radius: 6px; }
     .card .card-eyebrow { margin-bottom: 0.5rem; color: var(--muted); font: 500 0.5rem var(--mono); letter-spacing: 0.18em; text-transform: uppercase; }
@@ -56,7 +57,7 @@
       <p class="subtitle">A quality ladder for clickstream events and order records, from immutable landing data to dashboard-ready metrics and cold retention.</p>
     </header>
 
-    <div class="diagram-container">
+    <div class="diagram-container" tabindex="0" role="region" aria-label="Five-tier e-commerce analytics storage, scrollable diagram">
     <svg viewBox="0 0 1040 548" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="medallion-full-title medallion-full-desc">
       <title id="medallion-full-title">Five-tier e-commerce analytics medallion</title>
       <desc id="medallion-full-desc">Clickstream events and order records move from raw storage through anonymized, staging, and aggregated tiers before lifecycle archiving.</desc>
@@ -79,7 +80,7 @@
       <path d="M666 80 C666 0 854 0 854 80" fill="none" stroke="#4f5d75" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
       <text x="196" y="50" class="arc-label" fill="#4f5d75">MASK IDS</text>
       <text x="384" y="50" class="arc-label" fill="#4f5d75">CLEAN + JOIN</text>
-      <text x="572" y="50" class="arc-label" fill="#eb6c36">AGGREGATE</text>
+      <text x="572" y="50" class="arc-label" fill="#a44c26">AGGREGATE</text>
       <text x="760" y="50" class="arc-label" fill="#4f5d75">LIFECYCLE</text>
 
       <!-- Raw -->
@@ -135,7 +136,7 @@
       <rect x="580" y="80" width="172" height="50" fill="rgba(235,108,54,0.14)" clip-path="url(#clip-aggregate)"/>
       <rect x="580" y="80" width="172" height="380" rx="6" fill="none" stroke="#eb6c36" stroke-width="1.6"/>
       <text x="666" y="106" class="tier-title">Aggregated</text>
-      <text x="666" y="144" class="bucket focal-text">analytics-marts</text>
+      <text x="666" y="144" class="bucket focal-text" style="fill:#a44c26">analytics-marts</text>
       <text x="596" y="180" class="field-label">Tool</text>
       <foreignObject x="596" y="186" width="140" height="24"><div xmlns="http://www.w3.org/1999/xhtml" class="field-value" style="line-height:1.25">Trino INSERT</div></foreignObject>
       <text x="596" y="220" class="field-label">Format</text>
@@ -143,8 +144,8 @@
       <text x="596" y="260" class="field-label">Writer</text>
       <foreignObject x="596" y="266" width="140" height="24"><div xmlns="http://www.w3.org/1999/xhtml" class="field-value" style="line-height:1.25">Data Scientist</div></foreignObject>
       <text x="596" y="360" class="example-label">E-COMMERCE EXAMPLE</text>
-      <text x="596" y="374" class="example-value focal-text">daily conversion rate</text>
-      <text x="596" y="388" class="example-value focal-text">revenue by channel</text>
+      <text x="596" y="374" class="example-value focal-text" style="fill:#a44c26">daily conversion rate</text>
+      <text x="596" y="388" class="example-value focal-text" style="fill:#a44c26">revenue by channel</text>
 
       <!-- Archive -->
       <rect x="768" y="80" width="172" height="380" rx="6" fill="#ececec"/>

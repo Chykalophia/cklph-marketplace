@@ -59,7 +59,7 @@
 
 | Plugin | What it does | Pairs with |
 | --- | --- | --- |
-| **`cklph-diagram`** | Accessible, brand-correct diagrams in 41 types as HTML with inline SVG, exported to SVG, PNG, GIF and MP4. Refuses to render a client whose brand is not onboarded. Client brands stay in `~/.config/cklph-diagram/brands/`. | — |
+| **`cklph-diagram`** | Accessible, brand-correct diagrams in 46 types as HTML with inline SVG, exported to SVG, PNG, GIF and MP4. Refuses to render a client whose brand is not onboarded. Client brands stay in `~/.config/cklph-diagram/brands/`. | — |
 
 Each plugin's `README.md` has the details; `.claude-plugin/marketplace.json` is the catalog.
 
@@ -113,6 +113,8 @@ Eight composable phases — run one standalone, or chain them with the orchestra
 > **`/cklph-os:flow <goal>`** runs the whole loop and asks your mode first:
 > **full-agentic** · **partial** · **interactive**.
 
+**`/cklph-os:goal <chore>`** runs a small, checkable chore in a loop until it is done, outside the eight phases.
+
 `survey` (gap-fill across users / devices / edges / cross-cutting concerns) is not a `flow` phase:
 invoke the `cklph-os:survey` skill yourself between `refine` and `spec` when the scope has gaps.
 
@@ -120,11 +122,11 @@ invoke the `cklph-os:survey` skill yourself between `refine` and `spec` when the
 
 ## 🛡️ Quality-gate hooks (CLI only)
 
-- **`pre-commit-gate`** — TypeScript + ESLint + Semgrep on every `git commit`. Skips merge commits and bulk stages (>500 files). Lints `SKILL.md` descriptions for the YAML colon-space trap. Configurable warning budget via `CKLPH_ESLINT_MAX_WARNINGS`.
+- **`pre-commit-gate`** — TypeScript + ESLint + Semgrep on every `git commit`, including `git add … && git commit` and `git commit -a` in one call (when it cannot tell what a call will stage, it asks for two). It runs the project's own `tsc` and ESLint. Skips merge commits and bulk stages (>500 files). Lints `SKILL.md` descriptions for the YAML colon-space trap. Configurable warning budget via `CKLPH_ESLINT_MAX_WARNINGS`.
 - **`nextjs-quality-check`** — App Router patterns and `'use client'` discipline on Next.js file edits.
 - **`security-check`** — advisory secret scanning on every edit (gitleaks + bandit if installed).
 - **`gateguard`** (opt-in, off by default) — denies the first Write/Edit to each file in a session and asks the agent to state what the edit depends on (importers, affected exports, the data's real shape, your instruction quoted verbatim); the retry goes through regardless, so it prompts the investigation rather than checking it. `CKLPH_GATEGUARD=sensitive` (money, auth, migrations, secrets, CI) or `all`, set per project under `env` in `.claude/settings.local.json`.
-- **`destructive-command-gate`** — blocks Bash calls that destroy work or data (`rm -rf` on a root, force push, `git reset --hard`, DROP/TRUNCATE through a SQL client, `docker system prune` and more) and names the safer form. User-approved bypass: the `CKLPH_ALLOW_DESTRUCTIVE=1 ` prefix, which exempts the whole Bash call.
+- **`destructive-command-gate`** — blocks Bash calls that destroy work or data (`rm -rf` on a root, force push, `git reset --hard`, DROP/TRUNCATE through a SQL client, `docker system prune` and more) and names the safer form. User-approved bypass: the `CKLPH_ALLOW_DESTRUCTIVE=1 ` prefix, which exempts the whole Bash call and makes Claude Code ask you first. It guards against mistakes; it does not contain a hostile agent.
 - **`skill-usage-log`** — logs skill invocations locally to `~/.claude/cklph-usage/skills.jsonl` for `stocktake`. Nothing leaves the machine.
 - **`reply-shape-context`** — at session start, adds the `reply-shape` rules (answer first, short steps, one next action) to the context. `CKLPH_REPLY_SHAPE=off` disables it.
 
@@ -158,8 +160,9 @@ cklph-marketplace/
 │   │   └── hooks/                    # pre-commit-gate · nextjs-quality-check · security-check · destructive-command-gate · gateguard · skill-usage-log · reply-shape-context
 │   ├── cklph-nextjs/                 # Next.js + Supabase house style (17 skills)
 │   └── …                             # one directory per plugin in marketplace.json
-├── scripts/scan_identifiers.py       # client-name guard (the pre-commit hook runs it)
-├── .githooks/pre-commit              # opt-in: git config core.hooksPath .githooks
+├── scripts/scan_identifiers.py       # client-name guard (the git hooks run it)
+├── scripts/check_catalog.py          # manifests, versions and frontmatter (CI runs it)
+├── .githooks/                        # pre-commit · commit-msg · pre-push, opt-in: git config core.hooksPath .githooks
 ├── templates/                        # AGENTS.md · CLAUDE.md · STATE.md starters
 ├── test/                             # bats tests for the hooks
 ├── STANDARD.md                       # the spec everything follows
@@ -190,7 +193,11 @@ client denylist. The denylist is not here: hashes of names can be guessed, so it
 marketplace. The scanner reads it from `$CKLPH_IDENTIFIER_DENYLIST`, or from a
 `cklph-marketplace-private` checkout next to this one, and fails closed (exit 2) when it finds neither.
 
-Turn on the pre-commit hook once per clone. It scans exactly what you staged:
+`scripts/scan-credentials.sh` refuses known key formats. CI runs it on every tracked file.
+
+Three hooks run both scans: `pre-commit` on what you staged, `commit-msg` on the message, and `pre-push` on every
+commit the remote does not have yet, so a name that a later commit removed is still caught. Turn them on once per
+clone. They are a safety net: `--no-verify` skips them.
 
 ```bash
 git config core.hooksPath .githooks
@@ -204,18 +211,29 @@ The private marketplace's `scripts/check.sh` also scans this checkout when it si
 ## 🧪 Testing
 
 ```bash
+python3 scripts/check_catalog.py                        # manifests, versions, frontmatter (needs PyYAML)
+python3 test/check_catalog_test.py
 bats test/                                              # cklph-os hooks, incl. the destructive-command gate
 bash plugins/cklph-wp/tests/cwp.test.sh                 # cwp, against a fake ssh
 bash plugins/cklph-elementor/tests/el-tools.test.sh
 bash plugins/cklph-youtube/tests/get_transcript.test.sh # offline, no network
 (cd plugins/cro-research-reporting && python3 -m unittest discover -s tests)
 node --test plugins/cklph-audit/tests/*.test.mjs        # scanner wrappers against fake scanners
+node --test plugins/cklph-figma/tests/*.test.mjs
+node --test plugins/cklph-visual-qa/tests/*.test.mjs
 (cd plugins/vuln-intel-ext && npm ci && npm test)
 (cd plugins/cklph-regression-watch && npm ci && npm test && npm run self-test)   # needs Chromium
 bash plugins/cklph-diagram/scripts/verify.sh                               # needs Chrome and ffmpeg
 ```
 
-CI runs all of these on every push (see the badge up top).
+CI runs all of these on every push (see the badge up top), plus the two Next.js proof suites in `docs/proof/`.
+
+---
+
+## 🤝 Contributing and security
+
+[CONTRIBUTING.md](./CONTRIBUTING.md) says how a change reaches `main`. Report a vulnerability as
+[SECURITY.md](./SECURITY.md) describes, never in a public issue.
 
 ---
 

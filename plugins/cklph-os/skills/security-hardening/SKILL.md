@@ -64,7 +64,7 @@ CLI the gate also sees through wrappers (`sudo`, `env`, `timeout`…) and comman
 
 | Don't | Do instead |
 |---|---|
-| `rm -r` / `rm -rf` on `/`, `~`, `$HOME`, `.`, `..`, `*`, `/*`, `.*` (takes `.git`) or the repo root | name the exact directory (`rm -rf ./dist`) |
+| `rm -r` / `rm -rf` on `/`, `~`, `$HOME`, `.`, `..`, `*`, `/*`, `.*` (takes `.git`), the repo root or its `.git` | name the exact directory (`rm -rf ./dist`) |
 | `git push --force` / `-f` / `+branch` | `git fetch`, then `git push --force-with-lease` |
 | `git push --mirror` / `--prune` | push the specific branch; delete a remote branch by name |
 | `git reset --hard` | `git stash push -m "..."` first, or `git reset --keep` |
@@ -79,7 +79,9 @@ CLI the gate also sees through wrappers (`sudo`, `env`, `timeout`…) and comman
 
 **Escape hatch:** when the user has said yes to that exact command, prefix it with
 `CKLPH_ALLOW_DESTRUCTIVE=1 ` (for example `CKLPH_ALLOW_DESTRUCTIVE=1 git push --force origin feat/x`).
+Claude Code then asks the user to confirm the call (and denies it in a `-p` run), unless a permission
+mode or setting skips prompts.
 It exempts the **whole Bash call**, so everything chained after it (`&&`, `;`, `|`) is exempt too:
 never chain other commands onto it. It shows in the transcript, and exporting the variable does nothing. Never
-add the prefix on your own judgment. The gate is a guard rail, not a sandbox: scripts, aliases, SQL
+add the prefix on your own judgment. The gate guards against mistakes and is not containment: scripts, aliases, SQL
 files and `$(...)` get past it (the hook header lists what it misses), so the rule still applies to them.

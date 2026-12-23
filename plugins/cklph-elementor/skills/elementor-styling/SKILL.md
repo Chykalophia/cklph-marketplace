@@ -18,6 +18,9 @@ itself `display:none`). Target elements by their stable id class `.elementor-ele
 "${CLAUDE_PLUGIN_ROOT}/scripts/el-tools.py" add-style in.json out.json '@root' '.elementor-element-1ca2054b{--row-gap:12px!important}'
 ```
 
+The target must be a container (`e-flexbox`, `e-div-block` and `e-grid` in Elementor 4) or a column: Elementor never renders a widget placed inside a section or
+another widget, so the tool refuses those.
+
 There is one style widget per document: re-running `add-style` replaces it (pass the full CSS each time).
 
 The `<style>` applies even though the widget is hidden. This is how you reach containers, pseudo-

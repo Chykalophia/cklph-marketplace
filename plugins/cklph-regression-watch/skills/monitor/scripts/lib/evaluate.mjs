@@ -57,6 +57,15 @@ export function visualDiff(baseShot, curShot, maskBoxes = [], outDiffPath = null
   };
 }
 
+// "/pricing" and "https://site.example/pricing" are one target.
+function canonicalTarget(snap) {
+  try {
+    return new URL(snap.canonical, snap.finalUrl || snap.url).href;
+  } catch {
+    return snap.canonical;
+  }
+}
+
 export function evaluate(base, cur, opts = {}) {
   const f = [];
   const cfg = opts.config || {};
@@ -65,7 +74,11 @@ export function evaluate(base, cur, opts = {}) {
 
   // AV1 — availability
   if (cur.error) add('AV1', SEV.critical, 'regressed', 'Page failed to load', { baseline: base.status, current: 'error: ' + cur.error });
-  else if (base.status === 200 && cur.status !== 200) add('AV1', SEV.critical, 'regressed', `Status ${base.status} → ${cur.status}`, { baseline: base.status, current: cur.status });
+  else if (base.status !== cur.status) {
+    // The baseline can hold an expected 404 or a redirect status. Any move to an error is still a regression.
+    const worse = base.status === 200 || cur.status >= 400;
+    add('AV1', SEV.critical, worse ? 'regressed' : 'changed', `Status ${base.status} → ${cur.status}`, { baseline: base.status, current: cur.status });
+  }
   else add('AV1', SEV.critical, 'pass', `Status ${cur.status}`, { current: cur.status });
 
   // AV2 — redirect integrity
@@ -79,7 +92,7 @@ export function evaluate(base, cur, opts = {}) {
 
   // SE2 — canonical
   if (base.canonical && !cur.canonical) add('SE2', SEV.high, 'regressed', 'Canonical tag removed', { baseline: base.canonical, current: null });
-  else if (base.canonical && cur.canonical && base.canonical !== cur.canonical) add('SE2', SEV.high, 'changed', 'Canonical target changed', { baseline: base.canonical, current: cur.canonical });
+  else if (base.canonical && cur.canonical && base.canonical !== cur.canonical && canonicalTarget(base) !== canonicalTarget(cur)) add('SE2', SEV.high, 'regressed', 'Canonical target changed', { baseline: base.canonical, current: cur.canonical });
 
   // SE3 — h1
   if (base.h1Count >= 1 && cur.h1Count === 0) add('SE3', SEV.medium, 'regressed', 'H1 lost', { baseline: base.h1Count, current: cur.h1Count });

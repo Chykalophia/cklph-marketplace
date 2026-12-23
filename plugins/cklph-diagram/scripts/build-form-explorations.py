@@ -137,13 +137,16 @@ def transit():
              (800, 320, "Archive", 0), (70, 320, "Intake", 0), (270, 220, "Triage", 2),
              (800, 120, "Syndicate", 0), (560, 120, "Index", 0), (70, 220, "Import", 0)]
     for x, y, name, kind in stops:
+        lx, anchor = x, "middle"
         if kind == 2:  # interchange — larger ring, two strokes
+            # Routes leave an interchange up and to the right, so its name sits up and to the left.
+            lx, anchor = x + 8, "end"
             body += (f'<circle cx="{x}" cy="{y}" r="13" fill="{P["surface"]}" stroke="{P["ink"]}" stroke-width="3.5"/>'
                      f'<circle cx="{x}" cy="{y}" r="5" fill="{P["ink"]}"/>')
         else:
             body += f'<circle cx="{x}" cy="{y}" r="8" fill="{P["surface"]}" stroke="{P["ink"]}" stroke-width="3"/>'
-        body += (f'<text x="{x}" y="{y-24}" font-size="14" font-weight="600" '
-                 f'text-anchor="middle" fill="{P["ink"]}">{name}</text>')
+        body += (f'<text x="{lx}" y="{y-24}" font-size="14" font-weight="600" '
+                 f'text-anchor="{anchor}" fill="{P["ink"]}">{name}</text>')
     body += (f'<rect x="60" y="372" width="740" height="1" fill="{P["rule"]}"/>'
              f'<circle cx="76" cy="398" r="8" fill="{P["surface"]}" stroke="{P["ink"]}" stroke-width="3"/>'
              f'<text x="94" y="403" font-size="14" fill="{P["soft"]}">stop</text>'
@@ -254,7 +257,7 @@ def report():
         v = 30
         for k in range(22):
             v += random.uniform(-6, 7) + (2 if base in (0, 3) else -1)
-            pts.append((x + 16 + k * 5.4, 250 - max(4, min(52, v))))
+            pts.append((x + 16 + k * 5.4, 254 - .72 * max(4, min(52, v))))
         d = "M" + " L".join(f"{a:.0f},{b:.0f}" for a, b in pts)
         col = [P['green'], P['green'], P['accent'], P['green']][i]
         body += (f'<rect x="{x}" y="180" width="150" height="84" rx="12" fill="{P["surface"]}" '
@@ -264,9 +267,9 @@ def report():
                  f'<text x="{x+16}" y="{202}" font-size="12" font-family="ui-monospace,monospace" '
                  f'fill="{P["soft"]}">12-week trend</text>')
     # annotation with leader line — the thing a tooltip would have hidden
-    body += (f'<path d="M545,196 C545,320 380,300 300,318" fill="none" stroke="{P["accent"]}" '
+    body += (f'<path d="M545,264 C545,318 380,300 302,318" fill="none" stroke="{P["accent"]}" '
              f'stroke-width="1.6" stroke-dasharray="5,4"/>'
-             f'<circle cx="545" cy="196" r="5" fill="{P["accent"]}"/>'
+             f'<circle cx="545" cy="264" r="5" fill="{P["accent"]}"/>'
              f'<rect x="40" y="300" width="262" height="76" rx="10" fill="rgba(180,36,95,.07)" '
              f'stroke="{P["accent"]}" stroke-width="1.4"/>'
              f'<text x="56" y="326" font-size="14" font-weight="650" fill="{P["ink"]}">CAC rise is paid-only</text>'
@@ -451,7 +454,7 @@ def matrix():
             v = data[i][j]
             k = min(4, v // 20)
             x = 264 + j * 118 - 52
-            tc = "#ffffff" if k >= 3 else P['ink']
+            tc = "#ffffff" if k == 4 else P['ink']
             body += (f'<rect x="{x}" y="{y}" width="104" height="46" rx="4" fill="{ramp[k]}"/>'
                      f'<text x="{x+14}" y="{y+30}" font-size="15" font-weight="650" fill="{tc}">{v}%</text>'
                      f'<text x="{x+82}" y="{y+30}" font-size="15" text-anchor="middle" fill="{tc}">{glyph[k]}</text>')
@@ -465,7 +468,7 @@ def matrix():
     for k in range(5):
         body += (f'<rect x="{lx}" y="20" width="26" height="14" fill="{ramp[k]}"/>'
                  f'<text x="{lx+11}" y="31" font-size="11" text-anchor="middle" '
-                 f'fill="{"#fff" if k>=3 else P["ink"]}">{glyph[k]}</text>')
+                 f'fill="{"#fff" if k==4 else P["ink"]}">{glyph[k]}</text>')
         lx += 30
     body += (f'<text x="{lx+8}" y="32" font-size="13" fill="{P["soft"]}">low to high '
              f'— shade, glyph and number all encode the same value</text>')

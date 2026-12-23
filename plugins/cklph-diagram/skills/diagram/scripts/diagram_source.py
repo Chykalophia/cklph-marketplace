@@ -57,6 +57,7 @@ GROUP_KEYS = {"id", "label", "contains", "x", "y", "w", "h", "dash", "lane"}
 
 POS_TOLERANCE = 1.0      # px: a drawn node rect may differ from the record by this much
 ENDPOINT_TOLERANCE = 2.0  # px: a drawn path's first/last point vs the record
+ROUTE_TOLERANCE = 8.0  # px: a drawn path vs the record in between; leaves room for rounded corners
 NODE_INSET = 2.0          # px: an edge may graze a box edge, not enter it
 COLLINEAR_MIN = 8.0       # px: shared run of two different edges that counts as stacking
 
@@ -720,57 +721,77 @@ def embed_block(source: dict) -> str:
 _CMD_RE = re.compile(r"([MmLlHhVvQqCcSsTtAaZz])|(-?\d*\.?\d+(?:e[-+]?\d+)?)")
 
 
-def path_ends(d: str) -> tuple[tuple[float, float], tuple[float, float]] | None:
-    """First and last point of an SVG path (absolute or relative M/L/H/V/Q/C/S/T/Z)."""
-    tokens = _CMD_RE.findall(d)
-    cmd, nums, out = None, [], []
+def _curve(control: list[tuple[float, float]], steps: int = 8) -> list[tuple[float, float]]:
+    """Points along a Bezier curve, without its first one."""
+    out = []
+    for k in range(1, steps + 1):
+        t, pts = k / steps, control
+        while len(pts) > 1:
+            pts = [(ax + (bx - ax) * t, ay + (by - ay) * t) for (ax, ay), (bx, by) in zip(pts, pts[1:])]
+        out.append(pts[0])
+    return out
+
+
+def path_points(d: str) -> list[tuple[float, float]] | None:
+    """The polyline an SVG path draws, curves flattened; an arc counts as its chord."""
     arity = {"M": 2, "L": 2, "T": 2, "H": 1, "V": 1, "Q": 4, "S": 4, "C": 6, "A": 7, "Z": 0}
-    x = y = sx = sy = 0.0
-    start = None
-
-    def flush():
-        nonlocal x, y, sx, sy, start, cmd
-        if cmd is None:
-            return
-        u, rel = cmd.upper(), cmd.islower()
-        n = arity[u]
-        if u == "Z":
-            x, y = sx, sy
-            out.append((x, y))
-            return
-        i = 0
-        while i + n <= len(nums) and n:
+    runs: list[tuple[str, list[float]]] = []
+    for cmd, num in _CMD_RE.findall(d):
+        if cmd:
+            runs.append((cmd, []))
+        elif runs:
+            runs[-1][1].append(float(num))
+    out: list[tuple[float, float]] = []
+    x = y = 0.0
+    start = (0.0, 0.0)
+    for cmd, nums in runs:
+        kind, rel, n = cmd.upper(), cmd.islower(), arity[cmd.upper()]
+        if kind == "Z":
+            x, y = start
+            out.append(start)
+            continue
+        last = None  # the previous curve's last control point, which S and T mirror
+        for i in range(0, len(nums) - n + 1, n):
             v = nums[i:i + n]
-            if u == "H":
-                x = x + v[0] if rel else v[0]
-            elif u == "V":
-                y = y + v[0] if rel else v[0]
+            ox, oy = (x, y) if rel else (0.0, 0.0)
+            here = (x, y)
+            if kind == "H":
+                x = ox + v[0]
+            elif kind == "V":
+                y = oy + v[0]
             else:
-                px, py = v[-2], v[-1]
-                x, y = (x + px, y + py) if rel else (px, py)
-            if u == "M" and start is None:
-                start, sx, sy = (x, y), x, y
-            elif u == "M":
-                sx, sy = x, y
-            out.append((x, y))
-            i += n
-            if u == "M":
-                cmd = "l" if rel else "L"
-                u, n = "L", 2
+                x, y = ox + v[-2], oy + v[-1]
+            if kind in "QCST":
+                control = [(ox + v[k], oy + v[k + 1]) for k in range(0, n - 2, 2)]
+                if kind in "ST":
+                    control.insert(0, (2 * here[0] - last[0], 2 * here[1] - last[1]) if last else here)
+                last = control[-1]
+                out += _curve([here, *control, (x, y)])
+            else:
+                out.append((x, y))
+            if kind == "M" and i == 0:
+                start = (x, y)
+    return out if len(out) > 1 else None
 
-    for c, num in tokens:
-        if c:
-            flush()
-            cmd, nums = c, []
-            if c in "Zz":
-                flush()
-                cmd = None
-        else:
-            nums.append(float(num))
-    flush()
-    if start is None or not out:
-        return None
-    return start, out[-1]
+
+def _farthest(points, line) -> tuple[float, tuple[float, float]]:
+    """How far the polyline ``points`` strays from ``line``, and where, sampled every 4px."""
+    def off(px: float, py: float) -> float:
+        best = float("inf")
+        for (ax, ay), (bx, by) in zip(line, line[1:]):
+            dx, dy = bx - ax, by - ay
+            length = dx * dx + dy * dy
+            t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length)) if length else 0.0
+            best = min(best, ((px - ax - dx * t) ** 2 + (py - ay - dy * t) ** 2) ** 0.5)
+        return best
+
+    worst = (0.0, tuple(points[0]))
+    for (ax, ay), (bx, by) in zip(points, points[1:]):
+        steps = min(1000, int(max(abs(bx - ax), abs(by - ay)) // 4) + 1)
+        for k in range(steps + 1):
+            p = (ax + (bx - ax) * k / steps, ay + (by - ay) * k / steps)
+            worst = max(worst, (off(*p), p))
+    return worst
 
 
 def match(src: dict, html: str) -> Report:
@@ -850,13 +871,23 @@ def match(src: dict, html: str) -> Report:
         if p.edge_steps.get(eid) != want_step:
             rep.err("match", "step", f"edge {eid}",
                     f"drawn data-step={p.edge_steps.get(eid)!r}, source step={want_step!r}")
-        ends = path_ends(p.edges[eid])
+        line = path_points(p.edges[eid])
         pts = e.get("points") or []
-        if ends and len(pts) >= 2:
-            for which, got, want in (("start", ends[0], pts[0]), ("end", ends[1], pts[-1])):
+        if line is None:
+            rep.err("match", "no-path", f"edge {eid}", "its element has no path data to compare",
+                    f'draw it as <path data-edge="{eid}" d="…">')
+        elif len(pts) >= 2:
+            moved = False
+            for which, got, want in (("start", line[0], pts[0]), ("end", line[-1], pts[-1])):
                 if max(abs(got[0] - want[0]), abs(got[1] - want[1])) > ENDPOINT_TOLERANCE:
+                    moved = True
                     rep.err("match", "rerouted", f"edge {eid}",
                             f"drawn {which} {got} ≠ source {tuple(want)}")
+            away, where = max(_farthest(line, pts), _farthest(pts, line))
+            if away > ROUTE_TOLERANCE and not moved:
+                rep.err("match", "rerouted", f"edge {eid}",
+                        f"drawn route is {away:.0f}px off the source's near ({where[0]:.0f}, {where[1]:.0f})",
+                        "redraw it along the source's points, or update the source if the move was intended")
         if e.get("label") and " ".join(e["label"].split()) not in all_texts:
             rep.err("match", "label", f"edge {eid}", f"label {e['label']!r} is not drawn")
     src_edges = {e.get("id") for e in src.get("edges", [])}

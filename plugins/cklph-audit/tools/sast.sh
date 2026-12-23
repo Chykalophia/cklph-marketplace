@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # sast.sh — static-analysis recall for the security lens. Wraps Semgrep (with the
 # security-audit + owasp-top-ten rulesets, plus a language ruleset when asked) and CodeQL (see below).
 # Emits JSON lines on stdout. Degrades gracefully. Exits 0 ALWAYS.
@@ -8,6 +8,9 @@
 #   <language>: optional — ts|js|py|go|java|php|rb|rs (adds that language's Semgrep ruleset)
 # Output schema per line: { tool, rule, severity, file, line, cwe, snippet, rationale }
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
+# shellcheck source=lib/untrusted-target.sh
+. "$HERE/lib/untrusted-target.sh" || { echo "sast.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 ARG="${1:-.}"
 SEMGREP_LANG="${2:-}"
 # Resolve the target ONCE to an absolute path, so a relative root is not re-resolved after cd.
@@ -15,7 +18,7 @@ if ! TARGET="$(cd -- "$ARG" 2>/dev/null && pwd)"; then
   echo "sast.sh: target not found: $ARG — nothing scanned." >&2
   exit 0
 fi
-cd "$TARGET" || exit 0
+guard_target "$TARGET"
 
 # Private scratch dir (0700), removed on any exit.
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/cklph-sast.XXXXXX")" || { echo "sast.sh: mktemp failed — nothing scanned." >&2; exit 0; }
@@ -25,8 +28,8 @@ HEARTBEAT_PID=""
 trap 'rm -rf "$WORK"; [ -n "$HEARTBEAT_PID" ] && kill "$HEARTBEAT_PID" 2>/dev/null; [ -n "$CURRENT_LOCK" ] && rmdir "$CURRENT_LOCK" 2>/dev/null' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+enter_own_dir "$WORK" || { echo "sast.sh: cannot use $WORK, nothing scanned." >&2; exit 0; }
 
-# ── Semgrep ──────────────────────────────────────────────────────────────────
 if command -v semgrep >/dev/null 2>&1; then
   CONFIGS="--config p/security-audit --config p/owasp-top-ten"
   case "$SEMGREP_LANG" in
@@ -42,14 +45,23 @@ if command -v semgrep >/dev/null 2>&1; then
     *) echo "sast.sh: unknown language '$SEMGREP_LANG' (want ts|js|py|go|java|php|rb|rs) — using the default rulesets only." >&2 ;;
   esac
   REPORT="$WORK/semgrep.json"
+  # The repo can hide code from semgrep with nosem comments and with .semgrepignore files anywhere in
+  # the checkout. The switch for the files is internal to semgrep, so ask whether this version has it.
+  IGNORE_FLAGS=()
+  if ! repo_tools_trusted; then
+    IGNORE_FLAGS=(--disable-nosem)
+    case "$(semgrep scan --help 2>/dev/null)" in *--x-ignore-semgrepignore-files*) IGNORE_FLAGS+=(--x-ignore-semgrepignore-files) ;; esac
+  fi
+  case " ${IGNORE_FLAGS[*]:-} " in *" --x-ignore-semgrepignore-files "*) ;; *) note_ignore_file sast.sh semgrep .semgrepignore ;; esac
+  note_git_hidden sast.sh semgrep
   # shellcheck disable=SC2086  # CONFIGS is a list of flags
-  semgrep --json --quiet --disable-version-check $CONFIGS "$TARGET" > "$REPORT" 2> "$WORK/semgrep.err"
+  semgrep --json --quiet --disable-version-check ${IGNORE_FLAGS[@]+"${IGNORE_FLAGS[@]}"} $CONFIGS "$TARGET" > "$REPORT" 2> "$WORK/semgrep.err"
   RC=$?
   if [ ! -s "$REPORT" ]; then
-    echo "sast.sh: semgrep failed (exit $RC, no output): $(head -c 300 "$WORK/semgrep.err") — zero semgrep findings means the scan did not run, not that the code is clean." >&2
+    echo "sast.sh: semgrep failed (exit $RC, no output): $(error_text < "$WORK/semgrep.err") — zero semgrep findings means the scan did not run, not that the code is clean." >&2
   elif command -v node >/dev/null 2>&1; then
     # 0 = ran, 1 = findings with --error; anything else is a failure even when JSON was written
-    [ "$RC" -le 1 ] || echo "sast.sh: semgrep exited $RC but wrote output: $(head -c 300 "$WORK/semgrep.err") — semgrep findings may be incomplete; zero findings does not mean clean." >&2
+    [ "$RC" -le 1 ] || echo "sast.sh: semgrep exited $RC but wrote output: $(error_text < "$WORK/semgrep.err") — semgrep findings may be incomplete; zero findings does not mean clean." >&2
     node -e '
       let r;
       try { r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); }
@@ -62,14 +74,14 @@ if command -v semgrep >/dev/null 2>&1; then
         const m = extra.metadata || {};
         const cwe = Array.isArray(m.cwe) ? m.cwe.join(",") : (m.cwe || "");
         const sev = String(m.impact || extra.severity || "medium").toLowerCase();
-        const snippet = String(extra.lines || "").trim().substring(0, 300);
+        const snippet = String(extra.lines || "").trim().slice(0, 4000);
         process.stdout.write(JSON.stringify({
           tool: "semgrep", rule: res.check_id || "semgrep",
           severity: sev, file: res.path || "", line: res.start ? res.start.line : 0,
           cwe, snippet,
           rationale: "Semgrep candidate — verify the sink is reachable with attacker-controlled input"
         }) + "\n");
-      }' "$REPORT"
+      }' "$REPORT" | redact_out 300
   else
     echo "sast.sh: node not found — cannot parse semgrep output; semgrep findings NOT collected." >&2
   fi
@@ -77,7 +89,6 @@ else
   echo "tool not installed: semgrep ('brew install semgrep'). Reviewer should fall back to grepping for injection/authz patterns." >&2
 fi
 
-# ── CodeQL ───────────────────────────────────────────────────────────────────
 # CODEQL_DATABASE: an existing database, analyzed as given (CODEQL_QUERIES: optional pack/suite).
 # Otherwise, when codeql is installed and the target is in a git repo, the repo is extracted once
 # per commit (javascript-typescript / python, the languages that need no build) and analyzed with
@@ -111,11 +122,11 @@ parse_codeql() { # $1 = SARIF path, $2 = repo-relative prefix to keep ("" = ever
           file,
           line: (loc.region && loc.region.startLine) || 0,
           cwe: (props.tags || []).filter(t => /cwe/i.test(t)).join(","),
-          snippet: ((res.message && res.message.text) || "").substring(0, 300),
+          snippet: (res.message && res.message.text) || "",
           rationale: "CodeQL candidate — verify reachability with attacker input"
         }) + "\n");
       }
-    }' "$1" "$2"
+    }' "$1" "$2" | redact_out 300
 }
 
 run_codeql_db() { # $1 = database, $2 = SARIF out, rest = query args. 0 = clean, 2 = partial SARIF, 1 = none
@@ -124,11 +135,11 @@ run_codeql_db() { # $1 = database, $2 = SARIF out, rest = query args. 0 = clean,
   codeql database analyze "$db" $@ --format=sarif-latest --output="$out" > /dev/null 2> "$WORK/codeql.err"
   local rc=$?
   if [ ! -s "$out" ]; then
-    echo "sast.sh: codeql failed (exit $rc, no SARIF): $(head -c 300 "$WORK/codeql.err") — zero codeql findings means it did not run." >&2
+    echo "sast.sh: codeql failed (exit $rc, no SARIF): $(error_text < "$WORK/codeql.err") — zero codeql findings means it did not run." >&2
     return 1
   fi
   if [ "$rc" -ne 0 ]; then
-    echo "sast.sh: codeql exited $rc but wrote SARIF: $(head -c 300 "$WORK/codeql.err") — codeql findings may be incomplete." >&2
+    echo "sast.sh: codeql exited $rc but wrote SARIF: $(error_text < "$WORK/codeql.err") — codeql findings may be incomplete." >&2
     return 2
   fi
   return 0
@@ -136,7 +147,7 @@ run_codeql_db() { # $1 = database, $2 = SARIF out, rest = query args. 0 = clean,
 
 # The target's path relative to its git root, compared as physical paths (macOS /tmp is a
 # symlink to /private/tmp, and git reports the physical root).
-TARGET_P="$(pwd -P)"
+TARGET_P="$(cd -- "$TARGET" && pwd -P)"
 ROOT="$(git -C "$TARGET" rev-parse --show-toplevel 2>/dev/null)"
 [ -n "$ROOT" ] && ROOT="$(cd "$ROOT" && pwd -P)"
 PREFIX=""
@@ -145,10 +156,11 @@ if [ -n "$ROOT" ]; then
 fi
 
 if ! command -v codeql >/dev/null 2>&1; then
-  echo "tool not installed: codeql ('brew install --cask codeql') — no dataflow SAST pass; zero codeql findings means it did not run." >&2
+  echo "optional tool not installed: codeql (no dataflow pass; brew install --cask codeql)" >&2
 elif ! command -v node >/dev/null 2>&1; then
   echo "sast.sh: node not found — cannot parse the codeql SARIF; codeql findings NOT collected." >&2
 elif [ -n "${CODEQL_DATABASE:-}" ]; then
+  case "$CODEQL_DATABASE" in /*) ;; *) CODEQL_DATABASE="$TARGET/$CODEQL_DATABASE" ;; esac
   # shellcheck disable=SC2086
   run_codeql_db "$CODEQL_DATABASE" "$WORK/codeql.sarif" ${CODEQL_QUERIES:-}
   [ $? -ne 1 ] && parse_codeql "$WORK/codeql.sarif" "$PREFIX"
@@ -168,7 +180,13 @@ elif [ "${CODEQL_AUTO:-1}" != "0" ]; then
     else
       HEAD_SHA="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo nohead)"
       # Uncommitted edits and new source files change the key; logs and other untracked files don't.
-      DIRTY="$( { git -C "$ROOT" diff HEAD 2>/dev/null; git -C "$ROOT" ls-files --others --exclude-standard 2>/dev/null | grep -E '\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|py)$' | while IFS= read -r f; do cksum "$ROOT/$f" 2>/dev/null; done; } | cksum | cut -d' ' -f1)"
+      # Raw bytes, never `git diff`: a diff runs the clean filter that .gitattributes and .git/config name.
+      DIRTY="$(cd "$ROOT" && {
+        git ls-files -z
+        git ls-files -z --others --exclude-standard | while IFS= read -r -d '' f; do
+          case "$f" in *.ts|*.tsx|*.mts|*.cts|*.js|*.jsx|*.mjs|*.cjs|*.py) printf '%s\0' "$f" ;; esac
+        done
+      } 2>/dev/null | while IFS= read -r -d '' f; do [ -f "$f" ] && { printf '%s\n' "$f"; cksum < "$f"; }; done | cksum | cut -d' ' -f1)"
       REPO_KEY="$(printf '%s' "$ROOT" | cksum | cut -d' ' -f1)"
       for CQ_LANG in "${LANGS[@]}"; do
         case "$CQ_LANG" in javascript-typescript) PACK=javascript ;; *) PACK="$CQ_LANG" ;; esac

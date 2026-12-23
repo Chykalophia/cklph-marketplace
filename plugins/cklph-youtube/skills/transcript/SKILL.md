@@ -1,6 +1,6 @@
 ---
 name: transcript
-description: Fetch the transcript of a YouTube video with an automatic fallback chain for when YouTube blocks a method. Use this whenever the user shares a YouTube link (youtube.com, youtu.be, shorts) and wants its transcript, content, summary, key points, or analysis, or asks "what does this video say", "watch this", "pull the transcript", or "is this applicable to us", even if they never say the word "transcript". Never try to read YouTube with web_fetch or web search; they fail with 429 errors or irrelevant results.
+description: Fetch the transcript of a YouTube video, with fallbacks for when YouTube blocks a method. Use whenever the user shares a YouTube link (youtube.com, youtu.be, shorts) or asks "what does this video say", "watch this" or "pull the transcript". Never read YouTube with web_fetch or web search; they fail.
 ---
 
 # YouTube Transcript

@@ -97,10 +97,11 @@
        sizing itself to the SVG's max-content width. */
     [data-motion-root] { max-width: 100%; min-width: 0; }
     .diagram-container { width: 100%; overflow-x: auto; }
+    .diagram-container:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
     /* Static source is complete. Only an initialized enhancement hides items. */
     .motion-ready [data-motion-item] {
-      opacity: .12;
+      opacity: 0;
       transform: translateY(8px);
       transform-box: fill-box;
       transform-origin: center;
@@ -243,7 +244,7 @@
     <p class="eyebrow">Process · Optional motion</p>
     <h1>Request evaluation</h1>
 
-    <div class="diagram-container">
+    <div class="diagram-container" tabindex="0" role="region" aria-label="Request evaluation, scrollable diagram">
       <svg viewBox="0 0 960 480" data-render-width="960" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="template-motion-title template-motion-desc">
         <title id="template-motion-title">Request evaluation</title>
         <desc id="template-motion-desc">A request is validated, evaluated against a policy, queued, and appended to an audit log.</desc>
@@ -429,6 +430,9 @@
             return;
           }
           if (!(event.key in keys)) return;
+          // A focused scroller needs its arrow keys to show the rest of a wide diagram.
+          if (event.key.startsWith('Arrow') && event.target.matches('.diagram-container, .diagram-wrap')
+            && event.target.scrollWidth > event.target.clientWidth) return;
           event.preventDefault();
           pause(false);
           render(keys[event.key], true);

@@ -4,11 +4,35 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
+  catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Install PyYAML
+        run: sudo apt-get update && sudo apt-get install -y python3-yaml
+      - name: Manifests, versions and frontmatter
+        run: |
+          /usr/bin/python3 test/check_catalog_test.py
+          /usr/bin/python3 scripts/check_catalog.py
+
   bats:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: Install bats + jq
         run: sudo apt-get update && sudo apt-get install -y bats jq
       - name: Validate shell scripts (syntax)
@@ -16,7 +40,7 @@ jobs:
           shopt -s nullglob   # an empty glob is skipped; a named file that is missing fails
           for f in plugins/*/hooks/*.sh plugins/*/tools/*.sh plugins/*/tests/*.sh plugins/*/scripts/*.sh \
                    plugins/cklph-wp/scripts/cwp plugins/cklph-visual-qa/scripts/shot \
-                   plugins/cklph-visual-qa/scripts/hallmark-lint; do
+                   plugins/cklph-visual-qa/scripts/hallmark-lint plugins/cklph-visual-qa/scripts/impeccable; do
             bash -n "$f"
           done
       - name: Run cklph-os hook tests (includes the destructive-command gate suite)
@@ -28,11 +52,24 @@ jobs:
   plugins:
     # Playwright 1.60 cannot install Chromium's dependencies on ubuntu-26.04, which ubuntu-latest now is.
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
+      # The cklph-figma image tests skip without a `magick` command. Ubuntu 24.04 packages ImageMagick 6, which
+      # takes the same arguments under two other names.
+      - name: Install ImageMagick
+        run: |
+          sudo apt-get update && sudo apt-get install -y imagemagick
+          # shellcheck disable=SC2016  # the script text must not expand here
+          command -v magick || {
+            printf '%s\n' '#!/bin/sh' 'if [ "$1" = montage ]; then shift; exec montage "$@"; fi' 'exec convert "$@"' | sudo tee /usr/local/bin/magick > /dev/null
+            sudo chmod +x /usr/local/bin/magick
+          }
       - name: cklph-wp (cwp, fake ssh)
         run: bash plugins/cklph-wp/tests/cwp.test.sh
       - name: cklph-youtube (get_transcript.py, offline)
@@ -49,7 +86,10 @@ jobs:
       - name: cklph-audit (scanner wrappers against fake scanners, engine flow)
         run: node --test plugins/cklph-audit/tests/*.test.mjs
       - name: cklph-figma (contrast.mjs, figma-audit.mjs)
-        run: node --test plugins/cklph-figma/tests/*.test.mjs
+        run: |
+          set -o pipefail
+          node --test --test-reporter=tap plugins/cklph-figma/tests/*.test.mjs | tee "$RUNNER_TEMP/figma.tap"
+          grep -qx '# skipped 0' "$RUNNER_TEMP/figma.tap" || { echo 'tests were skipped'; exit 1; }
       - name: cklph-visual-qa (lint-filter.mjs, copy-lint.mjs)
         run: node --test plugins/cklph-visual-qa/tests/*.test.mjs
       - name: cklph-nextjs dependency-cruiser reference (each rule fires on a fixture)
@@ -79,9 +119,12 @@ jobs:
 
   cklph-diagram:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
       # test-tools.py checks that GIF and MP4 exports animate, which needs ffmpeg.

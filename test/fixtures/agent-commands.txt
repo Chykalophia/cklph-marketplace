@@ -1,0 +1,226 @@
+git add src/a.ts && git commit -m "fix: don't drop the last row"
+%%
+git add -A && git commit -m "$(cat <<'EOF'
+feat: add the export button
+
+It doesn't touch the API. See `src/a.ts` and $(this is text).
+
+Co-Authored-By: Someone <noreply@example.com>
+EOF
+)"
+%%
+git add src/a.ts README.md
+git commit -m "$(cat <<EOF
+fix: the user's "quoted" title (part 1)
+EOF
+)" && git status
+%%
+git commit -am $'fix: don\'t crash\n\nThe parser can\'t read tabs.'
+%%
+git add src/a.ts && git commit -m 'docs: use `cd app && git commit` here'
+%%
+git add src/a.ts && git commit -m "docs: say \`cd repo && git commit\`"
+%%
+git commit -m 'explain `git commit -a` here'
+%%
+gh pr create --title "Fix the gate" --body 'Run `git -C $DIR commit` first, then don'\''t push.'
+%%
+gh pr create --title "Fix" --body "$(cat <<'EOF'
+## Summary
+- The gate can't read `git commit -m "it's"`
+- Costs $5 (approx)
+
+## Test plan
+- [ ] `npm test`
+EOF
+)"
+%%
+grep -rn 'x=$(git -C "$d" commit' src || true
+%%
+# Let's look at what's there first
+git log --oneline -5
+%%
+files=$(
+  # skip what we don't need
+  git ls-files '*.ts'
+)
+echo "$files"
+%%
+out=$(git status --porcelain  # it's quick
+)
+[ -z "$out" ] || echo "dirty: $out"
+%%
+for f in $(git ls-files '*.md'); do
+  # don't print the empty ones
+  [ -s "$f" ] && echo "$f: $(wc -l < "$f") lines"
+done
+%%
+while IFS= read -r line; do
+  case "$line" in
+    *"it's"*) echo "found: $line" ;;
+    '#'*) continue ;;
+  esac
+done < <(git log --format='%s' -20)
+%%
+git diff --stat HEAD~1 2>/dev/null | awk -F'|' '{ print $1 " -> " $2 }' | sort -k2 | head -20
+%%
+git log --format='%h %an %s' | sed -e "s/'/\"/g" -e 's/"/'"'"'/g' | head
+%%
+python3 - <<'PY'
+import re, subprocess
+out = subprocess.run(["git", "status"], capture_output=True, text=True).stdout
+print(re.sub(r"[\"']", "", out), "isn't it")
+PY
+%%
+python3 -c "
+import json
+d = json.load(open('package.json'))
+print(d.get('name', \"it's unnamed\"))  # don't fail
+" ; git status
+%%
+node -e 'const s = `a ${1 + 1}`; console.log(s, "git commit")'
+%%
+cat > /tmp/notes.md <<'EOF'
+Don't run `git reset --hard`.
+It's $(dangerous)
+EOF
+git status --short
+%%
+cat <<-'EOF' | tee /tmp/x.sh
+	#!/bin/bash
+	# it's a script
+	echo "unbalanced ( and "
+	EOF
+git diff
+%%
+jq -r '.plugins[] | select(.source | type == "string") | "\(.name)\t\(.source)"' package.json | while read -r n s; do echo "$n is at $s"; done; git status
+%%
+jq --arg v "$(git describe --tags 2>/dev/null || echo "0.0.0")" '.version = $v' package.json > /tmp/p.json
+%%
+VERSION="${VERSION:-$(git rev-parse --short HEAD 2>/dev/null)}"; echo "v${VERSION#v}"
+%%
+echo "${MSG:-it's unset}" "${BRANCH//\//-}" "${NAME%\'}"; git branch
+%%
+n=$(( $(git rev-list --count HEAD 2>/dev/null || echo 0) + 1 )); echo $((16#ff)) $((1 << 3)) $n
+%%
+if ! git diff --quiet; then
+  echo "there's a change"
+else
+  echo 'nothing'
+fi
+%%
+find . -name '*.ts' -not -path './node_modules/*' -exec grep -l "don't" {} \; ; git status
+%%
+find . \( -name '*.tmp' -o -name "*.bak" \) -print0 | xargs -0 rm -f
+%%
+rm -rf node_modules dist .next && npm ci && npm run build
+%%
+rm -rf "$TMPDIR/build"/* ; git status
+%%
+npm test -- --grep "it's (really) fixed" 2>&1 | tail -40; git status
+%%
+npx tsc --noEmit 2>&1 | grep -E "error TS[0-9]+: .*'" | sort | uniq -c | sort -rn | head; git diff --stat
+%%
+curl -s -H "Authorization: Bearer $TOKEN" -d '{"text":"it'"'"'s done"}' https://example.com/api | jq '.ok'; git status
+%%
+docker compose exec -T db psql -U postgres -c "SELECT 'it''s', count(*) FROM users"
+%%
+docker run --rm -v "$PWD":/w -w /w node:22 bash -c 'npm ci && npm test -- --reporter="dot"'
+%%
+bash -c 'set -e; # don'\''t stop
+git status; echo "done (ok)"'
+%%
+bash -lc "cd src && ls | grep -v \"it's\" ; git status"
+%%
+eval "$(ssh-agent -s)" && git fetch
+%%
+export PATH="$HOME/.local/bin:$PATH"; command -v git >/dev/null || { echo "git isn't here" >&2; exit 1; }
+%%
+git stash list; git log -1 --format="%B" | grep -c "'" ; git show --stat HEAD | cat
+%%
+git log --grep="can't" --since='2 weeks ago' --pretty=format:"%h - %s (%cr)" -- src/
+%%
+git blame -L '/^function foo(/,/^}/' src/a.ts
+%%
+git grep -nE "(TODO|FIXME)[^'\"]*['\"]" -- '*.ts' ':!dist' | head
+%%
+sed -i.bak "s|const a = 1|const a = 1 // it's fine|" src/a.ts && git diff src/a.ts
+%%
+sed -n '/^## \[/,/^## \[/p' README.md | sed '$d'; git status
+%%
+awk '/^```/{ f = !f; next } !f { print }' README.md | grep -n "\`git" ; git status
+%%
+perl -0pe 's/\n{3,}/\n\n/g; s/"/\x27/g' README.md | head; git status
+%%
+x=`git rev-parse HEAD 2>/dev/null`; echo "at $x"
+%%
+echo "`date +%F`: it's `git branch --show-current`"
+%%
+case "$(uname -s)" in
+  Darwin) echo "it's a Mac" ;;
+  Linux)  echo "it's Linux" ;;   # don't care which
+esac
+git status
+%%
+t=$(case "$1" in (a) echo "it's a" ;; (*) echo other ;; esac); echo "$t"; git status
+%%
+[[ "$(git config user.name)" =~ ^[A-Z][a-z\']+$ ]] && echo "ok"
+%%
+[[ $line == *[\"\']* ]] && echo quote; git status
+%%
+f() { local a="$1"; echo "${a/\"/}" 'and' "$2"; }; f "it's" 'x "y"'; git status
+%%
+arr=("it's" 'a "b"' $(git tag)); printf '%s\n' "${arr[@]}" "${#arr[@]}"
+%%
+cd "$(git rev-parse --show-toplevel)" && git add src/a.ts && git commit -m "fix: from the top"
+%%
+git add 'app/routes/$id.tsx' && git commit -m "feat: route for \$id"
+%%
+git add "app/routes/\$id.tsx" && git commit --mess 'feat: route'
+%%
+git checkout -b feat/x && git add src/a.ts && git commit -m "feat: x"
+%%
+git add -A; git commit -q -m "wip: it's not done" || true; git log --oneline -1
+%%
+git add src/a.ts && git commit -F - <<'EOF'
+fix: read the message from stdin
+
+It doesn't need quoting.
+EOF
+%%
+git add src/a.ts && git commit -m "one" && git restore --staged README.md && git reset
+%%
+(cd src && git add a.ts) && git commit -m "chore: (scoped) it's in a subshell"
+%%
+{ git add src/a.ts; git commit -m 'x'; } 2>&1 | tee /tmp/commit.log | tail -3
+%%
+timeout 60 git commit -m "chore: don't hang" --allow-empty </dev/null
+%%
+sha=$(git commit-tree "$(git write-tree)" -m "it's a tree" </dev/null); echo "$sha"
+%%
+psql "$DATABASE_URL" -c "select 'it''s' as x" -c '\d "Users"'
+%%
+psql "$DATABASE_URL" <<SQL
+select 'don''t';
+select "a" from b; -- it's fine
+SQL
+%%
+supabase migration new add_users && cat > supabase/migrations/x.sql <<'SQL'
+create table if not exists users (name text default 'it''s');
+SQL
+%%
+ls -la \
+  src \
+  README.md  # it's here
+git status
+%%
+echo a \
+  | grep -v "b" \
+  | wc -l   # don't care
+git status
+%%
+diff <(git show HEAD:README.md 2>/dev/null) README.md | head  # what's new
+%%
+tar -czf /tmp/x.tgz --exclude='./node_modules' . && git status
+%%
+printf '%s\n' "it's" 'he said "hi"' "\$HOME" '\n' "a\\" ; git status

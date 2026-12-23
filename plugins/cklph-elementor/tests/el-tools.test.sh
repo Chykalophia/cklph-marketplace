@@ -70,5 +70,33 @@ want "nothing written on id clash" "$([ -e "$TMP/c.json" ] && echo written || ec
 want "clashing heading still in the input" "$(count "$FX/id-clash.json" elcss01 heading)" 1
 printf '      message: %s\n' "$(cat "$TMP/c.out")"
 
+# 3. A style widget inside a section or a widget never renders, so add-style refuses those targets.
+cat > "$TMP/legacy.json" <<'JSON'
+[{"id":"sec1","elType":"section","settings":[],"elements":[{"id":"col1","elType":"column","settings":[],"elements":[
+  {"id":"w1","elType":"widget","widgetType":"heading","settings":[],"elements":[]}]}]}]
+JSON
+for t in '@root' '@id:w1'; do
+    python3 -I "$EL" add-style "$TMP/legacy.json" "$TMP/d.json" "$t" '.x{gap:1px}' >/dev/null
+    want "target $t (section or widget) refused" "$?" 1
+    want "nothing written for target $t" "$([ -e "$TMP/d.json" ] && echo written || echo none)" none
+done
+python3 -I "$EL" add-style "$TMP/legacy.json" "$TMP/d.json" '@id:col1' '.x{gap:1px}' >/dev/null
+want "style lands in a column" "$(style_at "$TMP/d.json" '.x{gap:1px}' '.old')" "parent=col1 new=1 old=0"
+for t in container e-flexbox e-div-block e-grid; do
+    printf '[{"id":"box1","elType":"%s","settings":[],"elements":[]}]' "$t" > "$TMP/box.json"
+    python3 -I "$EL" add-style "$TMP/box.json" "$TMP/e.json" '@root' '.x{gap:1px}' >/dev/null
+    want "style lands in a $t" "$(style_at "$TMP/e.json" '.x{gap:1px}' '.old')" "parent=box1 new=1 old=0"
+    rm -f "$TMP/e.json"
+    python3 -I "$EL" validate "$TMP/box.json" >/dev/null
+    want "validate accepts a $t" "$?" 0
+done
+
+printf '[{"id":"box1","elType":"e-typo","settings":[],"elements":[]}]' > "$TMP/box.json"
+python3 -I "$EL" validate "$TMP/box.json" >/dev/null
+want "validate still reports an unknown type" "$?" 1
+
+# 4. PHP writes empty settings as [], which tree must read.
+want "tree reads settings: []" "$(python3 -I "$EL" tree "$TMP/legacy.json" 2>&1 | grep -c 'heading (id=w1)')" 1
+
 echo "passed=$pass failed=$fail"
 [ "$fail" = 0 ]

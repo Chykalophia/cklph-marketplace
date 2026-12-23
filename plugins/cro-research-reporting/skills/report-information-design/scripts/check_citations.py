@@ -14,53 +14,240 @@ It checks:
 
   python3 check_citations.py report.html
   python3 check_citations.py report.html --claims claims.csv --json
+
+Exit codes: 0 nothing failed, 1 a link is dead, unreachable, refused or not checked, a figure was not
+confirmed, or a footnote is broken, 2 bad arguments. "Blocked" pages (401, 403, 429) are listed but do not
+fail the run. A redirect that loops or leads nowhere counts as dead.
+A URL that leads to a private, loopback or other non-public address, directly or through a redirect, is
+refused and never fetched. With a proxy set, the proxy looks names up itself, so this script looks them up
+too: a name that is private here is refused, and one that does not resolve here is "not checked" and never
+sent to the proxy. A name that is public here but private for the proxy cannot be caught.
 """
 import argparse
 import concurrent.futures as cf
 import csv
 import html as htmlmod
+import html.entities
+import http.client
+import ipaddress
 import json
 import re
+import socket
+import string
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
-URL_RE = re.compile(r"""https?://[^\s"'<>\]]+""")
+URL_RE = re.compile(r"""https?://(?:\[[0-9A-Fa-f:.]+\])?[^\s"'<>\[\]`]*""")
+MD_LINK_RE = re.compile(r"\]\(\s*(?=<?https?://)")
+HTML_ATTR_RE = re.compile(r"""\b(?:href|src)\s*=\s*(["'])(https?://.*?)\1""", re.IGNORECASE | re.DOTALL)
 UA = "Mozilla/5.0 (citation-check; +https://github.com/Chykalophia/cro-research-reporting)"
 
 
+def markdown_target_end(text, start):
+    """Index just past a Markdown link target: it ends at a space or at the parenthesis that closes the link."""
+    depth = 0
+    for i in range(start, len(text)):
+        c = text[i]
+        if c.isspace() or (c == ")" and depth == 0):
+            return i
+        depth += (c == "(") - (c == ")")
+    return len(text)
+
+
+def unescape_url(url):
+    """Decode entities that end in ";". html.unescape also reads "&region=" as "®ion="."""
+    def decode(m):
+        return htmlmod.unescape(m.group()) if m.group(1)[0] == "#" else html.entities.html5.get(m.group(1), m.group())
+    return re.sub(r"&(#\d+;|#[xX][0-9a-fA-F]+;|\w+;)", decode, url)
+
+
+def ascii_url(url):
+    """The form that goes on the wire: an IDNA host, and percent-encoded non-ASCII in the path and query."""
+    p = urllib.parse.urlsplit(url)
+    host = p.netloc if p.netloc.isascii() else p.netloc.encode("idna").decode("ascii")
+    path, query = (urllib.parse.quote(s, safe=string.punctuation) for s in (p.path, p.query))
+    return urllib.parse.urlunsplit((p.scheme, host, path, query, ""))
+
+
 def extract_urls(text):
-    urls = []
-    for u in URL_RE.findall(text):
-        u = htmlmod.unescape(u).rstrip(".,;:")
-        # keep balanced parentheses (Wikipedia-style paths), drop the ones closing a Markdown link
+    found = []  # (position, url)
+    rest = list(text)
+    # Links with a delimiter are read exactly, then blanked, so the loose pattern sees only bare URLs.
+    for m in HTML_ATTR_RE.finditer(text):
+        found.append((m.start(2), m.group(2)))
+        rest[m.start(2):m.end(2)] = " " * len(m.group(2))
+    for m in MD_LINK_RE.finditer("".join(rest)):
+        start = m.end()
+        if text[start] == "<":
+            start += 1
+            end = text.find(">", start)
+            end = len(text) if end < 0 else end
+        else:
+            end = markdown_target_end(text, start)
+        found.append((start, text[start:end]))
+        rest[start:end] = " " * (end - start)
+    for m in URL_RE.finditer("".join(rest)):
+        u = m.group().rstrip(".,;:*")
+        # keep balanced parentheses (Wikipedia-style paths), drop the ones around the URL
         while u.endswith(")") and u.count(")") > u.count("("):
-            u = u[:-1].rstrip(".,;:")
+            u = u[:-1].rstrip(".,;:*")
+        found.append((m.start(), u))
+    urls = []
+    for _, u in sorted(found):
+        u = unescape_url(u).strip()
         if u not in urls and "fonts.googleapis" not in u and "fonts.gstatic" not in u:
             urls.append(u)
     return urls
 
 
+class Refused(Exception):
+    """The URL leads to an address that is not on the public internet."""
+
+
+class NotChecked(Exception):
+    """A proxy is set and the name does not resolve here, so nobody can tell where the URL leads."""
+
+
+NAT64 = ipaddress.ip_network("64:ff9b::/96")
+# Not public, though ipaddress calls some of them global: IPv4-compatible, site-local and local NAT64
+# addresses, and the address where Azure serves its own virtual machines.
+NOT_PUBLIC = [ipaddress.ip_network(n) for n in ("::/96", "fec0::/10", "64:ff9b:1::/48", "168.63.129.16/32")]
+
+
+def require_public(address, host):
+    ip = ipaddress.ip_address(address.split("%")[0])
+    if ip.version == 6:  # judge the IPv4 address that the packet ends up at
+        ip = ip.ipv4_mapped or ip.sixtofour or (ipaddress.ip_address(int(ip) & 0xFFFFFFFF) if ip in NAT64 else ip)
+    if not ip.is_global or ip.is_multicast or any(ip in n for n in NOT_PUBLIC):
+        raise Refused(f"{host} is not a public address ({ip})")
+
+
+def connect_public(address, timeout=None, source_address=None):
+    """Resolve once and connect to the address that was checked, so DNS cannot change in between."""
+    host, port = address
+    ips = [info[4][0] for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)]
+    for ip in ips:
+        require_public(ip, host)
+    for i, ip in enumerate(ips):
+        try:
+            return socket.create_connection((ip, port), timeout, source_address)
+        except OSError:
+            if i == len(ips) - 1:
+                raise
+    raise OSError(f"no address for {host}")
+
+
+class PublicHTTP(http.client.HTTPConnection):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._create_connection = connect_public
+
+
+class PublicHTTPS(http.client.HTTPSConnection):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._create_connection = connect_public
+
+
+def url_host(req):
+    # urllib decodes "%6cocalhost" before it connects, so the checks must see the decoded name too.
+    return urllib.parse.unquote(urllib.parse.urlsplit(req.full_url).hostname or "").rstrip(".")
+
+
+def proxied(req):
+    """True if the request goes to a proxy, after a local lookup says that its target is public."""
+    if not (req.has_proxy() or getattr(req, "_tunnel_host", None)):
+        return False
+    host = url_host(req)
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError) as e:
+        raise NotChecked(f"{host} does not resolve on this machine, so it was not sent to the proxy") from e
+    for info in infos:
+        require_public(info[4][0], host)
+    return True
+
+
+class HTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(http.client.HTTPConnection if proxied(req) else PublicHTTP, req)
+
+
+class HTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(http.client.HTTPSConnection if proxied(req) else PublicHTTPS, req,
+                            context=self._context)
+
+
+class LocalNameGuard(urllib.request.BaseHandler):
+    """Runs on every hop, before any lookup."""
+
+    def http_request(self, req):
+        host = url_host(req)
+        if host == "localhost" or host.endswith(".localhost"):
+            raise Refused(f"{host} is this machine")
+        try:
+            # inet_aton also reads short forms such as 127.1 and 2130706433
+            require_public(socket.inet_ntoa(socket.inet_aton(host)), host)
+        except OSError:
+            if ":" in host:
+                require_public(host, host)
+        return req
+
+    https_request = http_request
+
+
+def opener():
+    # Built by hand: the default opener also follows a redirect to ftp://.
+    o = urllib.request.OpenerDirector()
+    for h in (urllib.request.ProxyHandler, urllib.request.UnknownHandler, HTTPHandler, HTTPSHandler, LocalNameGuard,
+              urllib.request.HTTPDefaultErrorHandler, urllib.request.HTTPRedirectHandler,
+              urllib.request.HTTPErrorProcessor):
+        o.add_handler(h())
+    return o
+
+
 def fetch(url, timeout=20, want_body=False):
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,*/*"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        req = urllib.request.Request(ascii_url(url), headers={"User-Agent": UA, "Accept": "text/html,*/*"})
+        with opener().open(req, timeout=timeout) as r:
             body = r.read(3_000_000).decode("utf-8", "replace") if want_body else ""
             return {"status": r.status, "final_url": r.geturl(), "body": body}
     except urllib.error.HTTPError as e:
         return {"status": e.code, "final_url": url, "body": ""}
+    except Refused as e:
+        return {"status": None, "refused": True, "error": str(e), "final_url": url, "body": ""}
+    except NotChecked as e:
+        return {"status": None, "not_checked": True, "error": str(e), "final_url": url, "body": ""}
     except Exception as e:  # DNS, TLS, timeout
         return {"status": None, "error": f"{type(e).__name__}: {str(e)[:120]}", "final_url": url, "body": ""}
 
 
+def fetch_with_retry(url, timeout, want_body):
+    """One timeout should not fail a report, so an unreachable URL gets a second try."""
+    res = fetch(url, timeout, want_body)
+    return fetch(url, timeout, want_body) if classify(res) in ("error", NOT_CHECKED) else res
+
+
+REFUSED = "refused (not a public address)"
+NOT_CHECKED = "not checked (behind a proxy, and the name does not resolve here)"
+BLOCKED = "blocked (check by hand)"
+
+
 def classify(res):
+    if res.get("refused"):
+        return REFUSED
+    if res.get("not_checked"):
+        return NOT_CHECKED
     s = res.get("status")
     if s is None:
         return "error"
-    if 200 <= s < 400:
+    if 200 <= s < 300:  # a redirect is followed, so a 3xx here is one that leads nowhere
         return "ok"
     if s in (401, 403, 429, 999):
-        return "blocked (check by hand)"
+        return BLOCKED
     return "dead"
 
 
@@ -133,7 +320,7 @@ def main(argv=None):
         ap.error("--workers must be at least 1")
     need_body = {c["url"] for c in claims}
     with cf.ThreadPoolExecutor(args.workers) as ex:
-        futs = {u: ex.submit(fetch, u, 20, u in need_body) for u in set(urls) | need_body}
+        futs = {u: ex.submit(fetch_with_retry, u, 20, u in need_body) for u in set(urls) | need_body}
         res = {u: f.result() for u, f in futs.items()}
 
     links = [{"url": u, "status": res[u].get("status"), "result": classify(res[u]),
@@ -168,8 +355,8 @@ def main(argv=None):
         print("\nBlocked pages and 'not found' numbers need a human or WebFetch look: the figure may sit "
               "in a PDF, a table image or behind a paywall. Never keep a figure you could not confirm "
               "without labelling it unverified.")
-    failed = ([l for l in links if l["result"] == "dead"]
-              or [c for c in claim_rows if c["found"] is False or c["result"] == "dead"]
+    failed = ([l for l in bad if l["result"] != BLOCKED]
+              or [c for c in failed_claims if c["result"] != BLOCKED]
               or (foot and any(foot.values())))
     sys.exit(1 if failed else 0)
 

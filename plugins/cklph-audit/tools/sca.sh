@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # sca.sh — software-composition-analysis (dependency vulnerability) recall for the SCA lens.
 # Wraps Trivy, Grype, Syft, OSV-Scanner. Emits JSON lines on stdout. Degrades gracefully —
 # if a tool is missing it skips it; if ALL are missing it warns on stderr and the reviewer
@@ -10,6 +10,9 @@
 #                yet; every ecosystem found under <root> is scanned
 # Output schema per line: { tool, rule, severity, package, version, fixedVersion, cve, rationale }
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
+# shellcheck source=lib/untrusted-target.sh
+. "$HERE/lib/untrusted-target.sh" || { echo "sca.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 ARG="${1:-.}"
 ECO="${2:-}"
 # Resolve the target ONCE to an absolute path, so a relative root is not re-resolved after cd.
@@ -17,7 +20,7 @@ if ! TARGET="$(cd -- "$ARG" 2>/dev/null && pwd)"; then
   echo "sca.sh: target not found: $ARG — nothing scanned." >&2
   exit 0
 fi
-cd "$TARGET" || exit 0
+guard_target "$TARGET"
 
 # Every parser below is a node program: without node no report can be read, so say so rather
 # than let zero findings read as clean.
@@ -30,18 +33,18 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/cklph-sca.XXXXXX")" || { echo "sca.sh: mktemp
 trap 'rm -rf "$WORK"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+enter_own_dir "$WORK" || { echo "sca.sh: cannot use $WORK, nothing scanned." >&2; exit 0; }
 
 # no_output <tool> <exit-code> <stderr-file>: a scanner wrote nothing — say so, never imply clean.
 no_output() {
-  echo "sca.sh: $1 failed (exit $2, no output): $(head -c 300 "$3") — zero $1 findings means the scan did not run, not that the dependencies are clean." >&2
+  echo "sca.sh: $1 failed (exit $2, no output): $(error_text < "$3") — zero $1 findings means the scan did not run, not that the dependencies are clean." >&2
 }
 # rc_warn <tool> <exit-code> <stderr-file>: a scanner exited non-zero yet wrote a report — parse it,
 # but say the scan may be partial (an empty report from a failed run is not "no vulnerabilities").
 rc_warn() {
-  [ "$2" -eq 0 ] || echo "sca.sh: $1 exited $2 but wrote a report: $(head -c 300 "$3") — its findings may be incomplete; zero $1 findings does not mean clean." >&2
+  [ "$2" -eq 0 ] || echo "sca.sh: $1 exited $2 but wrote a report: $(error_text < "$3") — its findings may be incomplete; zero $1 findings does not mean clean." >&2
 }
 
-# ── Trivy (vulns + SBOM) ─────────────────────────────────────────────────────
 if command -v trivy >/dev/null 2>&1; then
   REPORT="$WORK/trivy.json"
   trivy fs --quiet --format json --scanners vuln "$TARGET" --output "$REPORT" >/dev/null 2> "$WORK/trivy.err"
@@ -64,11 +67,10 @@ if command -v trivy >/dev/null 2>&1; then
             fixedVersion: (v.FixedVersion||"").toString(),
             cve: v.VulnerabilityID || "", file: res.Target || "",
             rationale: "Vulnerable dependency — judge reachability (is the vulnerable function called?)"
-          }) + "\n");' "$REPORT"
+          }) + "\n");' "$REPORT" | redact_out
   fi
 fi
 
-# ── Grype (vuln matching) ────────────────────────────────────────────────────
 if command -v grype >/dev/null 2>&1; then
   REPORT="$WORK/grype.json"
   grype dir:"$TARGET" -o json --quiet > "$REPORT" 2> "$WORK/grype.err"
@@ -89,18 +91,19 @@ if command -v grype >/dev/null 2>&1; then
           fixedVersion: (m.vulnerability.fix&&m.vulnerability.fix.versions ? m.vulnerability.fix.versions.join(",") : ""),
           cve: m.vulnerability.id || "",
           rationale: "Grype match — verify the vulnerable code path is actually reachable"
-        }) + "\n");' "$REPORT"
+        }) + "\n");' "$REPORT" | redact_out
   fi
 fi
 
-# ── OSV-Scanner (Google vuln DB) ─────────────────────────────────────────────
 # JSON shape: { results: [ { source: { path, type }, packages: [ { package: { name, version,
 # ecosystem }, vulnerabilities: [ OSV entries ], groups: [ { ids, max_severity } ] } ] } ] }.
 # Exit codes: 0 no vulns, 1 vulns found, 128 no package sources found, other = error.
 # The top-level form (no `scan` subcommand) is accepted by both v1 and v2.
 if command -v osv-scanner >/dev/null 2>&1; then
   REPORT="$WORK/osv.json"
-  osv-scanner --format json --recursive "$TARGET" > "$REPORT" 2> "$WORK/osv.err"
+  # An osv-scanner.toml next to a lockfile can ignore its vulnerabilities. An explicit config replaces them all.
+  : > "$WORK/osv-scanner.toml"
+  osv-scanner --format json --config "$WORK/osv-scanner.toml" --recursive "$TARGET" > "$REPORT" 2> "$WORK/osv.err"
   RC=$?
   if [ "$RC" -eq 128 ]; then
     echo "sca.sh: osv-scanner found no lockfile/manifest it can read under $TARGET — no OSV findings, nothing was scanned." >&2
@@ -134,11 +137,10 @@ if command -v osv-scanner >/dev/null 2>&1; then
               rationale: "OSV match — verify reachability of the vulnerable function"
             }) + "\n");
           }
-        }' "$REPORT"
+        }' "$REPORT" | redact_out
   fi
 fi
 
-# ── Syft (SBOM generation — no vulns, but enumerates the dep surface) ─────────
 if command -v syft >/dev/null 2>&1; then
   REPORT="$WORK/syft.json"
   syft dir:"$TARGET" -o json --quiet > "$REPORT" 2> "$WORK/syft.err"
@@ -157,11 +159,10 @@ if command -v syft >/dev/null 2>&1; then
             tool: "syft", rule: "sbom:dependency", severity: "low",
             package: a.name, version: a.version || "", fixedVersion: "", cve: "",
             rationale: "SBOM entry — review for abandoned/malicious/typosquat packages"
-          }) + "\n");' "$REPORT"
+          }) + "\n");' "$REPORT" | redact_out
   fi
 fi
 
-# ── fallback warning ─────────────────────────────────────────────────────────
 if ! command -v trivy >/dev/null 2>&1 && ! command -v grype >/dev/null 2>&1 && ! command -v osv-scanner >/dev/null 2>&1; then
   echo "tool not installed: trivy ('brew install trivy'), grype ('brew install grype'), or osv-scanner ('brew install osv-scanner'). Reviewer should fall back to reasoning over lockfile/manifest deps." >&2
 fi

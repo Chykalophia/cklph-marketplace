@@ -7,7 +7,7 @@ series' share within its category, so area is the joint share.** Every one of
 those can be broken without anything erroring - a column widened to make a
 label fit, a segment nudged taller for headroom, a series drawn in a different
 order in one column - and the figure renders, the legend is present, and the
-lie is in the geometry. `lint-skin.py` reads colors and fonts,
+lie is in the geometry. `lint-a11y.py` reads colors and fonts,
 `verify-geometry.py` reads label masks against later-painted nodes, and
 `verify-treemap.py` reads only files named for the parent type. None of them
 compares a drawn rectangle against the amount sitting in its markup.
@@ -80,7 +80,7 @@ WHAT THIS DOES NOT CHECK, deliberately:
   where the unit and the period are stated to a reader, and prose is not parsed.
 - **The column and series budgets.** 3-8 columns and 2-5 series are editorial
   guidance in type-treemap.md, not geometry.
-- **Colour.** The accent-plus-ramp rule is `lint-skin.py`'s beat; only the
+- **Colour.** No gate checks the accent-plus-ramp rule; only the
   accent COUNT is read here, off the stroke, as verify-beeswarm.py does.
 - **Scenery.** A <rect> that declares no data-segment is decoration by
   contract (the paper mask under each segment is one) and is not compared
@@ -1017,9 +1017,8 @@ def check_source(path: Path, raw: str) -> list:
             and raw_declares_segment(raw)):
         # The raw source says data-segment=, the browser's tokenizer found no
         # element carrying it: an unbalanced quote swallowed the attribute
-        # into a neighbour's value. The old regex gate skipped this shape
-        # whenever a quoted `>` preceded it; a claim the file cannot back is
-        # a finding, never a skip.
+        # into a neighbour's value. A claim the file cannot back is a finding,
+        # never a skip.
         findings.append(
             "%s: declares data-segment but no complete <rect> could be parsed — "
             "the declaration sits inside markup the browser tokenizes differently "

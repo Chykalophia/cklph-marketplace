@@ -2,7 +2,8 @@
 # Skill usage log — feeds the `stocktake` skill (STANDARD.md §10, Measure/Prune).
 #
 # Appends ONE JSON line per skill invocation to ~/.claude/cklph-usage/skills.jsonl:
-#   {"ts":"<UTC>","skill":"<plugin:skill>","via":"tool|slash","repo":"<cwd basename>","session":"<id>"}
+#   {"ts":"<UTC>","skill":"<plugin:skill>","via":"tool|slash","repo":"<repo folder name>","session":"<id>"}
+# The repo is the folder name of $CLAUDE_PROJECT_DIR, else of the payload's cwd, as in gateguard.sh.
 # Never logs full paths or prompt text. Nothing leaves the machine.
 #
 # Payloads, verified empirically on Claude Code 2.1.310 (2026-10-26):
@@ -26,6 +27,16 @@
         [[ $INPUT =~ $re ]] && printf '%s' "${BASH_REMATCH[1]}"
     }
 
+    # basename_of PATH: REPO = its last folder. Only a Windows path is cut at a backslash; elsewhere a
+    # backslash is part of the name. Safe on JSON-escaped text: neither cut can split an escape there.
+    basename_of() {
+        local win='^([A-Za-z]:|\\\\)'
+        REPO="$1"
+        while [[ $REPO == ?*/ || ( $REPO =~ $win && $REPO == *\\ ) ]]; do REPO="${REPO%?}"; done
+        REPO="${REPO##*/}"
+        [[ $1 =~ $win ]] && REPO="${REPO##*\\}"
+    }
+
     SKILL=""; VIA=""
     case "$(field hook_event_name)" in
         PostToolUse)
@@ -37,12 +48,17 @@
     esac
 
     if [ -n "$SKILL" ]; then
-        # Values come from field() still JSON-escaped, so they are written as-is. The basename cut
-        # is safe on escaped text: "/" never starts an escape, so what follows the last one is whole.
-        CWD=$(field cwd)
+        # Values from field() are still JSON-escaped, so they are written as-is. The environment
+        # variable is not, so its name is escaped here; control characters are dropped.
+        if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
+            basename_of "${CLAUDE_PROJECT_DIR%/}"
+            REPO="${REPO//[[:cntrl:]]/}"; REPO="${REPO//\\/\\\\}"; REPO="${REPO//\"/\\\"}"
+        else
+            basename_of "$(field cwd)"
+        fi
         mkdir -p "$LOG_DIR"
         printf '{"ts":"%s","skill":"%s","via":"%s","repo":"%s","session":"%s"}\n' \
-            "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$SKILL" "$VIA" "${CWD##*/}" "$(field session_id)" \
+            "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$SKILL" "$VIA" "$REPO" "$(field session_id)" \
             >> "$LOG_DIR/skills.jsonl"
     fi
 } 2>/dev/null || true

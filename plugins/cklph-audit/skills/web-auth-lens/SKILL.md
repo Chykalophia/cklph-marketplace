@@ -1,6 +1,6 @@
 ---
 name: web-auth-lens
-description: The web-auth lens: how identity is established and carried over HTTP. OAuth/OIDC callback binding (state, PKCE, nonce), redirect_uri and post-login open redirects, account linking by unverified email, JWT verification, claims and key selection, session fixation and revocation, reset / magic-link / OTP tokens, cookie scope, Host and X-Forwarded-* trust, CDN and Next.js caching of authenticated responses, cache poisoning, and proxy/app request framing. Pure reasoning over rg recall. Loaded by audit-reviewer when auditing a unit through the web-auth lens.
+description: "The web-auth lens: how identity is established and carried over HTTP. OAuth/OIDC callback binding (state, PKCE, nonce), redirect_uri and post-login open redirects, account linking by unverified email, JWT verification, claims and key selection, session fixation and revocation, reset / magic-link / OTP tokens, cookie scope, Host and X-Forwarded-* trust, CDN and Next.js caching of authenticated responses, cache poisoning, and proxy/app request framing. Pure reasoning over rg recall. Loaded by audit-reviewer when auditing a unit through the web-auth lens."
 ---
 
 # web-auth-lens: identity and HTTP framing as a trust boundary (pure reasoning)

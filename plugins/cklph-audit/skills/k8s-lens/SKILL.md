@@ -7,7 +7,7 @@ description: The Kubernetes lens — RBAC over-privilege, privileged pods, hostP
 
 You are the **judgment layer** of a three-layer pipeline.
 
-1. **Deterministic tool → recall.** Run `${CLAUDE_PLUGIN_ROOT}/tools/k8s.sh` — wraps Kubescape, kube-bench, kube-hunter. Emits JSON lines: `{ tool, rule, severity, file, resource, namespace, rationale }`.
+1. **Deterministic tool → recall.** Run `"${CLAUDE_PLUGIN_ROOT}/tools/k8s.sh"` — wraps Kubescape, kube-bench, kube-hunter. Emits JSON lines: `{ tool, rule, severity, file, resource, namespace, rationale }`.
 2. **You (reviewer LLM) → judgment.** Judge by cluster context (prod vs dev), RBAC escalation paths, pod security posture, network isolation gaps.
 3. **Verifier → precision.** A separate `audit-verifier` refutes every finding.
 

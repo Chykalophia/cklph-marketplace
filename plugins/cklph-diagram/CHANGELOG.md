@@ -8,6 +8,95 @@ The major version tracks the skill's `metadata.version` in
 `skills/diagram/SKILL.md`, which inherits `3.x` from the upstream skill
 this forked from.
 
+## [3.11.0] — 2026-12-23
+
+### Security
+
+- `self_check.py` accepts only the markup it knows, so a script inside an SVG
+  `<style>`, an odd attribute or a parser difference can no longer pass. The bake
+  and export scripts apply the same rules before they write a file, and again to
+  what they write.
+- The safety rules are allow lists: CSS functions and at-rules, SMIL targets,
+  the approved font host. Every `srcset` candidate is read, strings and comments in
+  CSS are read as a browser reads them, and only UTF-8 is accepted. A reference to
+  a local file or another host is refused, except a plain relative link on `<a>`.
+- `export_svg.py` never lifts an SVG, a style or a font link out of a comment or an
+  attribute.
+- `page_guard.py` opens every page in Chrome inside a sandboxed frame with a content
+  security policy: no request except Google Fonts, no local file, and no page script
+  but the motion controller. It holds even when the safety rules miss something. The
+  repository's own contrast gate also runs the scripts of two pages it ships, the style
+  lab and the example index.
+- The browser check takes its result only from its own script, so a page cannot
+  report a pass for itself.
+- `install.sh --bundle` packs tracked files and the four shipped brands only. A
+  client brand or a licensed font never enters the bundle.
+- `install.sh --uninstall` refuses while the installed copy holds a brand file
+  that exists nowhere else. `--delete-brands` removes it on purpose.
+- The draw.io extractor limits pages, nodes, edges and decoded size.
+
+### Added
+
+- The browser check measures the contrast of visible text against the colours
+  painted behind it, so faded text, paper on paper and text on a node are caught.
+  Text marked `aria-hidden` inside an SVG is exempt.
+- `scripts/verify-contrast.py`, run by `verify.sh`, measures every shipped
+  page, all of `gallery/` included, at 1440px and at 375px.
+- `scripts/test-lint.py` and `scripts/test-extractors.py`.
+- A commands table in the README.
+
+### Changed
+
+- `lint-a11y.py` accepts only colours from the brand palette, ignores comments,
+  and adds A9: `lang`, a real title, zoom allowed, `alt` on images. A file that
+  does not exist is an error with exit code 2.
+- Text tokens are audited on `paper-2` as well as `paper`. A client brand that
+  fails there is refused until its tokens are darkened. The house brand's `soft`
+  is now `#6e6f73`.
+- The scroller around a diagram takes keyboard focus and has a name. Pages made
+  with an earlier scaffold fail A8 until `scaffold.py` runs on them again.
+- The arrow keys scroll a wide animated diagram while its scroller has focus, instead
+  of changing the step. The motion controller changed, so an animated page made
+  earlier fails `self_check.py` until its controller is replaced: run `scaffold.py --motion`
+  on it again, or copy the script from `template-motion.html`.
+- `check.py` measures a true 375px page and checks the whole drawn route.
+- The docs say what the scripts check and that a person reviews the rest.
+- The README and `SKILL.md` say plainly that the shipped examples do not yet meet
+  the brand lint.
+
+### Fixed
+
+- Text contrast in two gallery pages for readers without the Inter or Comic Neue font: Liquid Glass and
+  Disciplined Sketch.
+- SVG export no longer fails on a page with `--` inside a comment. Pages made from
+  `template.html` have one.
+- Text contrast in the shipped examples, the gallery index, the icon page and the
+  style lab. The dark bar, Gantt and scatter examples drew light text on a light
+  canvas.
+- Text contrast in 12 gallery pages, fixed in their build scripts. The caption of
+  Dark Node UI ran off its canvas, the sparklines of Annotated Report covered their
+  labels, and Depth of Field now names its blurred nodes in the prose.
+- The `5/5` badge of the queue example on a phone, and the style lab toolbar, which ran
+  off a phone screen.
+- Soft lines and arrowheads in the examples use the same soft colour as the text.
+- PNG export checks a drawing for safety before it looks for Chrome, so the tests pass
+  with `ALLOW_NO_BROWSER=1` on a machine without Chrome.
+- The full examples put cards at heading level 2, and a keyboard can reach their
+  scrollers.
+- The gallery index scrolls on a short window instead of hiding the preview.
+- The style lab has a language, a viewport and scrollers a keyboard can reach.
+- Mermaid names with hyphens, sources with dots in the name, self-loops in
+  `layout.py`, and a stale PNG after a failed export.
+- References no longer name checks that this fork does not ship.
+- Steps that wait in an animated diagram are fully hidden instead of faded to 12%,
+  which left text on screen that nobody could read. The contrast check reads
+  animated pages while they run, at every step.
+- `export_svg.py` exports a diagram that has an SVG nested inside its SVG.
+
+### Removed
+
+- `scripts/fix-mojibake.py`, a one-off that nothing called.
+
 ## [3.10.1] — 2026-11-29
 
 ### Fixed

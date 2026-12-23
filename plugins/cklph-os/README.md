@@ -39,6 +39,25 @@ and the same markers (`skills/review/cross-model.md`). The reviewer and red-team
 written so any agent that can read files and run a shell can follow them, which lets an external
 orchestrator hand those steps to another model.
 
+## What the gates do and don't protect against
+
+The hooks catch mistakes. They are not containment: an agent that means to get past one can, for
+example through a script or by editing files the hook reads. Use Claude Code permissions, a sandbox,
+branch protection and least-privilege credentials for anything that must hold.
+
+- `destructive-command-gate` matches the command text. Its bypass prefix, `CKLPH_ALLOW_DESTRUCTIVE=1 `,
+  is written by the agent, so the gate answers it by asking you to confirm. Some permission modes may
+  skip that question.
+- `pre-commit-gate` checks what the commit will hold, including `git add … && git commit` and
+  `commit -a` in one call. When it can't work that out, for example after `git reset` or
+  `git merge --squash` in the same call, it blocks and asks for staging in its own call.
+- Both gates block a command that names something they guard and can't be read to its end: an open quote or `$( )`, or a broken `awk`.
+- `pre-commit-gate` runs the project's own `tsc`, `eslint` and ESLint config, on purpose. In a repo
+  you don't trust, that is the repo's code running as you: disable the plugin there.
+- `security-check` and `nextjs-quality-check` (Next.js projects only) advise after the edit; they block
+  nothing. `security-check` knows a few key formats, not every secret.
+- They need `jq` or `python3`. With neither, the gates do nothing and say so.
+
 ## GateGuard (opt-in)
 
 `hooks/gateguard.sh` denies the first Write/Edit to each file in a session and asks the agent to

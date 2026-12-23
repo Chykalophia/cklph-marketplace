@@ -104,6 +104,16 @@ bats = shlex.split(os.environ.get("BATS", "bats"))
 ENV = dict(os.environ, CKLPH_ATTACK_TIMEOUT="10")
 SUITE_LIMIT = 900
 
+def need_abort():
+    # Without --abort every first_red run ends in a usage error, which reads as "nothing caught".
+    try:
+        text = subprocess.run(bats + ["--help"], capture_output=True, text=True).stdout
+    except OSError as e:
+        sys.exit(f"mutate-scripts: cannot run {shlex.join(bats)}: {e}")
+    if "--abort" not in text:
+        sys.exit(f"mutate-scripts: {shlex.join(bats)} has no --abort option. Use a newer bats: "
+                 'BATS="npx --yes bats@1.13.0" python3 test/mutate-scripts.py .')
+
 def run_suite(suite, first_red=False, root=ROOT):  # first_red: stop at the first failing test (one is enough)
     p = subprocess.Popen(bats + (["--abort"] if first_red else []) + [suite], cwd=root, env=ENV,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
@@ -132,6 +142,7 @@ def try_mutation(m, root):
     return bool(red), ("CAUGHT " if red else "MISSED ") + label + (f"  ({len(red)} red, e.g. {red[0][7:60]})" if red else "")
 
 def main():
+    need_abort()
     shutil.copytree(SRC, ROOT, ignore=shutil.ignore_patterns(".git", "node_modules"))
     for path, suite, old, new, label in MUTS:  # check every pattern before spending time on runs
         n = path.read_text().count(old)

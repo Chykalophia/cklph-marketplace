@@ -11,6 +11,12 @@
 #   shot probe                                     print a JS overflow-probe <script> to inject into the page;
 #                                                  it lists elements past either viewport edge in a banner
 #
+# As root (cloud containers, CI) Chrome refuses to start with its sandbox on, so shot adds --no-sandbox and
+# says so. There the container is the boundary; on your own machine, run it as a normal user.
+# CKLPH_NO_SANDBOX=1 forces the flag.
+# Exit codes: 0 the file was written, 1 the capture failed, 2 no Chrome. A failed capture never
+# touches <out.png>, so an older image there is not a new one.
+#
 # Notes:
 #   - Headless Chrome CLAMPS its window to ~500px minimum. A "375" capture renders at 500px and the
 #     image shows only the left 375px — looks like overflow but isn't. Verify mobile at 500px and use
@@ -43,9 +49,27 @@ case "$sub" in
     echo "<script>$js</script>" ;;
   *)
     url="$sub"; out="${2:?out.png}"; size="${3:-1440x2000}"; scale="${4:-1}"
+    # mv would put the image inside the directory, and the caller would open the wrong path.
+    [ ! -d "$out" ] || { echo "shot: $out is a directory; name the image file" >&2; exit 1; }
     CHROME="$(_chrome)"
-    "$CHROME" --headless=new --disable-gpu --hide-scrollbars \
-      --force-device-scale-factor="$scale" --window-size="${size/x/,}" \
-      --virtual-time-budget=14000 --screenshot="$out" "$url" 2>/dev/null
+    tmp="$(mktemp -d "${TMPDIR:-/tmp}/shot.XXXXXX")"
+    trap 'rm -rf "$tmp"' EXIT
+    flags=(--headless=new --disable-gpu --hide-scrollbars)
+    if [ "${CKLPH_NO_SANDBOX:-}" = "1" ]; then flags+=(--no-sandbox)
+    elif [ "$(id -u)" = "0" ]; then
+      flags+=(--no-sandbox)
+      echo "shot: running as root, so Chrome runs without its sandbox" >&2
+    fi
+    rc=0
+    "$CHROME" "${flags[@]}" --force-device-scale-factor="$scale" --window-size="${size/x/,}" \
+      --virtual-time-budget=14000 --screenshot="$tmp/shot.png" "$url" 2>"$tmp/log" || rc=$?
+    if [ "$rc" != 0 ] || [ ! -s "$tmp/shot.png" ]; then
+      echo "shot: Chrome wrote no usable image (exit $rc); $out was not touched. Chrome said:" >&2
+      # The URL can hold a password or a signed token, and CI keeps this output.
+      log="$(tail -5 "$tmp/log")"
+      printf '%s\n' "${log//"$url"/<url>}" >&2
+      exit 1
+    fi
+    mv -f -- "$tmp/shot.png" "$out"
     echo "shot -> $out ($size @${scale}x)" >&2 ;;
 esac

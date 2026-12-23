@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # await.sh — floating-promise / missing-await detection for the correctness lens.
 # Runs the repo's ESLint (no-floating-promises) + tsc. Emits JSON lines. Degrades gracefully.
 #
@@ -9,11 +9,19 @@
 # target, a typed lint with only the promise rules runs per project, using the project's own
 # typescript-eslint (or @typescript-eslint/parser + eslint-plugin). Test files are excluded from
 # that fallback. AWAIT_TYPED_FALLBACK=0 turns it off.
+#
+# Off unless --trust-repo-tools is the first argument: it executes the audited repo's own binaries and config.
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
+# shellcheck source=lib/untrusted-target.sh
+. "$HERE/lib/untrusted-target.sh" || { echo "await.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 TARGET="${1:-.}"
 ORIG="$(pwd)"
 MAX_PROJECTS="${AWAIT_MAX_PROJECTS:-6}"
 case "$MAX_PROJECTS" in ''|*[!0-9]*) echo "await.sh: AWAIT_MAX_PROJECTS='$MAX_PROJECTS' is not a whole number — using 6." >&2; MAX_PROJECTS=6 ;; esac
+
+if ! repo_tools_trusted; then needs_trust await.sh "floating promises (the typed lint needs the repo's own ESLint, TypeScript and config)"; exit 0; fi
+guard_target "$TARGET"
 
 if ! command -v npx >/dev/null 2>&1; then
   echo "tool not installed: npx (Node.js) — needed for eslint + tsc." >&2
@@ -39,7 +47,7 @@ emit_promise_hits() { # $1 = tool label; ESLint JSON on stdin
           rationale: "Floating/misused promise — verify it is truly unawaited, not fire-and-forget by design, and that a rejection is handled"
         }) + "\n");
       }
-    }' "$1"
+    }' "$1" | redact_out
 }
 
 # The target may be a file or a glob (unit paths often are): start from its nearest existing dir.
@@ -52,7 +60,6 @@ if [ -z "$SEARCH_ABS" ] || [ "$SEARCH_ABS" = "/" ]; then
 fi
 case "$TARGET" in /*) TARGET_ABS="$TARGET" ;; *) TARGET_ABS="$ORIG/$TARGET" ;; esac
 
-# ── projects (directories holding a tsconfig.json) ───────────────────────────
 PROJECTS=()
 P="$SEARCH_ABS"
 while [ ! -f "$P/tsconfig.json" ] && [ "$P" != "/" ]; do P="$(dirname "$P")"; done
@@ -67,12 +74,11 @@ else
   SCOPE_BELOW=1
 fi
 
-# ── ESLint with the repo's own config ────────────────────────────────────────
 ESLINT_JSON="$(npx --no-install eslint --format json "$TARGET" 2> "$WORK/repo-eslint.err")"
 if [ -n "$ESLINT_JSON" ]; then
   emit_promise_hits eslint <<<"$ESLINT_JSON"
 else
-  echo "await.sh: the repo's eslint produced no output for $TARGET: $(head -c 200 "$WORK/repo-eslint.err") — its findings NOT collected (the typed fallback below may still run)." >&2
+  echo "await.sh: the repo's eslint produced no output for $TARGET: $(error_text < "$WORK/repo-eslint.err") — its findings NOT collected (the typed fallback below may still run)." >&2
 fi
 
 # Does the repo config turn the rule on for this target? Ask ESLint for the resolved config of a
@@ -147,7 +153,7 @@ for PROJ in "${PROJECTS[@]}"; do
   # ESLint 8 reads a flat config only when asked to.
   OUT="$(cd "$PROJ" && ESLINT_USE_FLAT_CONFIG=true npx --no-install eslint -c "$CFG" --format json "$LINT_TARGET" 2> "$WORK/typed.err")"
   if [ -z "$OUT" ]; then
-    echo "await.sh: typed promise lint in $PROJ produced no output: $(head -c 300 "$WORK/typed.err") — floating promises NOT checked there." >&2
+    echo "await.sh: typed promise lint in $PROJ produced no output: $(error_text < "$WORK/typed.err") — floating promises NOT checked there." >&2
   else
     echo "note: repo eslint config does not enable no-floating-promises in $PROJ — ran a typed fallback lint with only the promise rules (test files excluded)." >&2
     emit_promise_hits eslint-typed <<<"$OUT"

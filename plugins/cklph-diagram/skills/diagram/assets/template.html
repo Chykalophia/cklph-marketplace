@@ -79,6 +79,7 @@
        type ramp is never silently scaled down). This wrapper lets a narrow
        screen scroll the diagram instead of the whole page. */
     .diagram-container { width: 100%; overflow-x: auto; }
+    .diagram-container:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
     .eyebrow {
       font-family: var(--font-mono);
@@ -120,12 +121,12 @@
   </style>
 </head>
 <body>
-  <div class="frame">
+  <main class="frame">
     <p class="eyebrow">[Type] · Diagram Design</p>
     <h1>[Diagram title]</h1>
 
     <!-- Replace [diagram-slug] with a unique slug for this diagram before export. -->
-    <div class="diagram-container">
+    <div class="diagram-container" tabindex="0" role="region" aria-label="[Diagram title], scrollable diagram">
       <svg viewBox="0 0 1000 600" data-render-width="1000" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="[diagram-slug]-title [diagram-slug]-desc">
         <title id="[diagram-slug]-title">[Diagram title]</title>
         <desc id="[diagram-slug]-desc">[One sentence describing what the diagram shows]</desc>
@@ -164,7 +165,7 @@
         <p><strong>Highlighted.</strong> [The accent element, and why it is focal.]</p>
       </div>
     </details>
-  </div>
+  </main>
   <!-- Embed this diagram's source here (references/diagram-source.md):
        python3 scripts/diagram_source.py embed <slug>.json <slug>.html
        Set data-cklph-brand / data-cklph-mode on <html> to the resolved brand. -->

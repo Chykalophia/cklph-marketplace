@@ -1,6 +1,6 @@
 ---
 name: audit-report-format
-description: The exact AUDIT-YYYY-MM-DD.md contract — front-matter, coverage summary + rule-closure matrix, coverage narrative (positive assurance), severity sections (file:line, snippet, why-real + verifier note, fix, confidence/bucket/context/validation, root-cause/invariant/boundary/reachability), positive controls (INFO), ordered remediation waves for /cklph-os:flow with an owner-decisions subsection, and an appendix with NO silent truncation (incl. whether the Map + Variant phases ran). Loaded by audit-synthesizer when writing the report.
+description: Use when writing or checking an AUDIT-YYYY-MM-DD.md report. Holds the exact contract for front-matter, coverage summary and matrices, severity sections, positive controls, remediation waves and an appendix that hides no truncation. Loaded by audit-synthesizer.
 ---
 
 # audit-report-format — the AUDIT-<date>.md contract
@@ -29,7 +29,7 @@ phases:                     # v3 optional phases — false = skipped (quick mode
   map: true                 # Map (threat model: trust boundaries + invariants) ran
   variant: true             # Variant (sibling hunt on confirmed critical/high) ran
   dast: false               # DAST (dynamic testing: ZAP/Nuclei) ran — opt-in, off by default
-  patch: false              # Patch (generate + test + re-exploit) ran — opt-in, auto-on with DAST
+  patch: false              # Patch (generate + test + re-exploit) ran — opt-in; unset follows DAST
   self_review: false        # write false; the ENGINE rewrites it to the real outcome after the SelfReview pass
 counts: { critical: 2, high: 5, medium: 8, low: 3, info: 4 }   # info = positive controls
 coverage:
@@ -84,7 +84,7 @@ Rules for the summary:
 - Where `X < N`, the row says **sampled** and gives the sampling rationale (risk-weighting) — never leave a shortfall unexplained.
 - Each lens states its reviewer coverage: `seedsVerified / seedsGiven` and `toolCandidatesJudged`.
 - Each lens lists every tool failure its reviewers reported (`COVERAGE_TOTALS.<lens>.reviewed.toolFailures`: a scanner that failed, was missing, or whose output could not be parsed). That recall did NOT run, so its zero candidates mean **not checked**, never clean — say so on the lens line.
-- Each lens also lists its partial coverage (`COVERAGE_TOTALS.<lens>.reviewed.partial`: input a tool skipped or truncated, or an optional scanner that was missing while the main recall ran). Name each entry on the lens line as **partially checked**; the rest of that lens's surface counts as checked.
+- Each lens also lists its partial coverage (`COVERAGE_TOTALS.<lens>.reviewed.partial`: input a tool skipped or truncated). Name each entry on the lens line as **partially checked**; the rest of that lens's surface counts as checked.
 - **ambiguity** (when the lens ran): one row per prose group per denominator, from the tool's stderr summaries: `normative` sentences, scope sites, and for the contract mode the docs scanned and schema enums found, each shown as `examined X / N`. Then the line `Dropped by the ambiguity proof contract (held without a divergence trace): N (<ids>)` from `PROOF_CONTRACT_DROPPED`: low/medium ambiguity findings the panel held but no voter traced, so they were not confirmed. Always write the line, with `0` when the list is empty; those ids never appear in a severity section or a wave.
 - If recon didn't run for a lens (quick mode, config, agent died), say so here in one line — and expand why in the appendix. Never render an empty table silently.
 
@@ -110,7 +110,7 @@ Rules for the matrix:
 - A `deferredBacked: true` closure row (the reviewer flagged a violation but its cited finding was **deferred — never verified**, budget exhausted) renders as `NOT CHECKED (deferred — unverified)` pointing at the Deferred section. Never label it "refuted" — it was not checked.
 - An `outOfScope: true` closure row is a rule for a lens this run did not include (a security rule in an ambiguity-only run), so no reviewer was ever handed it. It is **not a row and not NOT CHECKED**: under the table, write one line per lens hint, `N rule(s) for <lens>: out of scope for this run's lenses`, with the ids in a collapsed list, and put the count in front-matter `coverage.out_of_scope`. `checked` and `unchecked` count in-scope rules only.
 
-**Clean run.** When nothing is confirmed, held, deferred or proof-contract dropped, no synthesizer runs. The engine builds a short record in plain code (`cleanReport`: front-matter with `result: clean`, or `result: incomplete` when any reviewer reported a tool failure or returned nothing (then a `## Not checked: tool failures` section lists each one), a `## Partially checked` section for tools that skipped or truncated input, scoped rule closure, every refuted candidate with its vote tally and first refuting reason, positive controls, and which phases ran) and audit-run writes it to the usual report path, so refuted candidates are not lost when the session ends.
+**Clean run.** When nothing is confirmed, held, deferred or proof-contract dropped, no synthesizer runs. The engine builds a short record in plain code (`cleanReport`: front-matter with `result: clean`; `result: partial` when everything ran but something was left out or not decided (a `## Partially checked` section lists it: units quick mode dropped, files outside every unit, `ignore` and `exclude` globs, `--skip-covered`, a tool's cap, a confirmed finding below the floor, an undecided vote, a finding hidden by a baseline not known to be the user's); or `result: incomplete` when a requested part did not run, a reviewer read no files or too few voters returned (a `## Not checked: tool failures` section lists each one), a `## Known limits` section for what is left out by design and does not change the result, scoped rule closure, every refuted candidate with its vote tally and first refuting reason, positive controls, and which phases ran) and audit-run writes it to the usual report path, so refuted candidates are not lost when the session ends.
 
 ## 3b. Compliance matrix (when the compliance lens ran)
 
@@ -211,7 +211,7 @@ await supabase.from('users').update({ role: body.role }).eq('id', user.id)
 ```
 
 Rules for every finding:
-- **Always** a `file:line` anchor and a **quoted snippet** of the offending code. No finding without a code anchor.
+- **Always** a `file:line` anchor and a **quoted snippet** of the offending code, with any secret value replaced by its `[REDACTED:...]` tag. No finding without a code anchor.
 - The **why-real** for a security-family finding names who can do it (the lower-trust actor), the boundary crossed, and who or what is affected with the concrete result, taken from the reviewer's rationale. A why-real that only restates the rule ("missing check on X") is not enough. Severity follows the anchors in `agents/audit-reviewer.md`; it never exceeds the stated impact.
 - The **why-real** must explain the impact, and the **verifier note** must state it survived the default-to-refuted vote (this is the plugin's core trust signal — every shipped finding passed it). For `source: "reasoning"` findings with no deterministic tool, label them **candidate for human review**, honestly.
 - The **Confidence / Bucket / Context / Validated by** lines carry the reviewer's `confidence`, `remediationBucket`, `context`, and `validationSteps` — emit all four. Severity was derived from context (real exploitability, not raw pattern match); the Context line shows that work.

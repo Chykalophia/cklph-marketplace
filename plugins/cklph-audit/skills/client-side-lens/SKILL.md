@@ -1,6 +1,6 @@
 ---
 name: client-side-lens
-description: The client-side lens: the browser execution context as a trust boundary. DOM XSS fed from URL, hash, postMessage or storage; postMessage origin and target checks; client-side open redirect; prototype pollution that reaches a security decision; UI redress and framing; CSP gaps that enable a real injection; secrets and privileged data shipped to the client (NEXT_PUBLIC_ env vars, server data serialized into client component props); service worker scope and caching of private data; authorization that exists only in a client component. Pure reasoning over rg recall. Loaded by audit-reviewer when auditing a unit through the client-side lens.
+description: "The client-side lens: the browser execution context as a trust boundary. DOM XSS fed from URL, hash, postMessage or storage; postMessage origin and target checks; client-side open redirect; prototype pollution that reaches a security decision; UI redress and framing; CSP gaps that enable a real injection; secrets and privileged data shipped to the client (NEXT_PUBLIC_ env vars, server data serialized into client component props); service worker scope and caching of private data; authorization that exists only in a client component. Pure reasoning over rg recall. Loaded by audit-reviewer when auditing a unit through the client-side lens."
 ---
 
 # client-side-lens: the browser as a trust boundary (pure reasoning)

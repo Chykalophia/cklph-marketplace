@@ -8,8 +8,8 @@
 Line styles are listed in references/components/line-styles.md. Fills are
 "flat" (default) or "styled" (box backgrounds drawn in the line style).
 
-How it works: headless Chrome loads the diagram with ?motion=static, runs
-bake_engine.js once, and reports what to draw as JSON. The patches are then
+How it works: headless Chrome loads the diagram as a static page with its scripts
+off, runs bake_engine.js once, and reports what to draw as JSON. The patches are then
 applied to the source text, not to Chrome's DOM, so nothing the page's own
 scripts did at load time leaks into the file. Text is never touched.
 
@@ -19,17 +19,16 @@ Needs Chrome (set $CHROME). Everything else is stdlib.
 
 from __future__ import annotations
 
-import html as htmllib
 import json
-import os
 import re
-import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import browser_check  # noqa: E402
+import page_guard  # noqa: E402
+import self_check  # noqa: E402
 
 STYLES = ("clean", "wobbly", "sketch", "crayon", "calligraphy", "double", "gradient", "glow", "hairline",
           "extrude", "clay", "tilt", "heirloom", "schematic", "glass", "boardroom", "ledger", "enterprise",
@@ -80,28 +79,25 @@ def declared_line(text: str) -> str | None:
     return m.group(2) if m else None
 
 
+def check_safety(src: Path, text: str) -> None:
+    errors = self_check.safety_errors(text)
+    if errors:
+        raise SystemExit(f"{src.name} fails the safety check: {'; '.join(errors[:3])}")
+
+
 def run_engine(src: Path, text: str, line: str, fills: str, seed: int) -> dict:
     chrome = browser_check.find_chrome()
     if not chrome:
         raise SystemExit("bake needs Chrome (set $CHROME)")
+    check_safety(src, text)
     cfg = json.dumps({"line": line, "fills": fills, "seed": seed})
     engine = (HERE / "bake_engine.js").read_text(encoding="utf-8")
-    probe = f"<script>window.__CKLPH_BAKE__={cfg};</script><script>{engine}</script>"
-    i = text.lower().rfind("</body>")
-    page = text[:i] + probe + text[i:] if i >= 0 else text + probe
-    tmp = src.resolve().with_name(f".cklph-bake-{os.getpid()}.html")
-    tmp.write_text(page, encoding="utf-8")
-    try:
-        run = subprocess.run([chrome, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-                              "--hide-scrollbars", "--window-size=1440,1000", "--virtual-time-budget=5000",
-                              "--dump-dom", tmp.as_uri() + "?motion=static"],
-                             capture_output=True, text=True, timeout=TIMEOUT_S)
-    finally:
-        tmp.unlink(missing_ok=True)
-    found = re.findall(r'<pre id="cklph-bake-out">(.*?)</pre>', run.stdout, re.S)
-    if not found:
-        raise SystemExit("the bake engine did not report; Chrome said:\n" + run.stderr[-800:])
-    report = json.loads(htmllib.unescape(found[-1]))
+    report, stderr = page_guard.evaluate(
+        chrome, text, f"document.documentElement.setAttribute('data-motion', 'static');\n"
+                      f"window.__CKLPH_BAKE__ = {{ ...{cfg}, report }};\n{engine}",
+        width=1440, height=1000, window=(1440, 1000), timeout=TIMEOUT_S)
+    if report is None:
+        raise SystemExit("the bake engine did not report; Chrome said:\n" + stderr[-800:])
     if report.get("error"):
         raise SystemExit(report["error"])
     return report
@@ -136,7 +132,7 @@ def svg_head(i: int, info: dict, line: str) -> str:
         f"{sc}[data-line-tilt]{{transform:perspective(1100px) rotateX(30deg) rotateZ(-4deg);transform-origin:50% 55%}}",
         "@keyframes cklph-packet{from{stroke-dashoffset:126}to{stroke-dashoffset:0}}",
         f'{sc}:not([data-motion-mode="loop"]) [data-line-overlay][data-motion-decorative]{{display:none}}',
-        f"@media (prefers-reduced-motion:reduce){{{sc} [data-line-overlay][data-motion-decorative]{{display:none}}}}",
+        f"@media (prefers-reduced-motion:reduce){{{sc} [data-line-overlay][data-motion-decorative]{{display:none;animation:none!important}}}}",
     ]
 
     def shadow(fid: str, parts: list[tuple[float, float, float, str, float]]) -> str:
@@ -175,6 +171,7 @@ def bake_text(src: Path, text: str, line: str, fills: str = "flat", seed: int = 
     if re.search(r"<svg\b[^>]*\bdata-line-baked=", text, re.I):
         raise SystemExit(f"{src.name} is already baked; bake the source, not the output")
     if line == "clean":
+        check_safety(src, text)
         return text, {"line": "clean", "patches": [], "svgs": []}
     report = run_engine(src, text, line, fills, seed)
 
@@ -211,11 +208,16 @@ def bake_text(src: Path, text: str, line: str, fills: str = "flat", seed: int = 
     out = text
     for pos, ins in sorted(edits, key=lambda x: x[0], reverse=True):
         out = out[:pos] + ins + out[pos:]
+    # The edits are made to text, so what they add up to is checked again.
+    check_safety(src, out)
     return out, report
 
 
 def bake_file(src: Path, line: str | None = None, fills: str = "flat", seed: int = 1) -> tuple[str, dict]:
-    text = src.read_text(encoding="utf-8")
+    try:
+        text = self_check.read_source(src)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     line = line or declared_line(text) or "clean"
     return bake_text(src, text, line, fills, seed)
 

@@ -1,6 +1,6 @@
 # Accountability Map
 
-**Best for:** who owns which outcome in a team, in the EOS sense: roles defined by the 3–5 outcomes they exist to produce, one owner each, and where that breaks (an outcome owned twice, a role nobody owns, one person holding too many roles). Pairs with `cklph-eos:accountability-map`, which produces exactly this data.
+**Best for:** who owns which outcome in a team, in the EOS sense: roles defined by the 3–5 outcomes they exist to produce, one owner each, and where that breaks (an outcome owned twice, a role nobody owns, one person holding too many roles).
 
 **Not this type:**
 

@@ -25,6 +25,7 @@
         --rule: rgba(11, 13, 11, 0.12);
         --rule-strong: rgba(11, 13, 11, 0.25);
         --accent: #f7591f;
+        --accent-text: #b83a0a;
         --sans: "Geist", system-ui, sans-serif;
         --serif: "Instrument Serif", serif;
         --mono: "Geist Mono", ui-monospace, monospace;
@@ -39,7 +40,8 @@
         color: var(--ink);
         display: flex;
         flex-direction: column;
-        overflow: hidden;
+        height: auto;
+        min-height: 100%;
       }
 
       .topbar {
@@ -82,8 +84,8 @@
           border-color 0.15s;
       }
       .open-raw:hover {
-        color: var(--accent);
-        border-color: var(--accent);
+        color: var(--accent-text);
+        border-color: var(--accent-text);
       }
 
       .tabs {
@@ -131,7 +133,6 @@
         letter-spacing: 0.12em;
         text-transform: uppercase;
         color: inherit;
-        opacity: 0.5;
       }
       .tab.new::after {
         content: "NEW";
@@ -140,7 +141,7 @@
         font-family: var(--mono);
         font-size: 0.54rem;
         letter-spacing: 0.12em;
-        color: var(--accent);
+        color: var(--accent-text);
         vertical-align: 1px;
       }
       .tab.active.new::after {
@@ -148,7 +149,8 @@
       }
 
       main {
-        flex: 1 1 auto;
+        /* The page scrolls when the tab bar leaves less room than this. */
+        flex: 1 0 24rem;
         position: relative;
         background: var(--paper-2);
         overflow: hidden;

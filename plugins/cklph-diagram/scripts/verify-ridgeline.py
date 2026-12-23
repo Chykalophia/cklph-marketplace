@@ -5,7 +5,7 @@ A ridgeline makes one claim above all others: **every ridge is drawn at the same
 amplitude**. The whole type exists so silhouettes can be compared down a column,
 and per-ridge normalisation destroys exactly that while rendering beautifully -
 a rare, flat distribution given its own scale wears the same shape as a tight
-one, and no other gate in this repo would notice. `lint-skin.py` reads colours
+one, and no other gate in this repo would notice. `lint-a11y.py` reads colours
 and fonts, `verify-geometry.py` reads label masks; neither compares a drawn
 outline against the values sitting in the markup.
 
@@ -81,8 +81,8 @@ WHAT THIS DOES NOT CHECK, deliberately:
 - **What the values mean.** Share, density or count, and how the bins were cut -
   that is the source line's job, and prose is not parsed. Every check here is
   internal consistency between the markup and the drawing.
-- **The tone ramp.** Fill and stroke opacity are `lint-skin.py`'s territory;
-  this gate only pairs the accent with its stroke weight.
+- **The tone ramp.** This gate does not check fill and stroke opacity;
+  it only pairs the accent with its stroke weight.
 
 SCOPE: this contract binds `data-bins` on a `<path>`, which no other chart in
 this repo declares. `data-series` (slopegraph), `data-ranks` (bump) and
@@ -108,11 +108,9 @@ ROOT = Path(__file__).resolve().parent.parent
 ASSET_DIR = ROOT / "skills/diagram/assets"
 
 # Every CSS property that can move or reshape a verified mark WITHOUT touching
-# the attributes this checker reads. The enumeration IS the invariant - it is
-# copied from verify-beeswarm.py, where it had already been wrong twice
-# (`transform:` alone missed `style="transform: ..."`, and once that was fixed
-# `style="translate: 80px 0"` walked past it because CSS Transforms Level 2
-# splits the transform into four properties). Three families reach a mark:
+# the attributes this checker reads. The enumeration IS the invariant, shared
+# with verify-beeswarm.py. CSS Transforms Level 2 splits the transform into four
+# properties, so `transform` alone is not enough. Three families reach a mark:
 #
 #   transform / translate / rotate / scale   the four transform properties;
 #       the individual three compose WITH `transform`, so each is its own door
