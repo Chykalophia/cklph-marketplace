@@ -69,7 +69,7 @@ json_file() {
   json_escape "$s"
 }
 
-TMP="$(mktemp)"
+TMP="$(mktemp "${TMPDIR:-/tmp}/cklph-variant-sweep.XXXXXX")" || { echo "variant-sweep.sh: NOT CHECKED: no temporary file could be made, so nothing was scanned." >&2; printf '[]\n'; exit 0; }
 trap 'rm -f "$TMP"' EXIT
 
 while IFS= read -r -d '' F; do

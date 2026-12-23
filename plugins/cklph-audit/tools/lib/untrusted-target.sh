@@ -29,7 +29,8 @@ git_config() {
 
 # .git/config can name programs that git starts by itself. guard_git <dir> takes each of them away.
 guard_git() {
-  local version major minor key
+  local version major minor key value n i size=0
+  local set_key=() set_value=()
   # Reading an object that is missing on purpose would fetch it, through a command the config names.
   export GIT_ALLOW_PROTOCOL=none GIT_NO_LAZY_FETCH=1 GIT_OPTIONAL_LOCKS=0 GIT_PAGER=cat
   command -v git >/dev/null 2>&1 || return 0
@@ -50,12 +51,21 @@ guard_git() {
   # The repo picks the names of its filters and drivers, so ask git which exist. Listing runs nothing.
   while IFS= read -r -d '' key; do
     case "$key" in
-      filter.*.clean|filter.*.smudge|filter.*.process) git_config "$key" "" ;;
-      filter.*.required) git_config "$key" false ;;
-      diff.*.textconv) git_config "$key" cat ;;
-      diff.external|diff.*.command|merge.*.driver) git_config "$key" false ;;
+      filter.*.clean|filter.*.smudge|filter.*.process) value="" ;;
+      diff.*.textconv) value='cat' ;;
+      filter.*.required|diff.external|diff.*.command|merge.*.driver) value=false ;;
+      *) continue ;;
     esac
+    n=${#set_key[@]}; size=$((size + ${#key}))
+    # Every name goes into the environment. Past the system's limit for that, no command starts at all.
+    if [ "$n" -ge 200 ] || [ "$size" -gt 32768 ]; then
+      echo "${0##*/}: NOT CHECKED: anything that reads git history or the git index. The repo's .git/config names too many or too long filters and drivers to turn each one off." >&2
+      export GIT_DIR=/nonexistent/cklph-audit-git-config-too-big
+      return 0
+    fi
+    set_key[n]="$key"; set_value[n]="$value"
   done < <(git -C "$1" config -z --name-only --get-regexp '^(filter|diff|merge)\.' 2>/dev/null)
+  for ((i = 0; i < ${#set_key[@]}; i++)); do git_config "${set_key[i]}" "${set_value[i]}"; done
 }
 
 # guard_target <path in the audited tree>: call it before the first external command.
@@ -128,6 +138,21 @@ note_ignore_file() {
   while IFS= read -r -d '' f; do
     echo "$1: $2 obeys the audited repo's own $3, so whatever it lists was NOT checked. Read $f before you call this surface clean." >&2
   done < <(find "${4:-$CKLPH_TOP}" ${4:+-maxdepth 1} -name .git -prune -o -name node_modules -prune -o -name "$3" -type f -print0 2>/dev/null)
+}
+
+# note_git_hidden <script> <scanner>: for a scanner that takes its file list from git. An exclude file
+# inside .git, or one that .git/config names, hides an untracked file from that list, and no diff shows it.
+note_git_hidden() {
+  local list hidden scope
+  repo_tools_trusted && return 0
+  # The user's own global excludes are their choice. Any other scope is a file the repo can ship.
+  scope="$(git -C "$CKLPH_TARGET" config --show-scope --type=path core.excludesFile 2>/dev/null)"
+  case "$scope" in global*|system*) scope="" ;; *) scope="${scope#*$'\t'}" ;; esac
+  for list in "$(git -C "$CKLPH_TARGET" rev-parse --git-path info/exclude 2>/dev/null)" "$scope"; do
+    [ -n "$list" ] || continue
+    hidden="$(cd -- "$CKLPH_TARGET" && [ -f "$list" ] && git ls-files --others --ignored --exclude-from="$list" 2>/dev/null | grep -v -e '^node_modules/' -e '/node_modules/')"
+    [ -z "$hidden" ] || echo "$1: NOT CHECKED: $(printf '%s\n' "$hidden" | wc -l | tr -d ' ') untracked file(s) that $list hides from $2, for example ${hidden%%$'\n'*}. Read them before you call this surface clean." >&2
+  done
 }
 
 # note_inline_ignores <script> <scanner> <extended regex>: for skip comments the scanner obeys.

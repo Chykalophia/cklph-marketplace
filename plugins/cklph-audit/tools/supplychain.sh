@@ -41,6 +41,7 @@ if command -v semgrep >/dev/null 2>&1; then
     case "$(semgrep scan --help 2>/dev/null)" in *--x-ignore-semgrepignore-files*) IGNORE_FLAGS+=(--x-ignore-semgrepignore-files) ;; esac
   fi
   case " ${IGNORE_FLAGS[*]:-} " in *" --x-ignore-semgrepignore-files "*) ;; *) note_ignore_file supplychain.sh semgrep .semgrepignore ;; esac
+  note_git_hidden supplychain.sh semgrep
   semgrep --json --quiet --disable-version-check ${IGNORE_FLAGS[@]+"${IGNORE_FLAGS[@]}"} \
     --config p/github-actions --config p/ci \
     "$TARGET" > "$REPORT" 2> "$WORK/semgrep.err"

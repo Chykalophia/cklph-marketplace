@@ -53,6 +53,7 @@ if command -v semgrep >/dev/null 2>&1; then
     case "$(semgrep scan --help 2>/dev/null)" in *--x-ignore-semgrepignore-files*) IGNORE_FLAGS+=(--x-ignore-semgrepignore-files) ;; esac
   fi
   case " ${IGNORE_FLAGS[*]:-} " in *" --x-ignore-semgrepignore-files "*) ;; *) note_ignore_file sast.sh semgrep .semgrepignore ;; esac
+  note_git_hidden sast.sh semgrep
   # shellcheck disable=SC2086  # CONFIGS is a list of flags
   semgrep --json --quiet --disable-version-check ${IGNORE_FLAGS[@]+"${IGNORE_FLAGS[@]}"} $CONFIGS "$TARGET" > "$REPORT" 2> "$WORK/semgrep.err"
   RC=$?
@@ -155,7 +156,7 @@ if [ -n "$ROOT" ]; then
 fi
 
 if ! command -v codeql >/dev/null 2>&1; then
-  echo "tool not installed: codeql ('brew install --cask codeql') — no dataflow SAST pass; zero codeql findings means it did not run." >&2
+  echo "optional tool not installed: codeql (no dataflow pass; brew install --cask codeql)" >&2
 elif ! command -v node >/dev/null 2>&1; then
   echo "sast.sh: node not found — cannot parse the codeql SARIF; codeql findings NOT collected." >&2
 elif [ -n "${CODEQL_DATABASE:-}" ]; then

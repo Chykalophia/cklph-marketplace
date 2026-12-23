@@ -52,6 +52,7 @@ budget:
   total: 800000                 # advisory — NOT yet enforced by the engine; the Workflow runtime has its own token ceiling (null = unbounded)
 quick:
   topN: 5                       # units sampled in :quick mode
+# Files behind these three exact globs are listed in the report. Any other glob that hides a file makes the run partial.
 ignore: ["**/__tests__/**", "**/*.generated.ts", "types/database.ts"]
 report:
   dir: audits

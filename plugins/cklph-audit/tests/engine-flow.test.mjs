@@ -9,6 +9,7 @@
 // see (this class shipped 0.3.0–0.3.2 as runtime bugs). No agent registry, no
 // tokens, no network. Exits non-zero on any conflict so it can gate a release.
 import fs from 'node:fs';
+import { fullScope } from './lib-scope.mjs';
 
 const ENGINE = new URL('../workflows/audit.workflow.js', import.meta.url);
 let src = fs.readFileSync(ENGINE, 'utf8');
@@ -278,7 +279,7 @@ if (!freshC.includes('A1')) { problems++; console.log(`  ✗ confirmed agent-con
 else console.log('  ✓ confirmed agent-config finding reaches the report');
 // C4: app code under a generic hooks/ dir (React hooks) is NOT in the agent-config scope, while
 // real agent hook dirs are. Uses the engine's own globMatch over the globs the job was handed.
-const globMatch = new Function(src.match(/function globMatch[\s\S]*?\n}\n/)[0] + '; return globMatch')();
+const globMatch = new Function(src.match(/\/\/ BEGIN SHARED GLOBS[\s\S]*?function globMatch[\s\S]*?\n}\n/)[0] + '; return globMatch')();
 const jobGlobs = (p) => { const m = p.match(/globs: (\[[^\]]*\])/); try { return m ? JSON.parse(m[1]) : []; } catch { return []; } };
 const acGlobs = jobGlobs(acPrompt);
 if (!acGlobs.length) { problems++; console.log('  ✗ could not read the agent-config job globs from its prompt'); }
@@ -461,6 +462,7 @@ console.log('\n=== SCENARIO E: ambiguity lens ===');
     a.config.units.list = JSON.parse(JSON.stringify(UNITS_E));
     Object.assign(a.config, JSON.parse(JSON.stringify(cfg)));
     if (path !== undefined) a.path = path;
+    a.scope = fullScope(a.config);
     const stub = async (prompt, opts = {}) => {
       const label = opts.label || '';
       calls.push({ label, prompt, schema: opts.schema });

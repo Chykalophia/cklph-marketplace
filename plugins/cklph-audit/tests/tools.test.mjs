@@ -548,7 +548,7 @@ console.log('sast.sh codeql auto');
   ok(!lines(off.stdout).some(f => f.tool === 'codeql'), 'CODEQL_AUTO=0 → no codeql pass');
   sb.done();
   const sb2 = sandbox({ semgrep: 'echo \'{"results":[],"errors":[]}\'' });
-  ok(/tool not installed: codeql/.test(sb2.run('sast.sh', ['.']).stderr), 'codeql missing → stderr says no dataflow pass ran');
+  ok(/^optional tool not installed: codeql \([^()]*\)$/m.test(sb2.run('sast.sh', ['.']).stderr), 'codeql missing → stderr says no dataflow pass ran');
   sb2.done();
 
   // A reviewer killed mid-build must not leave the lock behind (it would block the others).

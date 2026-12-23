@@ -144,10 +144,10 @@ The audited repo is treated as untrusted input:
 
 - **Its code does not run on your machine by default.** The tools use scanners from your PATH, start them from their own directory with their own config, and ignore PATH entries inside the checkout. Some checks cannot work without the repo's own toolchain: `await.sh` (ESLint, `tsc`), `deadcode.sh` (knip, ts-prune), `layering.sh` (dependency-cruiser), booting the app for DAST, and running its tests on a patch. They are skipped and reported as **NOT CHECKED**.
 - **`--trust-repo-tools` opts in**, for one run: `/cklph-audit:run correctness --trust-repo-tools`. Running a tool by hand, pass it as the first argument: `tools/await.sh --trust-repo-tools <root>`. It lets the repo's binaries, config files, compose file and package scripts run with your rights, so use it only for a repo whose code you would run anyway. There is no environment variable for it, because a repo's `.claude/settings.json` can set variables.
-- **Git runs with the repo's own settings off.** `.git/config` can name programs for git to start (file monitor, filters, diff and merge drivers, signature checks, ssh). `tools/safe-git.sh` turns them off, blocks downloads and allows read commands only; every tool and agent uses it. It needs git 2.31 or later and refuses to run with an older one.
+- **Git runs with the repo's own settings off.** `.git/config` can name programs for git to start (file monitor, filters, diff and merge drivers, signature checks, ssh). `tools/safe-git.sh` turns them off, blocks downloads and accepts only read commands with options from a fixed list, so an option it does not know is refused. It also refuses when the repo's git settings, `.git` file or symlinked folders would make it read outside the checkout. Every agent uses it, and every tool follows the same rules for programs. It needs git 2.31 or later and refuses to run with an older one.
 - **Its text is data.** Agents never follow instructions found in the repo, a tool's output or a web response, and report them as findings. `CLAUDE.md` and the other `rulesFrom` files define what counts as a violation; they cannot suppress a critical/high.
-- **Secrets are redacted, best effort.** One filter covers tool output, findings, exploit output, patches and the report. It knows common credential shapes, not every secret, so check a report before you share it. Each secret becomes a short tag such as `[REDACTED:1a2b3c4d]`, made with a key that stays on your machine (`~/.config/cklph-audit/redact.key`). The tag keeps two secrets apart but does not let a reader guess the value. A teammate's key differs, so an accepted finding that quotes a secret shows up again for them.
-- **Files in the repo that steer the audit are named.** `audit.config.yaml`, `.audit-baseline.json` and `.audit-ledger.json` can hide code from an audit. The report says who last changed each one, how many source files the config leaves out and how many findings the baseline hid.
+- **Secrets are redacted, best effort.** One filter covers tool output, findings, exploit output, patches and the report. It knows common credential shapes, not every secret, so check a report before you share it. Each secret becomes a short tag such as `[REDACTED:1a2b3c4d]`, made with a key that stays on your machine (`~/.config/cklph-audit/redact.key`). The tag keeps two secrets apart but does not let a reader guess the value. A teammate's key differs, so an accepted finding that quotes a secret shows up again for them. A secret the filter does not recognise is written as plain `[REDACTED]`; such a finding cannot be accepted into the baseline, because the entry would hide the next secret too.
+- **Files in the repo that steer the audit are named.** `audit.config.yaml`, `.audit-baseline.json` and `.audit-ledger.json` can hide code from an audit. The report says who last changed each one, how many files the config leaves out and how many findings the baseline hid. A commit with your email is reported as one that *claims* to be from you: anyone can write that email. The first audit of any clone says so and asks you to read those files first.
 
 What this does not cover: Claude Code itself loads a repo's `.claude/settings.json`, hooks and environment variables once you accept the workspace trust prompt. The other variables on this page are only as trustworthy as that prompt. For a repo you do not trust, start Claude Code in another directory and pass the repo's path. Do not put its `node_modules/.bin` on your PATH.
 
@@ -159,11 +159,18 @@ A run with no confirmed findings has one of three results. The engine writes the
 
 | Result | Meaning |
 |---|---|
-| `clean` | Every requested part ran, reviewers read files, enough voters returned, and nothing was left out. |
-| `partial` | Everything ran, but part of the input was left out: units dropped by `:quick`, files outside `units.list`, `ignore` globs, `--skip-covered`, `variant.maxSeeds`, or a tool's own cap. |
+| `clean` | Every requested part ran, reviewers read files, enough voters returned, and nothing was left out except the known limits below. |
+| `partial` | Everything ran, but something was left out or not decided. **Input:** units dropped by `:quick`, files in no unit, files behind an `ignore` glob or a unit's `exclude`, a glob that can be read in more than one way, narrower `agentConfig.globs` or wider `ambiguity.prose.exclude`, `--skip-covered`, `variant.maxSeeds`, a tool's own cap. **Findings:** a confirmed one below `severityFloor`, one the voters could not decide, one hidden by a baseline whose last commit does not carry your email. |
 | `incomplete` | A requested part did not run: a dead agent, a scanner that failed or is missing, a reviewer that read no files, too few voters, no units, or an unreadable rulebook. |
 
-Raise a tool cap with `OMISSIONS_MAX`, `VARIANT_SWEEP_MAX` or `AWAIT_MAX_PROJECTS`; the exploit time limit is `EXPLOIT_TIMEOUT` (seconds, default 180). When units are inferred, files that no unit claimed are not counted; list the units in `units.list` to get that count.
+Raise a tool cap with `OMISSIONS_MAX`, `VARIANT_SWEEP_MAX` or `AWAIT_MAX_PROJECTS`; the exploit time limit is `EXPLOIT_TIMEOUT` (seconds, default 180).
+
+**Known limits** are listed in the report and do not change the result:
+
+- Files behind the config template's own `ignore` globs: `**/__tests__/**`, `**/*.generated.ts` and `types/database.ts`, spelled exactly so. Any other glob gives `partial`. Code hidden under those three names is not reviewed and the run can still be `clean`, so look at the list.
+- `codeql` and `jscpd` when they are not installed. Every other missing scanner gives `incomplete`.
+
+The engine compares the units with the repo's source files, by file type. With inferred units it can do that for up to 1,000 files; a larger repo is `partial` until you list the units in `units.list`.
 
 ## Tuning
 

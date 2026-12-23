@@ -32,7 +32,7 @@ elif command -v jscpd >/dev/null 2>&1; then
   JSCPD=(jscpd --config "$WORK/jscpd.json")
 fi
 if [ "${#JSCPD[@]}" -eq 0 ]; then
-  echo "tool not installed: jscpd ('npm i -g jscpd@<version>'; a copy inside the audited repo is used only with --trust-repo-tools). Clones NOT CHECKED. Fallback: PMD-CPD (https://pmd.github.io/)." >&2
+  echo "optional tool not installed: jscpd (no copy-paste check; npm i -g jscpd@<version>)" >&2
 elif "${JSCPD[@]}" --silent --reporters json --output "$OUT" "$TARGET" >/dev/null 2> "$WORK/err"; then
   REPORT="$OUT/jscpd-report.json"
   if [ ! -s "$REPORT" ]; then

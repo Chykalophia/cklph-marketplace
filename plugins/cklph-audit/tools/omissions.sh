@@ -96,7 +96,7 @@ END {
   }
 }'
 
-TMP="$(mktemp)"
+TMP="$(mktemp "${TMPDIR:-/tmp}/cklph-omissions.XXXXXX")" || { echo "omissions.sh: NOT CHECKED: no temporary file could be made, so nothing was scanned." >&2; printf '[]\n'; exit 0; }
 trap 'rm -f "$TMP"' EXIT
 
 while IFS= read -r -d '' F; do

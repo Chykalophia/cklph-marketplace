@@ -2,7 +2,13 @@
 // safe, treats audited-repo text as data, and keeps secret values out of prompts and reports.
 //
 //   node plugins/cklph-audit/tests/engine-fail-closed.test.mjs     (also runs under `node --test`)
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { TEMPLATE_IGNORE } from '../tools/scope.mjs';
+import { fullScope } from './lib-scope.mjs';
 
 const ENGINE = new URL('../workflows/audit.workflow.js', import.meta.url);
 const raw = fs.readFileSync(ENGINE, 'utf8');
@@ -43,12 +49,13 @@ async function run(over = {}, { config = {}, ...args } = {}) {
     if (label === 'synthesize:report') return { markdown: '# report', waves: [], counts: { critical: 0, high: 0, medium: 0, low: 0, info: 0 } };
     return null;
   };
+  const fullConfig = { units: { autoInfer: false, list: UNITS }, recon: { enabled: false }, map: { enabled: false }, variant: { enabled: false },
+    selfReview: { enabled: false }, verify: { voters: 1 }, riskRouting: { enabled: false }, ...config };
   const res = await runFn({
     agent, parallel, pipeline, phase: () => {}, log: () => {}, budget: { total: null, spent: () => 0, remaining: () => Infinity },
     args: {
-      lenses: ['security'], mode: 'full', baseline: { fingerprints: [] }, scope: {}, ...args,
-      config: { units: { autoInfer: false, list: UNITS }, recon: { enabled: false }, map: { enabled: false }, variant: { enabled: false },
-        selfReview: { enabled: false }, verify: { voters: 1 }, riskRouting: { enabled: false }, ...config },
+      lenses: ['security'], mode: 'full', baseline: { fingerprints: [] }, scope: fullScope(fullConfig), ...args,
+      config: fullConfig,
     },
   });
   const synth = calls.find(c => c.label === 'synthesize:report')?.prompt ?? '';
@@ -175,12 +182,50 @@ console.log('partial is a result of its own');
 
   const quick = await run({}, { mode: 'quick', config: { quick: { topN: 1 }, units: { autoInfer: false, list: [...UNITS, { key: 'web', globs: ['web/**'] }] } } });
   ok(resultOf(quick) === 'partial' && quick.res.result === 'partial' && /NOT a clean run/.test(quick.record), `quick mode that dropped a unit → partial (${resultOf(quick)})`);
-  const scope = { outsideUnits: { count: 12, sample: ['lib/auth.ts'] }, ignored: { count: 1, sample: ['app/api/old.ts'] },
-    shipped: [{ file: 'audit.config.yaml', by: 'Mallory', commit: 'abc1234', mine: false }, { file: '.audit-baseline.json', by: 'Me', commit: 'def5678', mine: true }] };
+  const one = { units: { list: UNITS } };
+  const scope = fullScope(one, { outsideUnits: { count: 12, sample: ['lib/auth.ts'] }, ignored: { count: 1, sample: ['app/api/old.ts'] },
+    shipped: [{ file: 'audit.config.yaml', by: 'Mallory', commit: 'abc1234', mine: false }, { file: '.audit-baseline.json', by: 'Me', commit: 'def5678', mine: true }] });
   const narrow = await run({}, { scope });
-  ok(resultOf(narrow) === 'partial' && /12 source file\(s\) are in no unit[^\n]*lib\/auth\.ts, \.\.\./.test(narrow.record) && /1 source file\(s\) match the ignore globs/.test(narrow.record), 'files outside every unit and ignored files → partial, counted in the record');
-  ok(/audit\.config\.yaml is part of the audited repo, last changed by Mallory in abc1234\. That is not/.test(narrow.record) && !/def5678\. That is not/.test(narrow.record), 'the record says who last changed the files that steer the audit');
-  ok(resultOf(await run({}, { scope: undefined })) === 'partial', 'units.list without a scope count → partial');
+  ok(resultOf(narrow) === 'partial' && /12 source file\(s\) are in no unit[^\n]*lib\/auth\.ts, \.\.\./.test(narrow.record) && /1 file\(s\) match the ignore globs/.test(narrow.record), 'files outside every unit and ignored files → partial, counted in the record');
+  ok(/audit\.config\.yaml is part of the audited repo, last changed by Mallory in abc1234\. That is not/.test(narrow.record) && /last changed by Me in def5678, a commit that claims to be from you/.test(narrow.record), 'the record says who last changed the files that steer the audit');
+  for (const [what, args] of [
+    ['no scope count, with units.list', { scope: undefined }], ['no scope count, with inferred units', { scope: undefined, config: { units: { autoInfer: true } } }],
+    ['a scope count without its fields', { scope: {} }], ['a scope count for another set of excludes', { scope: fullScope(one), config: { units: { list: [{ ...UNITS[0], exclude: ['app/api/backdoor.ts'] }] } } }],
+    ["files behind a unit's exclude", { scope: fullScope(one, { excluded: { count: 1, sample: ['app/api/backdoor.ts'] } }) }], ['a glob with no single reading', { scope: fullScope(one, { unclear: ['!(a)/**'] }) }],
+  ]) ok(resultOf(await run({ 'discover:scout': { units: UNITS, overallConfidence: 1 } }, args)) === 'partial', `${what} → partial`);
+
+  const infer = { units: { autoInfer: true } }, scout = { 'discover:scout': { units: [{ ...UNITS[0], globs: ['app/**/*.{ts,tsx}'] }], overallConfidence: 1 } };
+  const inferred = files => run(scout, { config: infer, scope: fullScope(infer, { files, fileCount: Object.values(files ?? {}).flat().length }) });
+  ok(resultOf(await inferred({ 'app/api': ['a.ts', 'b.tsx'] })) === 'clean', 'inferred units that claim every source file → clean');
+  const gap = await inferred({ 'app/api': ['a.ts'], lib: ['evil.ts'], '.': ['proxy.ts'] });
+  ok(resultOf(gap) === 'partial' && /2 source file\(s\) are in no inferred unit[^\n]*lib\/evil\.ts, proxy\.ts/.test(gap.record), 'inferred units that leave out a folder → partial, naming the files');
+  ok(resultOf(await inferred(null)) === 'partial', 'too many files to compare → partial');
+  ok(resultOf(await run(scout, { config: infer, scope: fullScope(infer, { files: { app: ['a.ts'] }, fileCount: 2 }) })) === 'partial', 'a file list that lost an entry on the way → partial');
+
+  const high = { 'review:api:security': review([finding('H1')]) };
+  const floor = await run(high, { config: { severityFloor: 'critical' } });
+  ok(resultOf(floor) === 'partial' && /1 confirmed finding\(s\) are below severityFloor critical/.test(floor.record), `a confirmed high below the floor → partial (${resultOf(floor)})`);
+  let vote = 0;
+  const split = await run({ 'review:api:security': medium, 'verify:*': () => (vote++ % 3 === 0 ? REFUTE : HOLD) }, { config: { verify: { voters: 3, passThreshold: 'unanimous' } } });
+  ok(resultOf(split) === 'partial' && /1 candidate\(s\) were neither/.test(split.record), `two of three voters under a unanimous rule → partial (${resultOf(split)})`);
+  const known = { fingerprints: [fp(finding('H1'))] }, owner = o => fullScope(one, { shipped: [{ file: '.audit-baseline.json', by: 'Mallory', commit: 'abc1234', mine: false, ...o }] });
+  for (const [what, scope, want] of [['somebody else changed last', owner({}), 'partial'], ['is not committed', owner({ by: null, commit: null, mine: null }), 'partial'], ['came from nowhere', fullScope(one), 'partial'], ['claims to be from this user', owner({ mine: true }), 'clean']]) {
+    const r = await run(high, { baseline: known, scope });
+    ok(resultOf(r) === want, `a confirmed high hidden by a baseline that ${what} → ${want} (${resultOf(r)})`);
+  }
+  ok(resultOf(await run({}, { scope: owner({}) })) === 'clean', 'paired: a baseline that hid nothing does not change the result');
+  const firstRun = await run({}, { scope: owner({ mine: true, }) }), warned = await run({}, { scope: { ...owner({ mine: true }), firstAudit: true } });
+  ok(!/first audit/.test(firstRun.record) && /first audit of this clone/.test(warned.record), 'the first audit of a clone says to read the files that steer it');
+
+  ok(/first audit of this clone/.test((await run({}, { scope: fullScope(one, { firstAudit: true }) })).record), 'also when the repo ships no audit file');
+
+  const said = partial => run({ 'review:*': review([], { coverage: cov({ partial }) }) });
+  const optional = await said(['optional tool not installed: codeql (no dataflow pass; brew install --cask codeql)']);
+  ok(resultOf(optional) === 'clean' && optional.res.knownLimits.some(t => /^codeql is not installed/.test(t)) && /## Known limits \(1\)/.test(optional.record), 'a missing optional scanner is listed and does not change the result');
+  for (const t of ['optional tool not installed: codeql. semgrep failed (exit 2)', 'optional tool not installed: semgrep', 'optional tool not installed: codeql (x) and 40 files were skipped'])
+    ok(resultOf(await said([t])) === 'partial', `nothing else hides behind that message (${t})`);
+  const ac = globs => run({}, { lenses: ['agent-config'], config: { agentConfig: { globs } } });
+  ok(resultOf(await ac(['docs/**'])) === 'partial', 'agentConfig.globs that drops default globs → partial');
   const skipped = await run({ 'review:*': review([], { coverage: cov({ filesReviewed: [] }) }) }, { coveredClean: { security: ['app/api/a.ts'] } });
   ok(resultOf(skipped) === 'partial' && /^- skip-covered: 1 /m.test(skipped.record), `files skipped on the word of the ledger → partial (${resultOf(skipped)})`);
 
@@ -216,6 +261,11 @@ console.log('secrets and the baseline');
   ok(ids(await run(tagged, { redactKey, baseline: { fingerprints: [old] } })) === '', 'and matches a quote that a tool had already redacted');
   const forged = { 'review:api:security': review([leak('A', aws('MNOP'), { rawBaselined: true })]) };
   ok(ids(await run(forged, { redactKey })) === 'A', 'an agent cannot mark its own finding as accepted');
+  for (const word of ['[REDACTED]', '<redacted>', '[REDACTED_KEY]']) {
+    const plain = leak('A', word, { line: 1 });
+    const base = { fingerprints: [fpOf(plain), `${fpOf(plain)}::line 1`] };
+    ok(ids(await run({ 'review:api:security': review([plain]) }, { redactKey, baseline: base })) === 'A', `a finding quoted as ${word} is never hidden by a baseline`);
+  }
 }
 
 console.log('untrusted content, trust opt-in and secrets');
@@ -241,8 +291,41 @@ console.log('untrusted content, trust opt-in and secrets');
   ok(s.prompt('synthesize:report').includes('const stripe = \\"[REDACTED]\\"'), 'the variable name stays');
 
   const shared = t => t.slice(t.indexOf('\nconst sipHash24'), t.indexOf('// END SHARED REDACTION'));
+  const globs = t => t.slice(t.indexOf('\nconst expandBraces'), t.indexOf('// END SHARED GLOBS'));
   const lib = fs.readFileSync(new URL('../tools/lib/redact.mjs', import.meta.url), 'utf8');
   ok(shared(raw).length > 3000 && shared(raw) === shared(lib), 'the engine and redact.mjs hold the same redaction code');
+  const globLib = fs.readFileSync(new URL('../tools/lib/globs.mjs', import.meta.url), 'utf8');
+  ok(globs(raw).length > 800 && globs(raw) === globs(globLib), 'the engine and globs.mjs hold the same glob code');
+}
+
+console.log('a repo that follows the config template can be clean');
+{
+  const template = fs.readFileSync(new URL('../templates/audit.config.example.yaml', import.meta.url), 'utf8');
+  const ignore = JSON.parse(/^ignore: (\[.*\])/m.exec(template)[1]);
+  ok(JSON.stringify(ignore) === JSON.stringify(TEMPLATE_IGNORE), 'scope.mjs exempts exactly the ignore globs of the template');
+  const lenses = /^lenses: \[([^\]]*)\]/m.exec(template)[1].split(', ');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'cklph-template-')), repo = path.join(base, 'repo');
+  for (const f of ['app/api/a.ts', 'app/api/evil.ts', 'app/__tests__/a.test.ts', 'app/x.generated.ts', 'types/database.ts', 'next.config.ts', '.github/workflows/ci.yml', 'README.md']) {
+    fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+    fs.writeFileSync(path.join(repo, f), 'x\n');
+  }
+  execFileSync('git', ['init', '-q', repo]);
+  execFileSync('git', ['-C', repo, 'add', '.']);
+  const units = { units: [{ key: 'api', title: 'API', globs: ['app/**'], confidence: 1 }, { key: 'other', title: 'Config and CI', globs: ['*.config.ts', '.github/**'], confidence: 1 }], overallConfidence: 1 };
+  const audit = async (extra, list) => {
+    const config = { units: list ? { list } : { autoInfer: true }, ignore: [...ignore, ...extra] };
+    fs.writeFileSync(path.join(base, 'in.json'), JSON.stringify({ ...(list && { units: list }), ignore: config.ignore }));
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL('../tools/scope.mjs', import.meta.url)), '--repo', repo, '--in', path.join(base, 'in.json')], { encoding: 'utf8', env: { ...process.env, XDG_CONFIG_HOME: path.join(base, 'config') } });
+    return run({ 'discover:scout': units, 'review:*': review([], { coverage: cov({ partial: ['optional tool not installed: codeql (no dataflow pass; brew install --cask codeql)'] }) }) },
+      { lenses, trustRepoTooling: true, config, scope: JSON.parse(r.stdout) });
+  };
+  const good = await audit([]);
+  ok(good.res.result === 'clean' && good.res.knownLimits.length === 2 && /3 test or generated file\(s\)/.test(good.record), `template config, test folder, no CodeQL → clean, both limits listed (${good.res.result} ${good.res.partialCoverage})`);
+  for (const glob of ['app/api/evil.{ts,js}', 'app/api/evil.ts', 'evil.ts', 'app/api', '**/evil.*', './app/api/e[uv]il.ts', '**/__tests__/../api/**', '!(README.md)'])
+    ok((await audit([glob])).res.result === 'partial', `an ignore glob the repo adds (${glob}) → partial`);
+  const list = exclude => [{ key: 'all', globs: ['**'], ...(exclude && { exclude }) }];
+  ok((await audit([], list())).res.result === 'clean' && (await audit([], list(['app/api/evil.ts']))).res.result === 'partial', "a unit's exclude → partial, the same list without it → clean");
+  fs.rmSync(base, { recursive: true, force: true });
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');

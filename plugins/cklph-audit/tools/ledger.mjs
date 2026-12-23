@@ -21,8 +21,9 @@
 // A ledger that exists but cannot be read stops the command (exit 2): writing over it would erase it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { git } from './lib/git.mjs';
+import { globRe } from './lib/globs.mjs';
 
 export const LEDGER = '.audit-ledger.json';
 export const ROTATED = '.audit-ledger.1.json';
@@ -104,31 +105,6 @@ export function status(ledger, current, lenses) {
 /** The engine's coveredClean argument: per lens, the files still covered. */
 export function plan(ledger, current, lenses) {
   return Object.fromEntries(Object.entries(status(ledger, current, lenses)).map(([l, s]) => [l, s.covered]));
-}
-
-/** A repo glob as an anchored RegExp: `**` crosses folders, `*` and `?` do not. */
-export function globRe(glob) {
-  let re = '';
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i];
-    if (c === '*' && glob[i + 1] === '*') { re += glob[i + 2] === '/' ? '(?:.*/)?' : '.*'; i += glob[i + 2] === '/' ? 2 : 1; }
-    else if (c === '*') re += '[^/]*';
-    else if (c === '?') re += '[^/]';
-    else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-  }
-  return new RegExp(`^${re}$`);
-}
-
-// .git/config in the audited repo can name programs for each of these, and a missing object would be
-// fetched through a command it names.
-const SAFE = ['core.fsmonitor=false', 'core.hooksPath=/dev/null', 'log.showSignature=false', 'gpg.program=false'].flatMap(c => ['-c', c]);
-
-/** Read-only git on the audited repo. Throws when git fails. */
-export function git(repo, args, input) {
-  const env = { ...process.env, GIT_ALLOW_PROTOCOL: 'none', GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' };
-  const r = spawnSync('git', [...SAFE, '-C', repo, ...args], { encoding: 'utf8', env, input, maxBuffer: 256 * 1024 * 1024 });
-  if (r.status !== 0) throw new Error(`git ${args[0]} failed: ${(r.stderr || '').trim()}`);
-  return r.stdout;
 }
 
 /** Blob hashes of the working-tree content of `files` (missing files map to null). */
