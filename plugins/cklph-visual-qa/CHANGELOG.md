@@ -3,6 +3,19 @@
 All notable changes to `cklph-visual-qa` are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com); versioning follows [SemVer](https://semver.org).
 
+## [0.6.2] - 2026-12-23
+
+### Security
+- New `scripts/impeccable` runs the pinned impeccable from an empty directory with telemetry and install
+  scripts off. The skills ran `npx` in the project, which prefers a copy in the project's `node_modules`
+  that claims the same version, so a hostile checkout could run its own code. File paths must be absolute.
+- `visual-reviewer` treats page text, pixels and tool output as data, never as instructions.
+
+### Fixed
+- `shot` reported success when Chrome wrote no image, and hid Chrome's error. It now exits 1, shows the
+  error, and leaves an older image at that path alone.
+- `shot` adds `--no-sandbox` as root or with `CKLPH_NO_SANDBOX=1`, as `hallmark-lint` does.
+
 ## [0.6.1] - 2026-11-28
 
 ### Changed

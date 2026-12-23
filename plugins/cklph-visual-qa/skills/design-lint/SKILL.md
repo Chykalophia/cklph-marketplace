@@ -22,12 +22,12 @@ scroll at 768px.
 ## Run it
 
 ```bash
-export DO_NOT_TRACK=1 IMPECCABLE_NO_TELEMETRY=1 npm_config_ignore_scripts=true
+IMP="${CLAUDE_PLUGIN_ROOT}/scripts/impeccable"
 F="${CLAUDE_PLUGIN_ROOT}/scripts/lint-filter.mjs"
 URL='https://staging.site/page?v=1'
 worst=0
 for vp in 1440x900 1920x1080 768x1024 390x844; do
-  rc=0; npx --yes impeccable@4.10.0 detect "$URL" --viewport "$vp" --json > "/tmp/lint-$vp.json" || rc=$?
+  rc=0; "$IMP" detect "$URL" --viewport "$vp" --json > "/tmp/lint-$vp.json" || rc=$?
   if [ $rc -eq 1 ]; then echo "impeccable could not scan $vp"; worst=1; continue; fi
   rc=0; node "$F" --tool impeccable < "/tmp/lint-$vp.json" || rc=$?
   if [ $rc -eq 1 ]; then worst=1; elif [ $rc -eq 2 ] && [ $worst -eq 0 ]; then worst=2; fi
@@ -43,6 +43,10 @@ to check, else 0. Every scan runs even after one fails, and the loop is safe und
 
 - Check all four widths. Desktop and phone alone miss tablet-only bugs, and a wide monitor shows
   whether the content width is capped.
+- Run impeccable through `scripts/impeccable`, never a bare `npx` in the project. `npx` prefers a
+  copy in the project's `node_modules` that claims the pinned version, so a hostile checkout could
+  run its own code. The script pins the version, runs in an empty directory, and turns off telemetry
+  and install scripts. Give it absolute paths.
 - Pin the versions. A new rule set changes what passes; bump it on purpose and re-check the known
   false positives. `hallmark-lint` pins Hallmark to one commit and fetches only its scripts the
   first time it runs. impeccable 4.10.0 flags a side bar on a rounded box whether it is a border, an
@@ -131,7 +135,7 @@ Known false positives:
 On a preview URL, fail the job on exit 2. impeccable's `--github` flag posts annotations, but
 bypasses the exceptions file, so run the filter for the gate and `--github` only for annotations.
 `--sarif` (for GitHub code scanning) bypasses it the same way:
-`npx impeccable@4.10.0 detect --sarif <url> > impeccable.sarif || test $? -eq 2`, uploaded with
+`(cd "$(mktemp -d)" && npm_config_ignore_scripts=true npx --yes impeccable@4.10.0 detect --sarif <url>) > impeccable.sarif || test $? -eq 2`, uploaded with
 `github/codeql-action/upload-sarif` (`category: impeccable`).
 
 For one element in source you control, an inline `impeccable-disable` comment also works, but has

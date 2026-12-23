@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+#
+# impeccable: run the pinned impeccable release without telemetry or npm install scripts.
+# ---------------------------------------------------------------------------
+# Usage:
+#   impeccable detect <url> --viewport 1440x900 --json
+#   impeccable comp-diff --comp /abs/design.png --build /abs/now.png --out-dir /abs/diff --json
+#
+# Give every file as an absolute path: the command runs in an empty directory. npx prefers a copy
+# in the project's node_modules that claims the pinned version, and reads the project's .npmrc, so
+# inside someone else's checkout it would run their code.
+#
+# Exit codes are impeccable's own. Set IMPECCABLE_BIN to a binary you already have to skip its download.
+set -euo pipefail
+
+IMPECCABLE_VERSION="4.10.0"
+
+case "${1:-}" in ""|-h|--help) sed -n '3,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+
+dir="$(mktemp -d "${TMPDIR:-/tmp}/impeccable.XXXXXX")"
+trap 'rm -rf "$dir"' EXIT
+export DO_NOT_TRACK=1 IMPECCABLE_NO_TELEMETRY=1 npm_config_ignore_scripts=true
+rc=0
+( cd "$dir" && npx --yes "impeccable@$IMPECCABLE_VERSION" "$@" ) || rc=$?
+exit "$rc"
