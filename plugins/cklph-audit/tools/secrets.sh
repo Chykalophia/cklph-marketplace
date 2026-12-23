@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # secrets.sh — hardcoded-secret detection for the security lens.
 # Tries gitleaks, then detect-secrets. Emits JSON lines on stdout. Degrades gracefully. Exits 0 ALWAYS.
 # A scanner that fails, or whose output cannot be parsed, is reported on stderr: zero findings
@@ -7,8 +7,9 @@
 # exit, so found credentials are never left on disk. No secret value is ever printed.
 # Usage: secrets.sh <root>
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 # shellcheck source=lib/untrusted-target.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
+. "$HERE/lib/untrusted-target.sh" || { echo "secrets.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 ARG="${1:-.}"
 if ! TARGET="$(cd -- "$ARG" 2>/dev/null && pwd)"; then
   echo "secrets.sh: target not found: $ARG — nothing scanned." >&2
@@ -41,7 +42,7 @@ gitleaks_pass() {
         tool: "gitleaks", rule: f.RuleID || "secret", severity: "critical",
         file: f.File, line: f.StartLine, secretType: f.Description,
         rationale: "Candidate hardcoded secret — verify real credential vs test fixture / placeholder"
-      }) + "\n");' "$report" "$name"
+      }) + "\n");' "$report" "$name" | redact_out
   else
     echo "secrets.sh: node not found — cannot parse the gitleaks $name report; those findings NOT collected." >&2
   fi
@@ -58,12 +59,22 @@ if command -v gitleaks >/dev/null 2>&1; then
     OWN_CONFIG=(--config "$WORK/gitleaks.toml")
   fi
   note_ignore_file secrets.sh gitleaks .gitleaksignore "$TARGET"
-  gitleaks_pass "$WORK/gitleaks.json" files detect --source "$TARGET" --no-git ${OWN_CONFIG[@]+"${OWN_CONFIG[@]}"}
+  IGNORE_FLAGS=()
+  if ! repo_tools_trusted; then
+    GITLEAKS_HELP="$(gitleaks detect --help 2>&1)"
+    if [ "$GITLEAKS_HELP" != "${GITLEAKS_HELP#*--ignore-gitleaks-allow}" ]; then IGNORE_FLAGS=(--ignore-gitleaks-allow)
+    else note_inline_ignores secrets.sh gitleaks 'gitleaks:allow'; fi
+  fi
+  gitleaks_pass "$WORK/gitleaks.json" files detect --source "$TARGET" --no-git ${IGNORE_FLAGS[@]+"${IGNORE_FLAGS[@]}"} ${OWN_CONFIG[@]+"${OWN_CONFIG[@]}"}
   exit 0
 fi
 
 if command -v detect-secrets >/dev/null 2>&1; then
-  SCAN="$(detect-secrets scan "$TARGET" 2> "$WORK/ds.err")"
+  # It lists only files under its working directory, and obeys allowlist comments unless told not to.
+  # It loads no config from there.
+  DS_ARGS=(--all-files --exclude-files '(^|/)node_modules/')
+  repo_tools_trusted || DS_ARGS+=(--disable-filter detect_secrets.filters.allowlist.is_line_allowlisted)
+  SCAN="$(cd -- "$TARGET" && detect-secrets scan "${DS_ARGS[@]}" . 2> "$WORK/ds.err")"
   RC=$?
   if [ "$RC" -ne 0 ] || [ -z "$SCAN" ]; then
     echo "secrets.sh: detect-secrets failed (exit $RC): $(head -c 300 "$WORK/ds.err") — zero findings means the scan did not run." >&2
@@ -75,9 +86,9 @@ if command -v detect-secrets >/dev/null 2>&1; then
       for (const [file, hits] of Object.entries(r.results || {}))
         for (const h of hits) process.stdout.write(JSON.stringify({
           tool: "detect-secrets", rule: h.type, severity: "critical",
-          file, line: h.line_number,
+          file: require("path").join(process.argv[1], file), line: h.line_number,
           rationale: "Candidate secret — verify real credential vs fixture"
-        }) + "\n");' <<<"$SCAN"
+        }) + "\n");' "$TARGET" <<<"$SCAN" | redact_out
   else
     echo "secrets.sh: node not found — cannot parse detect-secrets output; detect-secrets findings NOT collected." >&2
   fi

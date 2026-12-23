@@ -19,7 +19,7 @@ const pipeline = async (items, ...stages) => Promise.all(items.map(async (item, 
 let failed = 0;
 const ok = (cond, msg) => { console.log(`  ${cond ? '✓' : '✗'} ${msg}`); if (!cond) failed++; };
 
-const cov = (o = {}) => ({ seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, toolFailures: [], ...o });
+const cov = (o = {}) => ({ seedsVerified: 0, seedsGiven: 0, toolCandidatesJudged: 0, toolFailures: [], filesReviewed: ['app/api/x.ts'], ...o });
 const review = (findings = [], o = {}) => ({ findings, ruleChecks: [], coverage: cov(), ...o });
 const finding = (id, o = {}) => ({ id, title: `bug ${id}`, severity: 'high', file: `app/api/${id}.ts`, line: 1, rule: 'r1', snippet: `code ${id}`, normalizedSnippet: `code ${id}`, ...o });
 const HOLD = { refuted: false, reason: 'real', reachabilityTrace: 'body.id -> db.query' };
@@ -46,7 +46,7 @@ async function run(over = {}, { config = {}, ...args } = {}) {
   const res = await runFn({
     agent, parallel, pipeline, phase: () => {}, log: () => {}, budget: { total: null, spent: () => 0, remaining: () => Infinity },
     args: {
-      lenses: ['security'], mode: 'full', baseline: { fingerprints: [] }, ...args,
+      lenses: ['security'], mode: 'full', baseline: { fingerprints: [] }, scope: {}, ...args,
       config: { units: { autoInfer: false, list: UNITS }, recon: { enabled: false }, map: { enabled: false }, variant: { enabled: false },
         selfReview: { enabled: false }, verify: { voters: 1 }, riskRouting: { enabled: false }, ...config },
     },
@@ -156,6 +156,68 @@ console.log('safe controls');
   ok(pcs === 'r1', `only the confirmed control ships when one file holds two candidates (${pcs})`);
 }
 
+console.log('partial is a result of its own');
+{
+  const resultOf = r => /^result: (\w+)$/m.exec(r.record)?.[1];
+  const on = { recon: { enabled: true } };
+  const deadRecon = await run({ 'recon:security': null }, { config: on });
+  ok(incomplete(deadRecon) && deadRecon.failures.some(t => /^recon:/.test(t)), `a dead recon → incomplete (${resultOf(deadRecon)})`);
+  const deadMap = await run({ 'map:model': null }, { config: { map: { enabled: true } } });
+  ok(incomplete(deadMap) && deadMap.failures.some(t => /^map:/.test(t)), `a dead modeler → incomplete (${resultOf(deadMap)})`);
+  const noFiles = await run({ 'review:*': review([], { coverage: cov({ filesReviewed: [] }) }) });
+  ok(incomplete(noFiles) && noFiles.failures.some(t => /read no files/.test(t)), `a reviewer that read no files → incomplete (${resultOf(noFiles)})`);
+  ok(noFiles.calls.find(c => c.label.startsWith('review:')).schema.properties.coverage.required.includes('filesReviewed'), 'the review schema requires filesReviewed');
+  const medium = review([finding('M1', { severity: 'medium' })]);
+  const noQuorum = await run({ 'review:api:security': medium, 'verify:*': null });
+  ok(incomplete(noQuorum) && noQuorum.failures.some(t => /^verify: 0 of 1 .*M1/.test(t)), `every voter dead on a medium finding → incomplete (${resultOf(noQuorum)})`);
+  const refuted = await run({ 'review:api:security': medium, 'verify:*': REFUTE });
+  ok(resultOf(refuted) === 'clean', 'paired: a refuted medium finding stays clean');
+
+  const quick = await run({}, { mode: 'quick', config: { quick: { topN: 1 }, units: { autoInfer: false, list: [...UNITS, { key: 'web', globs: ['web/**'] }] } } });
+  ok(resultOf(quick) === 'partial' && quick.res.result === 'partial' && /NOT a clean run/.test(quick.record), `quick mode that dropped a unit → partial (${resultOf(quick)})`);
+  const scope = { outsideUnits: { count: 12, sample: ['lib/auth.ts'] }, ignored: { count: 1, sample: ['app/api/old.ts'] },
+    shipped: [{ file: 'audit.config.yaml', by: 'Mallory', commit: 'abc1234', mine: false }, { file: '.audit-baseline.json', by: 'Me', commit: 'def5678', mine: true }] };
+  const narrow = await run({}, { scope });
+  ok(resultOf(narrow) === 'partial' && /12 source file\(s\) are in no unit[^\n]*lib\/auth\.ts, \.\.\./.test(narrow.record) && /1 source file\(s\) match the ignore globs/.test(narrow.record), 'files outside every unit and ignored files → partial, counted in the record');
+  ok(/audit\.config\.yaml is part of the audited repo, last changed by Mallory in abc1234\. That is not/.test(narrow.record) && !/def5678\. That is not/.test(narrow.record), 'the record says who last changed the files that steer the audit');
+  ok(resultOf(await run({}, { scope: undefined })) === 'partial', 'units.list without a scope count → partial');
+  const skipped = await run({ 'review:*': review([], { coverage: cov({ filesReviewed: [] }) }) }, { coveredClean: { security: ['app/api/a.ts'] } });
+  ok(resultOf(skipped) === 'partial' && /^- skip-covered: 1 /m.test(skipped.record), `files skipped on the word of the ledger → partial (${resultOf(skipped)})`);
+
+  const trustLines = ["await.sh: NOT CHECKED: floating promises (the typed lint needs the repo's own ESLint, TypeScript and config). It would run programs or config files from the audited repo on this machine, so it is off by default. Not run: needs --trust-repo-tools on the audit, and only for a repo you trust.",
+    "layering.sh: NOT CHECKED: layering (the rules are the repo's own .dependency-cruiser.js). It would run programs. Not run: needs --trust-repo-tools on the audit."];
+  const gated = await run({ 'review:*': review([], { coverage: cov({ toolFailures: trustLines }) }) });
+  const line = gated.record.split('\n').filter(l => /^Needs --trust-repo-tools: /.test(l));
+  ok(line.length === 1 && /await\.sh \(floating promises/.test(line[0]) && /layering\.sh \(layering .*cruiser\.js\)/.test(line[0]) && gated.res.needsTrust === line[0], `one line names every check that needs the flag (${line[0]})`);
+  const gatedReport = await run({ 'review:*': review([finding('F1')], { coverage: cov({ toolFailures: trustLines }) }) });
+  ok(gatedReport.res.report.markdown.includes(gated.res.needsTrust) && gatedReport.res.needsTrust === gated.res.needsTrust, 'the line is in a report with findings too');
+}
+
+console.log('secrets and the baseline');
+{
+  const redactKey = '00112233445566778899aabbccddeeff';
+  const aws = tail => `AKIA${'ABCDEFGHIJKL'}${tail}`;
+  const leak = (id, key, o = {}) => finding(id, { file: 'app/api/k.ts', severity: 'medium', snippet: `const awsId = "${key}"`, normalizedSnippet: `const awsid = "${key}"`, ...o });
+  const two = { 'review:api:security': review([leak('A', aws('MNOP')), leak('B', aws('WXYZ'), { line: 9 })]) };
+  const ids = r => (r.res.fresh ?? []).map(f => f.id).join();
+  for (const [what, args] of [['with a key', { redactKey }], ['without a key', {}]]) {
+    const r = await run(two, args);
+    ok(ids(r) === 'A,B' && !JSON.stringify(r.res).includes('ABCDEFGHIJKL'), `${what}: two different keys in one file are two findings, and neither value is shown (${ids(r)})`);
+  }
+  const first = await run(two, { redactKey });
+  ok(first.calls.every(c => !c.prompt.includes(redactKey)) && !JSON.stringify(first.res).includes(redactKey), 'the redaction key reaches no prompt and no result');
+  const fpOf = f => `${f.rule}::${f.file}::${f.normalizedSnippet.toLowerCase()}`;
+  const accepted = fpOf(first.res.fresh[0]);
+  ok(/\[redacted:[0-9a-f]{8}\]/.test(accepted), `the snippet carries a tag, not the secret (${accepted})`);
+  ok(ids(await run(two, { redactKey, baseline: { fingerprints: [accepted] } })) === 'B', 'accepting one key does not hide another key in the same file');
+  const old = fpOf(leak('A', aws('MNOP')));
+  ok(ids(await run(two, { redactKey, baseline: { fingerprints: [old] } })) === 'B', 'a baseline from before redaction still matches the raw quote');
+  const tagged = { 'review:api:security': review([first.res.fresh[0]]) };
+  ok(ids(await run(tagged, { redactKey, baseline: { fingerprints: [old] } })) === '', 'and matches a quote that a tool had already redacted');
+  const forged = { 'review:api:security': review([leak('A', aws('MNOP'), { rawBaselined: true })]) };
+  ok(ids(await run(forged, { redactKey })) === 'A', 'an agent cannot mark its own finding as accepted');
+}
+
 console.log('untrusted content, trust opt-in and secrets');
 {
   const over = { 'review:api:security': review([finding('F1')]), 'dast:run': { findings: [], toolFailures: [] }, 'dast:exploit': { exploits: [] }, 'patch:generate': { patches: [] }, 'discover:scout': { units: UNITS, overallConfidence: 0.1 }, 'discover:deep-map': { units: UNITS } };
@@ -169,7 +231,7 @@ console.log('untrusted content, trust opt-in and secrets');
   const fromRepo = await run(over, { config: { ...all, trustRepoTooling: true } });
   ok(fromRepo.calls.every(c => /toolchain is NOT trusted/.test(c.prompt)), "trustRepoTooling in the audited repo's config is ignored");
   const trusted = await run(over, { config: all, trustRepoTooling: true });
-  ok(trusted.calls.every(c => /prefix every plugin tool command with CKLPH_AUDIT_TRUST_REPO_TOOLS=1/.test(c.prompt)), "the user's flag reaches the agents");
+  ok(trusted.calls.every(c => /pass --trust-repo-tools as the first argument/.test(c.prompt)), "the user's flag reaches the agents");
   ok(r.calls.every(c => !/(?<!")\$\{CLAUDE_PLUGIN_ROOT\}\/tools\//.test(c.prompt)), 'every plugin tool path in a prompt is quoted');
 
   const key = ['sk', 'live', 'a1B2c3D4e5F6g7H8'].join('_');
@@ -178,9 +240,9 @@ console.log('untrusted content, trust opt-in and secrets');
   ok(!s.calls.some(c => c.prompt.includes(key)) && !JSON.stringify(s.res).includes(key), 'a quoted secret reaches no later prompt, no report and no result');
   ok(s.prompt('synthesize:report').includes('const stripe = \\"[REDACTED]\\"'), 'the variable name stays');
 
-  const patterns = t => [...t.matchAll(/^\s*\.replace\((\/.*"[^"]*\[REDACTED[^"]*")\);?$/gm)].map(m => m[1]);
-  const sast = fs.readFileSync(new URL('../tools/sast.sh', import.meta.url), 'utf8');
-  ok(patterns(raw).length === 6 && patterns(raw).join('\n') === patterns(sast).join('\n'), 'the engine and sast.sh redact the same patterns');
+  const shared = t => t.slice(t.indexOf('\nconst sipHash24'), t.indexOf('// END SHARED REDACTION'));
+  const lib = fs.readFileSync(new URL('../tools/lib/redact.mjs', import.meta.url), 'utf8');
+  ok(shared(raw).length > 3000 && shared(raw) === shared(lib), 'the engine and redact.mjs hold the same redaction code');
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');

@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # iac.sh — Infrastructure-as-Code misconfiguration recall for the IaC lens.
 # Wraps Checkov, KICS, tfsec, Trivy config scanning. Emits JSON lines on stdout.
 # Degrades gracefully. Exits 0 ALWAYS.
@@ -7,8 +7,9 @@
 # Usage: iac.sh <root>
 # Output schema per line: { tool, rule, severity, file, resource, rationale }
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 # shellcheck source=lib/untrusted-target.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
+. "$HERE/lib/untrusted-target.sh" || { echo "iac.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 ARG="${1:-.}"
 # Resolve the target ONCE to an absolute path, so a relative root is not re-resolved after cd.
 if ! TARGET="$(cd -- "$ARG" 2>/dev/null && pwd)"; then
@@ -52,6 +53,7 @@ if command -v checkov >/dev/null 2>&1 && ! repo_tools_trusted && ! checkov_ignor
   needs_trust iac.sh "checkov (this version would load the .checkov.yaml in the target)"
 elif command -v checkov >/dev/null 2>&1; then
   REPORT="$WORK/checkov.json"
+  note_inline_ignores iac.sh checkov 'checkov:skip='
   checkov "--directory=$TARGET" -o json --quiet > "$REPORT" 2> "$WORK/checkov.err"
   RC=$?
   if [ ! -s "$REPORT" ]; then no_output checkov "$RC" "$WORK/checkov.err"
@@ -73,11 +75,12 @@ elif command -v checkov >/dev/null 2>&1; then
             severity: (f.severity||"medium").toLowerCase(),
             file: f.file_path || "", resource: f.resource || "",
             rationale: f.check_name || "IaC misconfiguration — judge real exposure (prod vs dev, public vs private)"
-          }) + "\n");' "$REPORT"
+          }) + "\n");' "$REPORT" | redact_out
   fi
 fi
 
 if command -v kics >/dev/null 2>&1; then
+  note_inline_ignores iac.sh kics 'kics-scan (ignore|disable)'
   # --output-path is a directory; KICS writes results.json into it
   # An explicit config keeps KICS from picking up a kics.config in the target.
   printf '{}\n' > "$WORK/kics-config.json"
@@ -100,12 +103,13 @@ if command -v kics >/dev/null 2>&1; then
             severity: (q.severity||"medium").toLowerCase(),
             file: f.file_name || "", resource: "",
             rationale: q.query_name || "IaC misconfiguration — judge real exposure"
-          }) + "\n");' "$REPORT"
+          }) + "\n");' "$REPORT" | redact_out
   fi
 fi
 
 if command -v tfsec >/dev/null 2>&1; then
   REPORT="$WORK/tfsec.json"
+  note_inline_ignores iac.sh tfsec 'tfsec:ignore:'
   # Explicit paths keep tfsec from reading the target's .tfsec directory (exclusions, custom checks).
   mkdir -p "$WORK/tfsec-checks"; printf '{}\n' > "$WORK/tfsec-config.json"
   tfsec "$TARGET" --config-file "$WORK/tfsec-config.json" --custom-check-dir "$WORK/tfsec-checks" --format json --quiet > "$REPORT" 2> "$WORK/tfsec.err"
@@ -125,12 +129,13 @@ if command -v tfsec >/dev/null 2>&1; then
           severity: (res.severity||"medium").toLowerCase(),
           file: (res.location && res.location.filename) || "", resource: res.resource || "",
           rationale: res.description || "Terraform misconfiguration — judge real exposure"
-        }) + "\n");' "$REPORT"
+        }) + "\n");' "$REPORT" | redact_out
   fi
 fi
 
 if command -v trivy >/dev/null 2>&1; then
   REPORT="$WORK/trivy-config.json"
+  note_inline_ignores iac.sh "trivy config" '(trivy|tfsec):ignore:'
   trivy config --quiet --format json "$TARGET" > "$REPORT" 2> "$WORK/trivy.err"
   RC=$?
   if [ ! -s "$REPORT" ]; then no_output "trivy config" "$RC" "$WORK/trivy.err"
@@ -148,7 +153,7 @@ if command -v trivy >/dev/null 2>&1; then
             severity: (m.Severity||"medium").toLowerCase(),
             file: res.Target || "", resource: "",
             rationale: m.Title || "IaC misconfiguration — judge real exposure"
-          }) + "\n");' "$REPORT"
+          }) + "\n");' "$REPORT" | redact_out
   fi
 fi
 

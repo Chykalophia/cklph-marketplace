@@ -18,7 +18,7 @@ const TOOLS = path.join(PLUGIN, 'tools');
 let failed = 0;
 const ok = (cond, msg) => { console.log(`  ${cond ? '✓' : '✗'} ${msg}`); if (!cond) failed++; };
 // These tools run the audited repo's own programs, so their tests vouch for the sandbox repo.
-const TRUST = { CKLPH_AUDIT_TRUST_REPO_TOOLS: '1' };
+const TRUST = '--trust-repo-tools';
 const lines = (s) => s.split('\n').filter(l => l.trim()).map(l => JSON.parse(l));
 
 // ── 1. every embedded `node -e '…'` program parses ──────────────────────────
@@ -59,7 +59,7 @@ function sandbox(fakes, { noNode = false } = {}) {
   }
   const run = (tool, args, opts = {}) => spawnSync('/bin/bash', [path.join(TOOLS, tool), ...args], {
     encoding: 'utf8', cwd: opts.cwd ?? root,
-    env: { PATH: `${bin}:/usr/bin:/bin`, HOME: root, TMPDIR: tmp, ...(opts.env ?? {}) },
+    env: { PATH: `${bin}:/usr/bin:/bin`, HOME: root, XDG_CONFIG_HOME: path.join(base, 'config'), TMPDIR: tmp, ...(opts.env ?? {}) },
   });
   const leftovers = () => fs.readdirSync(tmp);
   const done = () => fs.rmSync(base, { recursive: true, force: true });
@@ -215,7 +215,7 @@ console.log('dast.sh');
   ].join('\n') });
   fs.mkdirSync(path.join(sb2.root, 'app'));
   fs.writeFileSync(path.join(sb2.root, 'app', 'compose.yaml'), 'services: {}\n');
-  sb2.run('dast.sh', ['app'], { env: TRUST });
+  sb2.run('dast.sh', [TRUST, 'app']);
   const dlog = fs.readFileSync(path.join(sb2.root, 'docker.log'), 'utf8');
   const cf = path.join(fs.realpathSync(sb2.root), 'app', 'compose.yaml');   // bash resolves the physical cwd
   ok(dlog.includes(`compose -f ${cf} up`) && dlog.includes(`compose -f ${cf} down`), 'compose.yaml found via a relative root and used for both up and down');
@@ -423,7 +423,7 @@ console.log('dast.sh boot + ffuf');
     ffuf: 'printf "%s\\n" "$@" > "$HOME/ffuf.args"; cat >/dev/null; exit 0',
   });
   fs.writeFileSync(path.join(sb2.root, 'compose.yaml'), 'services: {}\n');
-  sb2.run('dast.sh', ['.'], { env: TRUST });
+  sb2.run('dast.sh', [TRUST, '.']);
   const fa = fs.readFileSync(path.join(sb2.root, 'ffuf.args'), 'utf8');
   ok(fa.includes('http://localhost:8089/FUZZ'), `compose: scans the port published in the selected compose file (${fa.split('\n')[1]})`);
   sb2.done();
@@ -436,7 +436,7 @@ console.log('await.sh');
   fs.mkdirSync(path.join(sb.root, 'src'));
   fs.writeFileSync(path.join(sb.root, 'tsconfig.json'), '{}');
   fs.writeFileSync(path.join(sb.root, 'src', 'a.ts'), 'export const a = 1\n');
-  const r = sb.run('await.sh', ['src/a.ts'], { env: TRUST });
+  const r = sb.run('await.sh', [TRUST, 'src/a.ts']);
   const log = fs.existsSync(path.join(sb.root, 'npx.log')) ? fs.readFileSync(path.join(sb.root, 'npx.log'), 'utf8') : '';
   ok(log.split('\n').some(l => l.startsWith(fs.realpathSync(sb.root) + ' ') && /tsc --noEmit/.test(l)), `file target → tsc runs from the tsconfig root (${r.stderr.trim().split('\n').pop()})`);
   sb.done();
@@ -452,7 +452,7 @@ console.log('await.sh');
   fs.writeFileSync(path.join(app, 'src', 'a.ts'), 'export const a = 1\n');
   fs.mkdirSync(path.join(sb.root, 'node_modules', 'x'), { recursive: true });
   fs.writeFileSync(path.join(sb.root, 'node_modules', 'x', 'tsconfig.json'), '{}');
-  sb.run('await.sh', ['.'], { env: TRUST });
+  sb.run('await.sh', [TRUST, '.']);
   const log = fs.readFileSync(path.join(sb.root, 'npx.log'), 'utf8').split('\n');
   ok(log.some(l => l.startsWith(fs.realpathSync(app) + ' ') && /tsc --noEmit/.test(l)), 'repo root without a tsconfig → tsc runs in apps/web below it');
   ok(!log.some(l => /node_modules/.test(l.split(' ')[0]) && /tsc/.test(l)), 'tsconfigs inside node_modules are not treated as projects');
@@ -482,7 +482,7 @@ console.log('await.sh');
     return sb;
   };
   const sb = mk(false);
-  const r = sb.run('await.sh', ['src'], { env: TRUST });
+  const r = sb.run('await.sh', [TRUST, 'src']);
   const out = lines(r.stdout);
   ok(out.length === 2 && out.every(f => f.tool === 'eslint-typed') && out[0].severity === 'high' && out[1].severity === 'medium',
     `rule off in repo config → typed fallback reports floating (high) + misused (medium), drops other rules (${out.map(f => f.rule).join(',')})`);
@@ -492,7 +492,7 @@ console.log('await.sh');
   ok(!/command not found|syntax error/.test(r.stderr), `no stray shell errors while building the fallback (${(r.stderr.match(/.*(command not found|syntax error).*/) || [''])[0].slice(0, 80)})`);
   sb.done();
   const sb2 = mk(true);
-  const r2 = sb2.run('await.sh', ['src'], { env: TRUST });
+  const r2 = sb2.run('await.sh', [TRUST, 'src']);
   ok(!lines(r2.stdout).some(f => f.tool === 'eslint-typed') && !fs.existsSync(path.join(sb2.root, 'used.config.mjs')), 'rule already on in repo config → no fallback run');
   sb2.done();
 
@@ -505,7 +505,7 @@ console.log('await.sh');
     fs.writeFileSync(path.join(d, 'package.json'), `{"name":"@typescript-eslint/${n}","main":"index.js"}`);
     fs.writeFileSync(path.join(d, 'index.js'), 'module.exports = {}\n');
   }
-  const r3 = sb3.run('await.sh', ['src'], { env: TRUST });
+  const r3 = sb3.run('await.sh', [TRUST, 'src']);
   const cfg3 = fs.existsSync(path.join(sb3.root, 'used.config.mjs')) ? fs.readFileSync(path.join(sb3.root, 'used.config.mjs'), 'utf8') : '';
   ok(lines(r3.stdout).length === 2 && /@typescript-eslint\/parser\/index\.js/.test(cfg3) && /@typescript-eslint\/eslint-plugin\/index\.js/.test(cfg3),
     'split parser + plugin packages → typed fallback still runs');
@@ -513,10 +513,10 @@ console.log('await.sh');
 
   // A target that resolves to nothing never walks up to / and type-checks unrelated projects.
   const sb4 = sandbox({ npx: 'echo "$PWD $*" >> "$HOME/npx.log"; exit 0' });
-  const r4 = sb4.run('await.sh', ['/no/such/dir/a.ts'], { env: TRUST });
+  const r4 = sb4.run('await.sh', [TRUST, '/no/such/dir/a.ts']);
   const log4 = fs.existsSync(path.join(sb4.root, 'npx.log')) ? fs.readFileSync(path.join(sb4.root, 'npx.log'), 'utf8') : '';
   ok(/does not resolve/.test(r4.stderr) && !/tsc/.test(log4), 'nonexistent absolute target → nothing checked, no tsc from /');
-  const r5 = sb4.run('await.sh', ['.'], { env: { ...TRUST, AWAIT_MAX_PROJECTS: 'foo' } });
+  const r5 = sb4.run('await.sh', [TRUST, '.'], { env: { AWAIT_MAX_PROJECTS: 'foo' } });
   ok(/not a whole number/.test(r5.stderr) && !/integer expression/.test(r5.stderr), 'AWAIT_MAX_PROJECTS=foo → warned and defaulted, no shell error');
   sb4.done();
 }
@@ -628,7 +628,7 @@ console.log('sast.sh codeql auto');
   fs.mkdirSync(tse, { recursive: true });
   fs.writeFileSync(path.join(tse, 'package.json'), '{"name":"typescript-eslint","main":"index.js"}');
   fs.writeFileSync(path.join(tse, 'index.js'), 'module.exports = {}\n');
-  sb.run('await.sh', ['src'], { cwd: proj, env: TRUST });
+  sb.run('await.sh', [TRUST, 'src'], { cwd: proj });
   const used = path.join(sb.root, 'used.config.mjs');
   const check = fs.existsSync(used) ? spawnSync(process.execPath, ['--check', used], { encoding: 'utf8' }) : { status: 1, stderr: 'no config written' };
   const cfg = fs.existsSync(used) ? fs.readFileSync(used, 'utf8') : '';
@@ -646,7 +646,7 @@ console.log('deadcode.sh');
   const pkg = path.join(sb.root, 'packages', 'app');
   fs.mkdirSync(path.join(pkg, 'src'), { recursive: true });
   fs.writeFileSync(path.join(pkg, 'package.json'), '{}');
-  const out = lines(sb.run('deadcode.sh', ['packages/app'], { env: TRUST }).stdout);
+  const out = lines(sb.run('deadcode.sh', [TRUST, 'packages/app']).stdout);
   ok(out.length === 2 && out[0].file === 'packages/app/src/a.ts', `knip path is relative to the caller's cwd, not the package (${out.map(f => f.file).join(',')})`);
   sb.done();
 }
@@ -1009,6 +1009,7 @@ console.log('ambiguity.sh: CLI + contract');
     const copy = path.join(sb.root, 'toolcopy');
     fs.mkdirSync(path.join(copy, 'ambiguity'), { recursive: true });
     fs.copyFileSync(path.join(TOOLS, 'ambiguity.sh'), path.join(copy, 'ambiguity.sh'));
+    fs.cpSync(path.join(TOOLS, 'lib'), path.join(copy, 'lib'), { recursive: true });
     for (const f of fs.readdirSync(AMB)) fs.copyFileSync(path.join(AMB, f), path.join(copy, 'ambiguity', f));
     fs.writeFileSync(path.join(copy, 'ambiguity', 'prose.mjs'), 'export function scanProse( {\n');
     fs.writeFileSync(path.join(copy, 'ambiguity', 'code.mjs'), "throw new Error('half-edited');\n");
@@ -1352,6 +1353,7 @@ console.log('ambiguity.sh: review-round fixes and teeth');
     const copy = path.join(sb.root, 'toolcopy');
     fs.mkdirSync(path.join(copy, 'ambiguity'), { recursive: true });
     fs.copyFileSync(path.join(TOOLS, 'ambiguity.sh'), path.join(copy, 'ambiguity.sh'));
+    fs.cpSync(path.join(TOOLS, 'lib'), path.join(copy, 'lib'), { recursive: true });
     for (const f of fs.readdirSync(path.join(TOOLS, 'ambiguity'))) fs.copyFileSync(path.join(TOOLS, 'ambiguity', f), path.join(copy, 'ambiguity', f));
     const pristine = Object.fromEntries(['code', 'prose', 'contract'].map(m => [m, fs.readFileSync(path.join(copy, 'ambiguity', `${m}.mjs`), 'utf8')]));
     for (const mode of ['prose', 'code', 'contract']) {
@@ -1678,7 +1680,7 @@ const NOT_ON_TARGET = ['exploit-runner.sh']; // takes a script and a URL, never 
   g('config', 'core.fsmonitor', path.join(sb.root, 'fsmonitor.sh'));
   const marker = path.join(sb.root, 'MARKER');
   const PATH = `node_modules/.bin:${nmBin}:${sb.bin}:/usr/bin:/bin`;
-  const ARGS = { 'cpg.sh': ['.', 'callers', 'fetch'], 'ambiguity.sh': ['prose', '.'], 'variant-sweep.sh': ['.', 'fetchThing'], 'feed-status.sh': [] };
+  const ARGS = { 'cpg.sh': ['.', 'callers', 'fetch'], 'ambiguity.sh': ['prose', '.'], 'variant-sweep.sh': ['.', 'fetchThing'], 'feed-status.sh': [], 'safe-git.sh': ['.', 'log', '--oneline'] };
   const tools = fs.readdirSync(TOOLS).filter(f => f.endsWith('.sh') && !NOT_ON_TARGET.includes(f));
   for (const t of tools) {
     fs.rmSync(marker, { force: true });
@@ -1688,10 +1690,10 @@ const NOT_ON_TARGET = ['exploit-runner.sh']; // takes a script and a URL, never 
   for (const t of ['await.sh', 'deadcode.sh', 'layering.sh', 'dast.sh'])
     ok(/NOT CHECKED.*--trust-repo-tools/.test(sb.run(t, ['.'], { env: { PATH } }).stderr), `${t}: the skipped surface is reported with the way to opt in`);
   // The switch is the user's: the same words in the repo's own config change nothing.
-  fs.writeFileSync(path.join(sb.root, 'audit.config.yaml'), 'trustRepoTooling: true\nCKLPH_AUDIT_TRUST_REPO_TOOLS: 1\n');
+  fs.writeFileSync(path.join(sb.root, 'audit.config.yaml'), 'trustRepoTooling: true\n');
   fs.rmSync(marker, { force: true });
-  sb.run('await.sh', ['.'], { env: { PATH } });
-  ok(!fs.existsSync(marker), 'a trust setting inside the audited repo is ignored');
+  sb.run('await.sh', ['.'], { env: { PATH, CKLPH_AUDIT_TRUST_REPO_TOOLS: '1', CKLPH_TRUSTED: '1' } });
+  ok(!fs.existsSync(marker), 'neither a setting in the repo nor an environment variable can trust the repo');
   sb.done();
 
   // A checkov that would still load the target's config is not run at all.
@@ -1721,7 +1723,7 @@ console.log('dast.sh boot safety');
   const dlog = (sb) => { try { return fs.readFileSync(path.join(sb.root, 'docker.log'), 'utf8'); } catch { return ''; } };
 
   const none = sandbox({ ...SCAN, curl: 'exit 0' });
-  const n = none.run('dast.sh', ['.'], { env: TRUST });
+  const n = none.run('dast.sh', [TRUST, '.']);
   ok(!scanned(none) && /NOT scanned/.test(n.stderr), 'nothing to boot → no scanner runs, even with something answering on localhost');
   none.done();
 
@@ -1731,12 +1733,12 @@ console.log('dast.sh boot safety');
   gated.done();
 
   const up = sandbox({ ...SCAN, curl: 'exit 0', docker: `${DOCKER}case "$*" in *" up -d"*) echo "port is already allocated" >&2; exit 1;; esac`, 'docker-compose': 'exit 1' }); compose(up);
-  const u = up.run('dast.sh', ['.'], { env: TRUST });
+  const u = up.run('dast.sh', [TRUST, '.']);
   ok(!scanned(up) && /port is already allocated/.test(u.stderr) && /NOT scanned/.test(u.stderr), 'compose up fails → NOT scanned, with docker\'s reason');
   up.done();
 
   const silent = sandbox({ ...SCAN, curl: 'exit 7', docker: DOCKER }); compose(silent);
-  const sl = silent.run('dast.sh', ['.'], { env: { ...TRUST, DAST_BOOT_TIMEOUT: '1' } });
+  const sl = silent.run('dast.sh', [TRUST, '.'], { env: { DAST_BOOT_TIMEOUT: '1' } });
   ok(!scanned(silent) && /did not answer within 1s/.test(sl.stderr), 'the app never answers → NOT scanned');
   ok(/^cklph-dast-\d+ compose .* down$/m.test(dlog(silent)) && !/down .*-v|down .*--volumes/.test(dlog(silent)), 'teardown uses this run\'s own project name and never down -v');
   silent.done();
@@ -1799,11 +1801,11 @@ console.log('dry / git-hotspots / layering / variant-sweep');
 
   const DC = JSON.stringify({ modules: [{ source: 'src/ui.ts', dependencies: [{ resolved: 'src/db.ts', circular: false, rules: [{ name: 'no-ui-to-db', severity: 'error' }] }] }] });
   const sl = sandbox({ npx: `echo '${DC}'` });
-  const l = lines(sl.run('layering.sh', ['src'], { env: TRUST }).stdout);
+  const l = lines(sl.run('layering.sh', [TRUST, 'src']).stdout);
   ok(l.length === 1 && l[0].rule === 'no-ui-to-db' && l[0].severity === 'high' && l[0].dependsOn === 'src/db.ts', 'layering.sh: a depcruise violation is emitted');
   sl.done();
   const slx = sandbox({ npx: 'echo "Cannot find module x" >&2; exit 1' });
-  ok(/failed \(exit 1\).*NOT CHECKED/.test(slx.run('layering.sh', ['.'], { env: TRUST }).stderr), 'layering.sh: a crash is not reported as "not installed"');
+  ok(/failed \(exit 1\).*NOT CHECKED/.test(slx.run('layering.sh', [TRUST, '.']).stderr), 'layering.sh: a crash is not reported as "not installed"');
   slx.done();
 
   const gh = sandbox({});

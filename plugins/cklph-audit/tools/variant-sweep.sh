@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # variant-sweep.sh — deterministic sibling-recall for the Variant phase (T1.1, Project Zero
 # variant analysis). Given a confirmed bug's snippet (or a literal pattern) + a root, extract
 # the distinctive tokens and grep the repo for co-occurring SIBLING sites the reviewer should
@@ -9,8 +9,9 @@
 # At most VARIANT_SWEEP_MAX sites (default 300); a cut is reported on stderr.
 # No tokens / missing root / no matches → [], and stderr says when nothing was scanned. Exits 0 ALWAYS. Deps: bash + POSIX utils.
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 # shellcheck source=lib/untrusted-target.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
+. "$HERE/lib/untrusted-target.sh" || { echo "variant-sweep.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 guard_target "${1:-.}"
 
 ROOT="${1:-.}"
@@ -51,7 +52,7 @@ list_files() {
        -o -name .next -o -name coverage -o -name vendor \) -prune \
     -o -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.jsx' \
        -o -name '*.mjs' -o -name '*.cjs' -o -name '*.py' -o -name '*.go' -o -name '*.rb' \
-       -o -name '*.java' -o -name '*.php' -o -name '*.rs' -o -name '*.sh' \) -print 2>/dev/null
+       -o -name '*.java' -o -name '*.php' -o -name '*.rs' -o -name '*.sh' \) -print0 2>/dev/null
 }
 
 json_escape() {
@@ -61,11 +62,17 @@ json_escape() {
   s="$(printf '%s' "$s" | LC_ALL=C tr -d '\000-\010\013\014\016-\037')"  # scrub any remaining C0 control bytes so JSON stays valid
   printf '%s' "$s"
 }
+# A file name can hold a line break: keep it, as JSON writes it.
+json_file() {
+  local s="$1"
+  while [ "$s" != "${s#*$'\n'}" ]; do printf '%s\\n' "$(json_escape "${s%%$'\n'*}")"; s="${s#*$'\n'}"; done
+  json_escape "$s"
+}
 
 TMP="$(mktemp)"
 trap 'rm -f "$TMP"' EXIT
 
-while IFS= read -r F; do
+while IFS= read -r -d '' F; do
   [ -f "$F" ] && [ -r "$F" ] || continue
   # don't return the seed itself — match the full canonical path, not basename (basename alone
   # would drop every same-named file, e.g. all index.ts). Basename is only a cheap pre-gate.
@@ -76,9 +83,9 @@ while IFS= read -r F; do
     LN="${HIT%%:*}"
     TXT="${HIT#*:}"
     TXT="${TXT#"${TXT%%[![:space:]]*}"}"     # ltrim leading whitespace
-    TXT="${TXT:0:200}"
+    TXT="${TXT:0:4000}"
     printf '{"file":"%s","line":%s,"excerpt":"%s"}\n' \
-      "$(json_escape "$REL")" "$LN" "$(json_escape "$TXT")" >> "$TMP"
+      "$(json_file "$REL")" "$LN" "$(json_escape "$TXT")" >> "$TMP"
   done < <(grep -nE "$ALT" "$F" 2>/dev/null || true)
 done < <(list_files)
 
@@ -87,7 +94,7 @@ if [ -s "$TMP" ]; then
   if [ "$TOTAL" -gt "$MAX" ]; then
     echo "variant-sweep.sh: $TOTAL site(s), truncated to $MAX (raise VARIANT_SWEEP_MAX to see all)" >&2
   fi
-  printf '[%s]\n' "$(head -n "$MAX" "$TMP" | paste -sd, -)"
+  printf '[%s]\n' "$(head -n "$MAX" "$TMP" | paste -sd, -)" | redact_out 200
 else
   printf '[]\n'
 fi

@@ -1,11 +1,12 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # feed-status.sh — checks the age of each security tool's vulnerability DB and tool version.
 # Used by the feed-refresh skill to warn when CVE data is stale. Emits JSON lines. Exits 0 ALWAYS.
 # Usage: feed-status.sh
 # Output schema per line: { tool, dbAge, lastUpdated, upToDate, currentVersion, latestVersion }
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 # shellcheck source=lib/untrusted-target.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
+. "$HERE/lib/untrusted-target.sh" || { echo "feed-status.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 # The scanners read config from the working directory even for --version, and that can be the audited repo.
 guard_target "$PWD"
 cd / || exit 0

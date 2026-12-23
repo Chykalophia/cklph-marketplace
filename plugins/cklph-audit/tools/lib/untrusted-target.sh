@@ -1,51 +1,137 @@
 # untrusted-target.sh: the one rule every wrapper in tools/ follows for the audited tree.
 # Sourced, never run. The audited repo is untrusted: no program it ships is executed, and no config
-# it ships is loaded, unless the user set CKLPH_AUDIT_TRUST_REPO_TOOLS=1 (the --trust-repo-tools flag).
+# it ships is loaded, unless the caller passes --trust-repo-tools as the wrapper's first argument.
 # shellcheck shell=bash
 
-# True when the user vouched for the audited repo. Never read this from a file in that repo.
-repo_tools_trusted() { [ "${CKLPH_AUDIT_TRUST_REPO_TOOLS:-0}" = "1" ]; }
+# Only an argument can vouch for the repo. An environment variable could come from the "env" block of
+# the audited repo's own .claude/settings.json.
+unset CDPATH
+CKLPH_TRUSTED=0
+if [ "${1:-}" = "--trust-repo-tools" ]; then CKLPH_TRUSTED=1; shift; fi
+CKLPH_LIB="$(cd -- "${BASH_SOURCE[0]%/*}" && pwd)"
+CKLPH_TARGET=.
+CKLPH_TOP=.
+
+repo_tools_trusted() { [ "$CKLPH_TRUSTED" = "1" ]; }
 
 # needs_trust <script> <what stays unchecked>: one line for the reviewer's toolFailures.
 needs_trust() {
-  echo "$1: NOT CHECKED: $2. It would run programs or config files from the audited repo on this machine, so it is off by default. Not run: needs --trust-repo-tools on the audit (or CKLPH_AUDIT_TRUST_REPO_TOOLS=1), and only for a repo you trust." >&2
+  echo "$1: NOT CHECKED: $2. It would run programs or config files from the audited repo on this machine, so it is off by default. Not run: needs --trust-repo-tools on the audit, and only for a repo you trust." >&2
+}
+
+# git_config <key> <value>: a setting for every git this process starts, scanners' own calls included.
+# It outranks .git/config.
+git_config() {
+  local n="${GIT_CONFIG_COUNT:-0}"
+  export "GIT_CONFIG_KEY_$n=$1" "GIT_CONFIG_VALUE_$n=$2"
+  export GIT_CONFIG_COUNT=$((n + 1))
+}
+
+# .git/config can name programs that git starts by itself. guard_git <dir> takes each of them away.
+guard_git() {
+  local version major minor key
+  # Reading an object that is missing on purpose would fetch it, through a command the config names.
+  export GIT_ALLOW_PROTOCOL=none GIT_NO_LAZY_FETCH=1 GIT_OPTIONAL_LOCKS=0 GIT_PAGER=cat
+  command -v git >/dev/null 2>&1 || return 0
+  version="$(git --version 2>/dev/null)"; version="${version#git version }"
+  major="${version%%.*}"; minor="${version#*.}"; minor="${minor%%.*}"
+  case "$major$minor" in ''|*[!0-9]*) major=0; minor=0 ;; esac
+  if [ "$major" -lt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -lt 31 ]; }; then
+    # Older git ignores GIT_CONFIG_COUNT, so nothing here would hold.
+    echo "${0##*/}: NOT CHECKED: anything that reads git history or the git index. git ${version:-of unknown version} cannot be told to ignore programs named in the repo's .git/config; install git 2.31 or newer." >&2
+    export GIT_DIR=/nonexistent/cklph-audit-git-too-old
+    return 0
+  fi
+  git_config core.fsmonitor false
+  git_config core.hooksPath /dev/null
+  git_config log.showSignature false
+  git_config diff.ignoreSubmodules all
+  for key in gpg.program gpg.openpgp.program gpg.x509.program gpg.ssh.program; do git_config "$key" false; done
+  # The repo picks the names of its filters and drivers, so ask git which exist. Listing runs nothing.
+  while IFS= read -r -d '' key; do
+    case "$key" in
+      filter.*.clean|filter.*.smudge|filter.*.process) git_config "$key" "" ;;
+      filter.*.required) git_config "$key" false ;;
+      diff.*.textconv) git_config "$key" cat ;;
+      diff.external|diff.*.command|merge.*.driver) git_config "$key" false ;;
+    esac
+  done < <(git -C "$1" config -z --name-only --get-regexp '^(filter|diff|merge)\.' 2>/dev/null)
 }
 
 # guard_target <path in the audited tree>: call it before the first external command.
 guard_target() {
-  repo_tools_trusted && return 0
-  local dir="$1" top entry kept=""
+  local dir="$1" top="" probe home entry kept=""
   while [ ! -d "$dir" ]; do
     case "$dir" in */*) dir="${dir%/*}"; dir="${dir:-/}" ;; *) dir=. ;; esac
   done
   dir="$(cd -- "$dir" 2>/dev/null && pwd -P)" || dir="$PWD"
-  # The whole checkout is untrusted, not only the unit that is scanned.
-  top="$dir"
-  while [ "$top" != "/" ] && [ ! -e "$top/.git" ]; do top="${top%/*}"; top="${top:-/}"; done
-  [ "$top" = "/" ] && top="$dir"
+  CKLPH_TARGET="$dir"
+  # The whole checkout is untrusted, not only the unit that is scanned, and a submodule has a .git of
+  # its own, so the outermost one counts. A home directory kept in git is not part of the checkout.
+  home="$(cd -- "${HOME:-/}" 2>/dev/null && pwd -P)" || home=/
+  probe="$dir"
+  while [ "$probe" != "/" ] && [ "$probe" != "$home" ]; do
+    [ -e "$probe/.git" ] && top="$probe"
+    probe="${probe%/*}"; probe="${probe:-/}"
+  done
+  CKLPH_TOP="${top:-$dir}"
+  repo_tools_trusted && return 0
   # A PATH entry inside the checkout (node_modules/.bin, a venv) or a relative one would run its files.
   local IFS=:
   for entry in $PATH; do
     case "$entry" in /*) ;; *) continue ;; esac
-    case "$(cd -- "$entry" 2>/dev/null && pwd -P)/" in "$top"/*) [ "$top" = "/" ] || continue ;; esac
+    probe="$(cd -- "$entry" 2>/dev/null && pwd -P)"
+    case "$probe/" in "$CKLPH_TOP"/*) [ "$CKLPH_TOP" = "/" ] || continue ;; esac
+    case "$probe" in */node_modules/.bin) case "$dir/" in "${probe%/node_modules/.bin}"/*) continue ;; esac ;; esac
     kept="${kept:+$kept:}$entry"
   done
   PATH="$kept"
-  # .git/config can name programs that git starts by itself. These settings outrank it.
-  local n="${GIT_CONFIG_COUNT:-0}"
-  export "GIT_CONFIG_KEY_$n=core.fsmonitor" "GIT_CONFIG_VALUE_$n=false"
-  export "GIT_CONFIG_KEY_$((n + 1))=log.showSignature" "GIT_CONFIG_VALUE_$((n + 1))=false"
-  export "GIT_CONFIG_KEY_$((n + 2))=core.hooksPath" "GIT_CONFIG_VALUE_$((n + 2))=/dev/null"
-  export GIT_CONFIG_COUNT=$((n + 3))
+  unset IFS
+  # Each of these makes an interpreter load a file, and a relative path is read from the target.
+  unset NODE_OPTIONS NODE_PATH BASH_ENV ENV PYTHONPATH PYTHONSTARTUP
+  guard_git "$dir"
 }
 
 # enter_own_dir <work dir>: scanners look for their config in the working directory, so give them an
 # empty one. Pass them absolute paths from here on.
 enter_own_dir() { mkdir -p "$1/cwd" && cd -- "$1/cwd"; }
 
-# note_ignore_file <script> <scanner> <file name> <target>: for a file the scanner always obeys and
-# has no switch to skip.
+# from_container <url>: the same URL as a container reaches it. Only an exact loopback host changes:
+# localhost.example.com is somebody else's machine.
+from_container() {
+  local url="$1" scheme rest host
+  case "$url" in *://*) ;; *) printf '%s' "$url"; return ;; esac
+  scheme="${url%%://*}"; rest="${url#*://}"
+  for host in localhost 127.0.0.1 '[::1]'; do
+    case "$rest" in
+      "$host"|"$host"[:/?#]*) printf '%s://host.docker.internal%s' "$scheme" "${rest#"$host"}"; return ;;
+    esac
+  done
+  printf '%s' "$url"
+}
+
+# redact_out [max]: every finding passes through it on the way out. It hides secrets, then cuts quoted
+# code to max characters, so a secret is never cut to a length the patterns miss.
+redact_out() {
+  if command -v node >/dev/null 2>&1; then
+    node "$CKLPH_LIB/redact.mjs" filter "$CKLPH_TARGET" "${1:-}"
+  else
+    sed -E 's/"(snippet|excerpt|signal|evidence|fragment|stdout)":"([^"\\]|\\.)*"/"\1":"[HIDDEN: node is not installed, so secrets cannot be redacted]"/g'
+  fi
+}
+
+# note_ignore_file <script> <scanner> <file name> [dir]: for a file the scanner obeys and that no switch
+# turns off. Looks in the whole checkout, or only at the top of dir.
 note_ignore_file() {
-  [ -f "$4/$3" ] || return 0
-  echo "$1: $2 obeys the audited repo's own $3, so whatever it lists was NOT checked. Read $4/$3 before you call this surface clean." >&2
+  local f
+  if [ -n "${4:-}" ] && [ ! -f "$4/$3" ]; then return 0; fi
+  while IFS= read -r -d '' f; do
+    echo "$1: $2 obeys the audited repo's own $3, so whatever it lists was NOT checked. Read $f before you call this surface clean." >&2
+  done < <(find "${4:-$CKLPH_TOP}" ${4:+-maxdepth 1} -name .git -prune -o -name node_modules -prune -o -name "$3" -type f -print0 2>/dev/null)
+}
+
+# note_inline_ignores <script> <scanner> <extended regex>: for skip comments the scanner obeys.
+note_inline_ignores() {
+  grep -rIqE --exclude-dir=.git --exclude-dir=node_modules -e "$3" "$CKLPH_TARGET" 2>/dev/null || return 0
+  echo "$1: $2 obeys skip comments in the audited files ($3), and at least one is there, so those checks were NOT made. Search for them before you call this surface clean." >&2
 }

@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # container.sh — OCI image + Dockerfile scanning recall for the container lens.
 # Wraps Trivy image scan, Grype, dive (layer inspection). Falls back to hadolint
 # for static Dockerfile linting if no image is built. Emits JSON lines. Exits 0 ALWAYS.
@@ -6,8 +6,9 @@
 #   <image-name>: optional built image to scan; if absent, scans Dockerfiles statically
 # Output schema per line: { tool, rule, severity, image, layer, package, cve, rationale } (hadolint rows add file, line)
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 # shellcheck source=lib/untrusted-target.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
+. "$HERE/lib/untrusted-target.sh" || { echo "container.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 ARG="${1:-.}"
 IMAGE="${2:-}"
 # Resolve the target ONCE to an absolute path, so a relative root is not re-resolved after cd.
@@ -76,7 +77,7 @@ if [ -n "$SCAN_IMAGE" ]; then
           for (const x of (res.Secrets || []))
             emit(res, { rule: "secret:" + (x.RuleID || "unknown"), severity: (x.Severity || "high").toLowerCase(),
               line: x.StartLine || 0, rationale: "Secret in the image (" + (x.Title || x.RuleID || "unknown type") + "), value withheld" });
-        }' "$REPORT" "$SCAN_IMAGE"
+        }' "$REPORT" "$SCAN_IMAGE" | redact_out
     fi
   fi
 
@@ -99,7 +100,7 @@ if [ -n "$SCAN_IMAGE" ]; then
             image: process.argv[2], layer: "", package: m.artifact.name,
             cve: m.vulnerability.id || "",
             rationale: "Image vuln match — judge reachability"
-          }) + "\n");' "$REPORT" "$SCAN_IMAGE"
+          }) + "\n");' "$REPORT" "$SCAN_IMAGE" | redact_out
     fi
   fi
 
@@ -117,12 +118,13 @@ if [ -n "$SCAN_IMAGE" ]; then
                 severity: "high", image: "", layer: layer.index?.toString()||"",
                 package: "", cve: "", rationale: "Potential secret in container layer: " + f.name
               }) + "\n");
-      });' || echo "container.sh: dive did not finish cleanly: $(head -c 300 "$WORK/dive.err")" >&2
+      });' | redact_out || echo "container.sh: dive did not finish cleanly: $(head -c 300 "$WORK/dive.err")" >&2
   fi
 fi
 
 if command -v hadolint >/dev/null 2>&1; then
-  find "$TARGET" -maxdepth 3 -iname 'Dockerfile*' -print 2>/dev/null | while IFS= read -r F; do
+  note_inline_ignores container.sh hadolint 'hadolint[[:space:]]+(global[[:space:]]+)?ignore='
+  find "$TARGET" -maxdepth 3 -iname 'Dockerfile*' -print0 2>/dev/null | while IFS= read -r -d '' F; do
     [ -f "$F" ] || continue
     hadolint -f json "$F" 2> "$WORK/hadolint.err" | node -e '
       let raw=""; process.stdin.on("data",d=>raw+=d); process.stdin.on("end",()=>{
@@ -140,7 +142,7 @@ if command -v hadolint >/dev/null 2>&1; then
             image: "", layer: "", package: "", cve: "",
             rationale: f.message || "Dockerfile lint finding"
           }) + "\n");
-      });' "$F" "$WORK/hadolint.err" || true
+      });' "$F" "$WORK/hadolint.err" | redact_out || true
   done
 fi
 

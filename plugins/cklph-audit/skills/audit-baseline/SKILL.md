@@ -9,7 +9,7 @@ Make accepting tech debt a **deliberate, annotated act**. This skill turns the f
 
 ## Inputs
 
-- The latest report under `<report.dir>/AUDIT-<date>.md` (default `audits/`), OR the confirmed-fresh findings from a just-completed `:run`. "Latest" means the most recently modified `AUDIT-*.md` whose front-matter `result` is neither `clean` nor `incomplete`: a clean-run record (`AUDIT-<date>-clean.md`) or an incomplete one (`AUDIT-<date>-incomplete.md`) has no findings to baseline, and same-day reruns are written as `-2`, `-3`, so never pick by file name alone.
+- The latest report under `<report.dir>/AUDIT-<date>.md` (default `audits/`), OR the confirmed-fresh findings from a just-completed `:run`. "Latest" means the most recently modified `AUDIT-*.md` whose front-matter `result` is not `clean`, `partial` or `incomplete`: those records (`AUDIT-<date>-clean.md`, `-partial.md`, `-incomplete.md`) have no findings to baseline, and same-day reruns are written as `-2`, `-3`, so never pick by file name alone.
 - The existing `.audit-baseline.json` (created empty by `:init`).
 
 ## Procedure
@@ -19,7 +19,7 @@ Make accepting tech debt a **deliberate, annotated act**. This skill turns the f
    - **accept** → ask for a free-text `reason` (required; "why is this OK to defer / why is it a known exception"). Capture the author (`by`).
    - **skip** → leave it open (it will re-surface next run).
    - **accept-all** → apply one shared reason to the remaining findings (use sparingly; per-finding reasons are better).
-3. **Compute the fingerprint** for each accepted finding = stable hash of `{ rule, file, normalizedSnippet }`. Normalize whitespace + identifiers so trivial edits don't change it; **line numbers are NOT in the hash**, so the fingerprint survives code moving up or down.
+3. **Compute the fingerprint** the way the engine does, as text and not as a hash: `<rule>::<file>::<snippet>`, where `<snippet>` is `normalizedSnippet` (or `snippet`) with runs of whitespace collapsed to one space, trimmed and lower-cased, and the whole string is cut to 400 characters. **The line number is not in it**, so it survives code moving up or down. One exception: when the snippet holds an untagged `[REDACTED]`, append `::line <line>` after the cut. Copy a `[REDACTED:...]` tag as it is (lower-cased) and never put a raw secret in the file. The tag depends on a key that stays on this machine (`tools/lib/redact.mjs`), so a teammate sees an accepted finding that quotes a secret as new. Rotating the secret is the better fix.
 4. **Write** the merged set back to `.audit-baseline.json`:
 
 ```json
@@ -28,7 +28,7 @@ Make accepting tech debt a **deliberate, annotated act**. This skill turns the f
   "acceptedAt": "<ISO date>",
   "findings": [
     {
-      "fingerprint": "a1b2c3…",
+      "fingerprint": "ASVS-4.2.2::lib/hooks/use-dashboard-data.ts::supabase.from('orders').select()",
       "rule": "ASVS-4.2.2",
       "file": "lib/hooks/use-dashboard-data.ts",
       "title": "Direct Supabase reads bypass lib/data",

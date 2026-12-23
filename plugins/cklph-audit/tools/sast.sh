@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # sast.sh — static-analysis recall for the security lens. Wraps Semgrep (with the
 # security-audit + owasp-top-ten rulesets, plus a language ruleset when asked) and CodeQL (see below).
 # Emits JSON lines on stdout. Degrades gracefully. Exits 0 ALWAYS.
@@ -8,8 +8,9 @@
 #   <language>: optional — ts|js|py|go|java|php|rb|rs (adds that language's Semgrep ruleset)
 # Output schema per line: { tool, rule, severity, file, line, cwe, snippet, rationale }
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 # shellcheck source=lib/untrusted-target.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
+. "$HERE/lib/untrusted-target.sh" || { echo "sast.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 ARG="${1:-.}"
 SEMGREP_LANG="${2:-}"
 # Resolve the target ONCE to an absolute path, so a relative root is not re-resolved after cd.
@@ -44,9 +45,16 @@ if command -v semgrep >/dev/null 2>&1; then
     *) echo "sast.sh: unknown language '$SEMGREP_LANG' (want ts|js|py|go|java|php|rb|rs) — using the default rulesets only." >&2 ;;
   esac
   REPORT="$WORK/semgrep.json"
-  note_ignore_file sast.sh semgrep .semgrepignore "$TARGET"
+  # The repo can hide code from semgrep with nosem comments and with .semgrepignore files anywhere in
+  # the checkout. The switch for the files is internal to semgrep, so ask whether this version has it.
+  IGNORE_FLAGS=()
+  if ! repo_tools_trusted; then
+    IGNORE_FLAGS=(--disable-nosem)
+    case "$(semgrep scan --help 2>/dev/null)" in *--x-ignore-semgrepignore-files*) IGNORE_FLAGS+=(--x-ignore-semgrepignore-files) ;; esac
+  fi
+  case " ${IGNORE_FLAGS[*]:-} " in *" --x-ignore-semgrepignore-files "*) ;; *) note_ignore_file sast.sh semgrep .semgrepignore ;; esac
   # shellcheck disable=SC2086  # CONFIGS is a list of flags
-  semgrep --json --quiet --disable-version-check $CONFIGS "$TARGET" > "$REPORT" 2> "$WORK/semgrep.err"
+  semgrep --json --quiet --disable-version-check ${IGNORE_FLAGS[@]+"${IGNORE_FLAGS[@]}"} $CONFIGS "$TARGET" > "$REPORT" 2> "$WORK/semgrep.err"
   RC=$?
   if [ ! -s "$REPORT" ]; then
     echo "sast.sh: semgrep failed (exit $RC, no output): $(head -c 300 "$WORK/semgrep.err") — zero semgrep findings means the scan did not run, not that the code is clean." >&2
@@ -60,28 +68,19 @@ if command -v semgrep >/dev/null 2>&1; then
       const errs = (r.errors || []).filter(e => e.level === "error");
       if (errs.length) process.stderr.write("sast.sh: semgrep reported " + errs.length + " error(s), first: " + String(errs[0].message || errs[0].type || "").slice(0, 300) + " — findings may be incomplete.\n");
       if (!Array.isArray(r.results)) { process.stderr.write("sast.sh: semgrep output has no results array — semgrep findings NOT collected.\n"); process.exit(0); }
-      // Semgrep also matches hardcoded credentials, so the quoted line can hold one. Same patterns as
-      // redact() in workflows/audit.workflow.js.
-      const redact = (t) => t
-        .replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}|\bglpat-[\w-]{16,}|\bnpm_[A-Za-z0-9]{30,}|\b(?:sk|rk|pk)_(?:live|test)_\w{10,}|\bsk-[\w-]{20,}|\bwhsec_[\w+/=]{16,}|\bsb_secret_\w{10,}|\bxox[abeoprs]-[\w-]{10,}|\bAIza[\w-]{30,}|\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*/g, "[REDACTED]")
-        .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[REDACTED PRIVATE KEY]")
-        .replace(/(:\/\/[^\s:/@"\x27]*:)[^\s@/"\x27${}]+@/g, "$1[REDACTED]@")
-        .replace(/(\bBearer\s+)[\w.~+/=-]{16,}/gi, "$1[REDACTED]")
-        .replace(/((?:passw(?:or)?d|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential)[\w-]{0,40}["\x27]?\]?\s*[:=]\s*(["\x27`]))(?!\[REDACTED)[^"\x27`$\s]{6,}(?=\2)/gi, "$1[REDACTED]")
-        .replace(/(\b[A-Z0-9_]{0,60}(?:PASSWORD|SECRET|TOKEN|API_KEY|ACCESS_KEY|PRIVATE_KEY)[A-Z0-9_]{0,60}=)(?!process\.|import\.|os\.|\[REDACTED)[^\s"\x27`${}()<>;,]{8,}/g, "$1[REDACTED]");
       for (const res of r.results) {
         const extra = res.extra || {};
         const m = extra.metadata || {};
         const cwe = Array.isArray(m.cwe) ? m.cwe.join(",") : (m.cwe || "");
         const sev = String(m.impact || extra.severity || "medium").toLowerCase();
-        const snippet = redact(String(extra.lines || "").trim()).substring(0, 300);
+        const snippet = String(extra.lines || "").trim().slice(0, 4000);
         process.stdout.write(JSON.stringify({
           tool: "semgrep", rule: res.check_id || "semgrep",
           severity: sev, file: res.path || "", line: res.start ? res.start.line : 0,
           cwe, snippet,
           rationale: "Semgrep candidate — verify the sink is reachable with attacker-controlled input"
         }) + "\n");
-      }' "$REPORT"
+      }' "$REPORT" | redact_out 300
   else
     echo "sast.sh: node not found — cannot parse semgrep output; semgrep findings NOT collected." >&2
   fi
@@ -122,11 +121,11 @@ parse_codeql() { # $1 = SARIF path, $2 = repo-relative prefix to keep ("" = ever
           file,
           line: (loc.region && loc.region.startLine) || 0,
           cwe: (props.tags || []).filter(t => /cwe/i.test(t)).join(","),
-          snippet: ((res.message && res.message.text) || "").substring(0, 300),
+          snippet: (res.message && res.message.text) || "",
           rationale: "CodeQL candidate — verify reachability with attacker input"
         }) + "\n");
       }
-    }' "$1" "$2"
+    }' "$1" "$2" | redact_out 300
 }
 
 run_codeql_db() { # $1 = database, $2 = SARIF out, rest = query args. 0 = clean, 2 = partial SARIF, 1 = none
@@ -180,7 +179,13 @@ elif [ "${CODEQL_AUTO:-1}" != "0" ]; then
     else
       HEAD_SHA="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo nohead)"
       # Uncommitted edits and new source files change the key; logs and other untracked files don't.
-      DIRTY="$( { git -C "$ROOT" diff --no-ext-diff --no-textconv HEAD 2>/dev/null; git -C "$ROOT" ls-files --others --exclude-standard 2>/dev/null | grep -E '\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|py)$' | while IFS= read -r f; do cksum "$ROOT/$f" 2>/dev/null; done; } | cksum | cut -d' ' -f1)"
+      # Raw bytes, never `git diff`: a diff runs the clean filter that .gitattributes and .git/config name.
+      DIRTY="$(cd "$ROOT" && {
+        git ls-files -z
+        git ls-files -z --others --exclude-standard | while IFS= read -r -d '' f; do
+          case "$f" in *.ts|*.tsx|*.mts|*.cts|*.js|*.jsx|*.mjs|*.cjs|*.py) printf '%s\0' "$f" ;; esac
+        done
+      } 2>/dev/null | while IFS= read -r -d '' f; do [ -f "$f" ] && { printf '%s\n' "$f"; cksum < "$f"; }; done | cksum | cut -d' ' -f1)"
       REPO_KEY="$(printf '%s' "$ROOT" | cksum | cut -d' ' -f1)"
       for CQ_LANG in "${LANGS[@]}"; do
         case "$CQ_LANG" in javascript-typescript) PACK=javascript ;; *) PACK="$CQ_LANG" ;; esac

@@ -1,14 +1,19 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # dry.sh — clone / duplication detection for the architecture lens (DRY recall).
 # Emits candidate-clone findings as JSON lines on stdout. Degrades gracefully.
-# Runs the jscpd on PATH with a config of its own. With CKLPH_AUDIT_TRUST_REPO_TOOLS=1 it prefers the
-# audited repo's jscpd and config.
+# Runs the jscpd on PATH with a config of its own. With --trust-repo-tools as the first argument it
+# prefers the audited repo's jscpd and config.
+# Usage: dry.sh [--trust-repo-tools] <root>
 set -uo pipefail
+HERE="${BASH_SOURCE[0]%/*}"; [ "$HERE" != "${BASH_SOURCE[0]}" ] || HERE=.
 # shellcheck source=lib/untrusted-target.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/untrusted-target.sh"
+. "$HERE/lib/untrusted-target.sh" || { echo "dry.sh: the plugin is incomplete, NOTHING was checked." >&2; exit 0; }
 ARG="${1:-.}"
 if [ ! -e "$ARG" ]; then echo "dry.sh: target not found: $ARG, nothing analysed." >&2; exit 0; fi
-if [ -d "$ARG" ]; then TARGET="$(cd -- "$ARG" && pwd)"; else TARGET="$(cd -- "$(dirname -- "$ARG")" && pwd)/$(basename -- "$ARG")"; fi
+if [ -d "$ARG" ]; then TARGET="$(cd -- "$ARG" && pwd)"; else
+  case "$ARG" in */*) DIR="${ARG%/*}"; DIR="${DIR:-/}" ;; *) DIR=. ;; esac
+  TARGET="$(cd -- "$DIR" && pwd)/${ARG##*/}"
+fi
 ORIG="$PWD"
 guard_target "$TARGET"
 
@@ -48,10 +53,10 @@ elif "${JSCPD[@]}" --silent --reporters json --output "$OUT" "$TARGET" >/dev/nul
           tool: "jscpd", rule: "DRY-clone", severity: "medium",
           file: rel(d.firstFile?.name), line: d.firstFile?.start,
           dupFile: rel(d.secondFile?.name), dupLine: d.secondFile?.start,
-          tokens: d.tokens, fragment: (d.fragment || "").slice(0, 200),
+          tokens: d.tokens, fragment: d.fragment || "",
           rationale: "Candidate clone — reviewer must judge duplicated KNOWLEDGE vs coincidental similarity"
         }) + "\n");
-      }' "$REPORT" "$PWD" "$ORIG"
+      }' "$REPORT" "$PWD" "$ORIG" | redact_out 200
   fi
 else
   echo "tool failed: jscpd exited non-zero on $TARGET: $(head -c 300 "$WORK/err"). Clones NOT CHECKED. Fallback: PMD-CPD." >&2

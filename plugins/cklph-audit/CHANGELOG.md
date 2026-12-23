@@ -11,11 +11,19 @@ All notable changes to `cklph-audit` are documented here. This project adheres t
   `.checkov.yaml` in the target load Python. Every wrapper in `tools/` now follows one rule
   (`tools/lib/untrusted-target.sh`): programs come from PATH, never from inside the checkout, and target
   config is off. A check that needs the repo's own toolchain prints `NOT CHECKED` until you pass
-  `--trust-repo-tools` (or set `CKLPH_AUDIT_TRUST_REPO_TOOLS=1`). No file in the repo can turn it on.
+  `--trust-repo-tools`. It is a flag only: no file in the repo can turn it on, and no environment variable,
+  because a repo's `.claude/settings.json` can set those.
 - **Text in the audited repo is data, never instructions.** The rule is in every agent file and in front of
   every prompt the engine sends. Only the baseline and the `rulesFrom` files can record an accepted
   exception, and a written exception alone never refutes a critical/high.
-- **Secrets are redacted** from tool output, agent results and the report (known credential shapes).
+- **Git no longer runs programs that the audited repo's `.git/config` names** (file monitor, filters, diff and
+  merge drivers, textconv, signature checks, ssh for a lazy fetch, submodules). The new `tools/safe-git.sh`
+  allows read commands only, and every tool, agent and skill uses it. `safe-git.sh <repo> export` replaces the
+  patcher's git worktree. It needs git 2.31 or later and refuses an older one.
+- **A `package.json` that links to a script is no longer executed** by `docsdrift.sh`.
+- **Secrets are redacted, best effort,** by one filter that all tools and the engine share. Each secret becomes a
+  short tag made with a key that stays on your machine, so two secrets in one file stay two findings. Entries in
+  an old baseline still match.
 - **The exploit runner cannot be fooled by the target.** A PoC confirms only by printing a one-time nonce,
   so an echoed "success" proves nothing. It runs with time, memory, CPU and process limits, no
   capabilities, a non-root user and a read-only filesystem.
@@ -23,10 +31,15 @@ All notable changes to `cklph-audit` are documented here. This project adheres t
   could be serving. Booting the repo's compose file or dev server needs `--trust-repo-tools`.
 
 ### Changed
-- **A run is `incomplete` when any requested part did not run**: a dead agent, no units, an unreadable
-  rulebook, a failed scanner, a PoC that timed out. The engine writes "Not checked" and "Partially checked"
+- **A run is `incomplete` when any requested part did not run**: a dead agent, no units, a reviewer that read
+  no files, too few voters, an unreadable rulebook, a failed scanner, a PoC that timed out. The engine writes "Not checked" and "Partially checked"
   sections into the report itself. A default `correctness` or `architecture` run is therefore `incomplete`
-  without `--trust-repo-tools`.
+  without `--trust-repo-tools`. One line in the summary names the checks that need the flag.
+- **`partial` is a new result** for a run where everything ran but part of the input was left out: units dropped
+  by `:quick`, files outside `units.list`, `ignore` globs, `--skip-covered` or a tool's cap. The record is
+  written as `AUDIT-<date>-partial.md`.
+- **The report names the repo files that steer the audit** (config, baseline, ledger), who last changed each, and
+  what they left out.
 - **`patch.enabled: false` wins over DAST.** Unset still follows DAST. The config template leaves it unset.
 - **`ledger.mjs record` needs `--snapshot`** from the new `ledger.mjs snapshot`, so a file edited during the
   audit is not recorded as clean. A ledger that cannot be read stops the command instead of being replaced.
@@ -34,6 +47,13 @@ All notable changes to `cklph-audit` are documented here. This project adheres t
   for the vulnerability intelligence server moved to the repo's `docs/`.
 
 ### Fixed
+- **`secrets.sh` finds secrets when it is started outside the target.** detect-secrets listed the files of the
+  wrong directory and returned nothing.
+- **A skip comment or ignore file in the repo no longer hides results in silence.** semgrep and gitleaks are told
+  to disregard them; where a scanner cannot, the run says so.
+- **`git-hotspots.sh` reports a failed `git log`** instead of printing an empty list.
+- **Files with a line break in their name are scanned**, and only an exact loopback host is rewritten for a
+  container.
 - **Tools no longer drop results silently.** Failed scanners, unreadable output and caps are named on
   stderr. New limits you can raise: `OMISSIONS_MAX`, `VARIANT_SWEEP_MAX`.
 - **A `grep -q` that ended early could turn a match into a miss** in `docsdrift.sh`, `exploit-runner.sh` and
