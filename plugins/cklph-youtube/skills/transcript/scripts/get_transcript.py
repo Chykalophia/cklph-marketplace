@@ -27,28 +27,40 @@ $XDG_CACHE_HOME/cklph-youtube/venv (default ~/.cache/cklph-youtube/venv), never 
 the system Python. Override the location with CKLPH_YT_VENV. Only if a venv can't be
 created (some sandboxes) does it fall back to installing into the running Python.
 """
-import argparse, json, os, re, shutil, subprocess, sys, glob, tempfile, urllib.request
+import argparse, importlib, importlib.util, json, os, re, shutil, subprocess, sys, glob, tempfile
+import urllib.parse, urllib.request
 
 def proxy_url():
     """One proxy for both schemes: HTTPS wins, HTTP alone is enough."""
     return os.environ.get("YT_PROXY_HTTPS") or os.environ.get("YT_PROXY_HTTP")
 
-VENV = os.environ.get("CKLPH_YT_VENV") or os.path.join(
-    os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "cklph-youtube", "venv")
+VENV = os.path.abspath(os.environ.get("CKLPH_YT_VENV") or os.path.join(
+    os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "cklph-youtube", "venv"))
 
 def log(msg): print(f"[transcript] {msg}", file=sys.stderr, flush=True)
 
 def in_venv(): return sys.prefix != sys.base_prefix
+
+def run_module(*args):
+    """Run `python -m ...` from a fresh empty directory. -m puts the current directory first on sys.path,
+    and yt-dlp reads yt-dlp.conf from it, so in the caller's directory a planted pip.py or config would run."""
+    with tempfile.TemporaryDirectory(prefix="cklph-yt-cwd-") as cwd:
+        return subprocess.run([sys.executable, "-m", *args], capture_output=True, text=True, cwd=cwd)
+
+def venv_ready():
+    # venv writes bin/python first and pip's RECORD last, so python alone can be a half-built venv.
+    return os.path.exists(os.path.join(VENV, "bin", "python")) and bool(
+        glob.glob(os.path.join(glob.escape(VENV), "lib", "python*", "site-packages", "pip-*.dist-info", "RECORD")))
 
 def ensure_venv():
     """Re-exec once inside the private venv, creating it on first use."""
     # Test for OUR venv, not any venv: run from inside a project's venv, it must not install into that one.
     if os.path.realpath(sys.prefix) == os.path.realpath(VENV) or os.environ.get("CKLPH_YT_NO_VENV"): return
     py = os.path.join(VENV, "bin", "python")
-    if not os.path.exists(py):
-        log(f"first run: creating {VENV}")
-        r = subprocess.run([sys.executable, "-m", "venv", VENV], capture_output=True, text=True)
-        if r.returncode != 0 or not os.path.exists(py):
+    if not venv_ready():
+        log(f"creating {VENV}")
+        r = run_module("venv", VENV)
+        if r.returncode != 0 or not venv_ready():
             log("could not create a venv; installing into the running Python instead")
             os.environ["CKLPH_YT_NO_VENV"] = "1"; return
     os.execv(py, [py, os.path.abspath(__file__)] + sys.argv[1:])
@@ -65,9 +77,15 @@ def extract_id(s):
 def pip_install(pkg):
     # -U every run keeps yt-dlp current; YouTube breaks old versions often. Harmless inside the private
     # venv. --break-system-packages only on the no-venv fallback, where the Python is a throwaway sandbox.
-    cmd = [sys.executable, "-m", "pip", "install", "-q", "-U", pkg]
+    cmd = ["pip", "install", "-q", "-U", pkg]
     if not in_venv(): cmd.append("--break-system-packages")
-    subprocess.run(cmd, capture_output=True)
+    r = run_module(*cmd)
+    importlib.invalidate_caches()
+    if r.returncode == 0: return
+    why = " | ".join((r.stderr or r.stdout or "").strip().splitlines()[-3:])[:300]
+    if importlib.util.find_spec(pkg.replace("-", "_")) is None:
+        raise RuntimeError(f"pip could not install {pkg}: {why}")
+    log(f"pip could not update {pkg}, using the installed version: {why}")
 
 def metadata(vid):
     try:
@@ -160,18 +178,18 @@ def via_ytdlp(vid, langs, proxy=False):
 def _ytdlp_into(tmp, vid, langs, proxy):
     pip_install("yt-dlp")
     # Run as a module of THIS Python: the venv's yt-dlp is not on PATH.
-    base = [sys.executable, "-m", "yt_dlp", "--skip-download", "--write-subs", "--write-auto-subs",
+    base = ["yt_dlp", "--skip-download", "--write-subs", "--write-auto-subs",
             "--sub-langs", ",".join(langs + [l + ".*" for l in langs]), "--sub-format", "vtt",
             "-o", f"{tmp}/%(id)s.%(ext)s", "--no-warnings",
             "--compat-options", "no-certifi"]  # use system CA store (sandbox egress proxies re-sign TLS)
-    if os.environ.get("YT_COOKIES_FILE"): base += ["--cookies", os.environ["YT_COOKIES_FILE"]]
+    if os.environ.get("YT_COOKIES_FILE"): base += ["--cookies", os.path.abspath(os.environ["YT_COOKIES_FILE"])]
     if proxy: base += ["--proxy", proxy_url()]
     clients = ["default", "web", "android", "ios", "tv_embedded", "mweb"]
     bots, other = 0, ""  # bot-checked clients; the last non-bot error
     for client in clients:
         args = list(base)
         if client != "default": args += ["--extractor-args", f"youtube:player_client={client}"]
-        r = subprocess.run(args + [f"https://www.youtube.com/watch?v={vid}"], capture_output=True, text=True)
+        r = run_module(*args, f"https://www.youtube.com/watch?v={vid}")
         files = glob.glob(f"{tmp}/*.vtt")
         if files:
             log(f"yt-dlp succeeded with player_client={client}")
@@ -190,6 +208,15 @@ def _ytdlp_into(tmp, vid, langs, proxy):
         raise RuntimeError(f"yt-dlp: {bots} of {len(clients)} clients hit a bot check; the rest failed ({other[:160]})")
     raise RuntimeError(f"yt-dlp: all clients failed ({other[:160]})")
 
+def caption_url(base):
+    """The caption URL from the page, if it is https on youtube.com. urlopen also opens file:// and any host."""
+    url = urllib.parse.urljoin("https://www.youtube.com", base)
+    p = urllib.parse.urlsplit(url)
+    host = p.hostname or ""
+    if p.scheme != "https" or not (host == "youtube.com" or host.endswith(".youtube.com")):
+        raise RuntimeError(f"caption URL is not on youtube.com: {url[:100]}")
+    return url
+
 def via_watchpage(vid, langs):
     """Scrape captionTracks from the watch page and pull the timedtext XML directly."""
     import html as H
@@ -200,9 +227,10 @@ def via_watchpage(vid, langs):
     if "captionTracks" not in page:
         if "playabilityStatus" in page and '"captions"' not in page: return NO_CAPTIONS
         raise RuntimeError("watch page returned no captionTracks (likely bot wall)")
-    tracks = json.loads(re.search(r'"captionTracks":(\[.*?\])', page).group(1))
+    # raw_decode stops at the matching bracket; a track can hold nested arrays (name.runs).
+    tracks, _ = json.JSONDecoder().raw_decode(page, re.search(r'"captionTracks":\s*', page).end())
     pick = next((t for l in langs for t in tracks if t.get("languageCode","").startswith(l)), tracks[0])
-    xml = urllib.request.urlopen(pick["baseUrl"].replace("\\u0026", "&"), timeout=20).read().decode()
+    xml = urllib.request.urlopen(caption_url(pick["baseUrl"].replace("\\u0026", "&")), timeout=20).read().decode()
     return [(float(m.group(1)), H.unescape(re.sub(r"<[^>]+>", "", m.group(2))).replace("\n", " "))
             for m in re.finditer(r'<text start="([\d.]+)"[^>]*>(.*?)</text>', xml, re.S)]
 

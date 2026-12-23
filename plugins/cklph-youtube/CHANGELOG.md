@@ -3,6 +3,21 @@
 All notable changes to `cklph-youtube` are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com); versioning follows [SemVer](https://semver.org).
 
+## [0.1.1] — 2026-12-23
+
+### Security
+- `pip`, `venv` and `yt-dlp` run from an empty directory the script owns. `python -m` puts the current
+  directory first on the import path and `yt-dlp` reads `yt-dlp.conf` from it, so a `pip.py` in the
+  folder you ran the skill from was executed. `YT_COOKIES_FILE` may still be a relative path.
+- The caption URL taken from the watch page must be `https` on `youtube.com`.
+
+### Fixed
+- A virtualenv left half-built by a failed or interrupted first run was reused forever, with no pip in
+  it. It is now completed, or skipped in favor of the documented fallback.
+- A failed `pip install` is reported with pip's own error instead of a later import error.
+- The watch-page method reads caption tracks that hold a nested list.
+- The skill description is shorter; the trigger phrases stay.
+
 ## [0.1.0] — 2026-11-05
 
 ### Added
