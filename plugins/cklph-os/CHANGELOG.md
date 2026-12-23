@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com); versioning follows [SemV
 Moved here from the repo root on 2026-10-27; marketplace and repo-level events (repo rename, sibling
 plugins, the marketplace manifest) live in the root CHANGELOG.
 
+## [0.20.0] - 2026-12-22
+
+### Added
+- `refine` has a grill mode. Say "grill me" or pass `--grill` and it interviews one question per
+  turn through `AskUserQuestion`, recommended answer first, biggest fork first. It looks up facts
+  in the repo instead of asking them, keeps a decision log, and stops when no open question would
+  change the direction. Questions left unasked go into the assumptions stop-gate. `flow` in
+  full-agentic mode never turns it on. The skill and command descriptions name the trigger, and
+  `trigger-tests.md` has a grill prompt.
+
 ## [0.19.3] - 2026-12-04
 
 ### Fixed
