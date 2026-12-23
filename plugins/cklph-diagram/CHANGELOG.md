@@ -59,6 +59,8 @@ this forked from.
 
 ### Fixed
 
+- SVG export no longer fails on a page with `--` inside a comment. Pages made from
+  `template.html` have one.
 - Text contrast in the shipped examples, the gallery index, the icon page and the
   style lab. The dark bar, Gantt and scatter examples drew light text on a light
   canvas.

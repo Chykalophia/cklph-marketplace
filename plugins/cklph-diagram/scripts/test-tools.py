@@ -374,6 +374,22 @@ def test_fonts(tmp: Path) -> None:
     case("non-font data in CSS is still rejected", sc.returncode != 0, sc.stdout[-200:])
 
 
+def test_export_comments() -> None:
+    """HTML allows "--" inside a comment and XML does not, and template.html has one."""
+    import export_svg
+
+    refused = []
+    for page in sorted((SCRIPTS.parent / "assets").glob("template*.html")):
+        try:
+            export_svg.export_svg_document(page.read_text(encoding="utf-8"), page)
+        except ValueError as exc:
+            refused.append(f"{page.name}: {exc}")
+    case("every shipped template exports to SVG", not refused, refused[:2])
+    drop = export_svg.drop_xml_invalid_comments
+    case("only comments that XML refuses are dropped", drop("<g><!-- a -- b --><!-- keep --></g>") == "<g><!-- keep --></g>")
+    case("a comment marker inside an attribute stays", drop('<g a="<!-- x -- y -->"/>') == '<g a="<!-- x -- y -->"/>')
+
+
 def test_contrast_gate_covers_every_page() -> None:
     spec = importlib.util.spec_from_file_location("verify_contrast", ROOT / "scripts/verify-contrast.py")
     vc = importlib.util.module_from_spec(spec)
@@ -395,6 +411,7 @@ def main() -> int:
         test_fonts(tmp)
         test_safety(tmp)
         test_svg_css()
+        test_export_comments()
         test_contrast_gate_covers_every_page()
         test_dotted_names(tmp)
         test_failed_chrome(tmp)

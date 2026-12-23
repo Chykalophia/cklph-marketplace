@@ -158,6 +158,19 @@ def xmlify_attributes(svg: str) -> str:
     return "".join(out)
 
 
+# A tag is matched whole, so "<!--" inside an attribute value is not taken for a comment.
+_TAG_OR_COMMENT_RE = re.compile(r"""<!--(?P<comment>.*?)-->|<[A-Za-z/](?:[^<>"']|"[^"]*"|'[^']*')*>""", re.DOTALL)
+
+
+def drop_xml_invalid_comments(svg: str) -> str:
+    """Remove comments that HTML allows and XML does not: "--" inside, or a "-" at the end."""
+    def keep(match: re.Match[str]) -> str:
+        text = match.group("comment")
+        return "" if text is not None and ("--" in text or text.endswith("-")) else match.group(0)
+
+    return _TAG_OR_COMMENT_RE.sub(keep, svg)
+
+
 def ensure_xmlns(svg: str) -> str:
     if re.search(r'\bxmlns\s*=\s*["\']http://www\.w3\.org/2000/svg["\']', svg):
         return svg
@@ -441,7 +454,7 @@ def export_svg_document(html: str, source_path: Path) -> str:
     assert_safe_source(html)
     slug = slug_for(source_path)
     root_id = f"{slug}-root"
-    svg = xmlify_attributes(extract_first_svg(html))
+    svg = xmlify_attributes(drop_xml_invalid_comments(extract_first_svg(html)))
     ensure_viewbox(svg)
     svg = ensure_xmlns(svg)
     svg = set_root_id(svg, root_id)
