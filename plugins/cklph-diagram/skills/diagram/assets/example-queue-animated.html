@@ -287,7 +287,7 @@
           <!-- Single Unified Queue Status Badge for Step 2+ (FULL 5/5 WARN - Replaces 2/5 badge seamlessly) -->
           <rect x="635" y="216" width="60" height="212" rx="4" fill="rgba(235,108,54,0.08)" stroke="#eb6c36" stroke-width="1.5" />
           <text x="665" y="290" text-anchor="middle" fill="#a44c26" font-family="'Geist Mono', monospace" font-size="10" font-weight="600">FULL</text>
-          <text x="665" y="325" text-anchor="middle" fill="#bc562b" font-family="'Geist', sans-serif" font-size="24" font-weight="600">5/5</text>
+          <text x="665" y="325" text-anchor="middle" fill="#8d4120" font-family="'Geist', sans-serif" font-size="24" font-weight="600">5/5</text>
           <text x="665" y="355" text-anchor="middle" fill="#a44c26" font-family="'Geist Mono', monospace" font-size="9.5" font-weight="600">WARN</text>
         </g>
 
@@ -488,6 +488,9 @@
             return;
           }
           if (!(event.key in keys)) return;
+          // A focused scroller needs its arrow keys to show the rest of a wide diagram.
+          if (event.key.startsWith('Arrow') && event.target.matches('.diagram-container, .diagram-wrap')
+            && event.target.scrollWidth > event.target.clientWidth) return;
           event.preventDefault();
           pause(false);
           render(keys[event.key], true);

@@ -274,8 +274,13 @@ def output_cases(W: str, tmp: Path) -> None:
     finally:
         export_svg.assert_safe_source = real
     hostile = exports(page()).replace("</svg>", '<foreignObject><iframe src="file:///x"></iframe></foreignObject></svg>')
-    case("export refuses to open a hostile drawing",
-         "safety" in refusal(lambda: export.render_png(hostile, tmp / "never.png", 1)))
+    # The refusal comes first, so it must not depend on a browser being there.
+    find, browser_check.find_chrome = browser_check.find_chrome, lambda: None
+    try:
+        case("export refuses to open a hostile drawing",
+             "safety" in refusal(lambda: export.render_png(hostile, tmp / "never.png", 1)))
+    finally:
+        browser_check.find_chrome = find
     engine = bake.run_engine
     bake.run_engine = lambda *a: {"total": 1, "svgs": [], "patches": [
         {"i": 0, "attrs": ["onload=alert(1) x"], "before": "", "after": ""}]}

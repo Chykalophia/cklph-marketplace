@@ -286,7 +286,7 @@ If zero or >1 of any focal slot are declared, halt and ask the user.
 | Paper | `#f5f5f5` | `#2d3142` |
 | Ink | `#2d3142` | `#f5f5f5` |
 | Muted | `#4f5d75` | `#bfc0c0` |
-| Soft | `#7a8399` | `#8e98ac` |
+| Soft | `#5d6579` | `#a9b2c3` |
 | Accent | `#eb6c36` | `#f08a59` |
 | Dot pattern | `rgba(45,49,66,0.10)` | `rgba(245,245,245,0.10)` |
 | Lane tint | `rgba(45,49,66,0.018)` | `rgba(245,245,245,0.025)` |
