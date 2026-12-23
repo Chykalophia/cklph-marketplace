@@ -167,13 +167,39 @@ def edge_as_line_svg(html):
                   html, count=1)
 
 
+def paint_label(html, fill):
+    # POST sits on bare paper, so the fill decides whether anyone can read it
+    return re.sub(r'(<text [^>]*fill=")[^"]*("[^>]*>POST</text>)', rf"\g<1>{fill}\2", html, count=1)
+
+
+def paper_on_paper(html):
+    return paint_label(html, "var(--paper)")
+
+
+def faded_label(html):
+    return paint_label(html, 'var(--muted)" opacity="0.3')
+
+
+def light_on_dark_node(html):
+    # the node is filled with ink, and every text in it is paper
+    def flip(m):
+        g = re.sub(r'(<text [^>]*fill=")[^"]*"', r'\1var(--paper)"', m.group(0))
+        return re.sub(r'(<rect [^>]*fill=")[^"]*"', r'\1var(--ink)"', g)
+    return re.sub(r'<g data-node="worker">.*?</g>', flip, html, count=1, flags=re.S)
+
+
+def paper_text_on_light_node(html):
+    return re.sub(r'<g data-node="worker">.*?</g>', lambda m: re.sub(
+        r'(<text [^>]*fill=")[^"]*"', r'\1var(--paper)"', m.group(0)), html, count=1, flags=re.S)
+
+
 def shrink_on_phone(html):
     # the svg loses its min-width and scales down to a 375px screen
     return re.sub(r' style="min-width: \d+px"', "", html, count=1)
 
 
 def page_overflow(html):
-    return html.replace('<div class="diagram-container">', "<div>", 1).replace(
+    return re.sub(r'<div class="diagram-container"', '<div class="unwrapped"', html, count=1).replace(
         "svg { width: 100%; height: auto; display: block; }",
         "svg { width: 784px; min-width: 784px; height: auto; display: block; }", 1)
 
@@ -197,6 +223,10 @@ CASES = [
     ("source not embedded", None, unembed, "embed", "not-embedded", False),
     ("embedded copy stale", None, stale_embed, "embed", "stale", False),
     ("mode not in source", None, wrong_mode, "match", "mode", False),
+    ("text painted in the paper colour", None, paper_on_paper, "browser", "contrast", True),
+    ("text faded with opacity", None, faded_label, "browser", "contrast", True),
+    ("light text on a light node", None, paper_text_on_light_node, "browser", "contrast", True),
+    ("light text on a filled dark node passes", None, light_on_dark_node, None, None, True),
     ("text shrinks on a phone", None, shrink_on_phone, "browser", "rendered-size", True),
     ("page scrolls sideways", None, page_overflow, "browser", "page-overflow", True),
     ("text too long for its box", spill, None, "source", "text-fit", False),
@@ -236,6 +266,29 @@ def warn_fixture(name: str) -> dict:
     return src
 
 
+def width_cases() -> list[str]:
+    """The phone numbers come from a phone-wide page, or from nothing."""
+    chrome, page = check.browser_check.find_chrome(), build(fixture())[1]
+    failed = []
+    for width in check.browser_check.WIDTHS:
+        got = check.browser_check.measure(chrome, page, width)["innerWidth"]
+        if got != width:
+            failed.append(f"measured at {width}px")
+        print(f"{'ok  ' if got == width else 'FAIL'} the page is measured at {width}px")
+    frame = check.browser_check.FRAME
+    check.browser_check.FRAME = frame.replace("{width}px", "500px")
+    try:
+        check.browser_check.measure(chrome, page, 375)
+        failed.append("wrong width refused")
+    except RuntimeError as exc:
+        if "500px" not in str(exc):
+            failed.append("wrong width refused")
+    finally:
+        check.browser_check.FRAME = frame
+    print(f"{'FAIL' if 'wrong width refused' in failed else 'ok  '} a page laid out at another width is refused")
+    return failed
+
+
 def main() -> int:
     static = "--static" in sys.argv
     failures = []
@@ -270,6 +323,8 @@ def main() -> int:
             print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f"  → want {gate}:{code}, got {got}"))
             if not ok:
                 failures.append(name)
+    if not static:
+        failures += width_cases()
     print(f"\n{'all cases pass' if not failures else f'{len(failures)} case(s) failed'}")
     return 1 if failures else 0
 

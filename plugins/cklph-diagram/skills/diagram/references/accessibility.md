@@ -1,10 +1,16 @@
-# Accessibility — mechanical, not aspirational
+# Accessibility — checked by script, then reviewed by a person
 
-Eight rules. Six of them are checked by `scripts/lint-a11y.py`, which fails the
-build. The two that cannot be automated are marked **[human]** and belong on the
-pre-output checklist in [`SKILL.md` § 9](../SKILL.md).
+Nine rules. The parts marked **[lint]** are checked by `scripts/lint-a11y.py`,
+the parts marked **[browser]** by `scripts/browser_check.py` in a real Chrome.
+The parts marked **[human]** cannot be automated and belong on the pre-output
+checklist in [`SKILL.md` § 9](../SKILL.md).
 
-Run the linter before shipping anything:
+The scripts find some failures. They do not establish WCAG conformance, and a
+clean run is not a statement that a page conforms. A person still reviews every
+diagram: whether the prose says what the picture says, whether the reading order
+makes sense, and how it works with a keyboard and a screen reader.
+
+`check.py` runs both scripts on one diagram. To lint a set:
 
 ```bash
 python scripts/lint-a11y.py out/*.html --brand cklph
@@ -28,23 +34,35 @@ Roughly 1 in 12 men has a colour-vision difference. A red/green status pair with
 no second cue is invisible to them, and it is invisible in greyscale print, and
 it is invisible on a bad projector. Same fix covers all three.
 
-## A2 — AA contrast at the sizes actually used `[lint]`
+## A2 — AA contrast at the sizes actually used `[lint]` `[browser]`
 
 Diagram text is small text. WCAG's 3:1 large-text allowance applies at 18pt
 (24px) regular or 14pt (18.66px) bold — almost nothing in a diagram qualifies.
 **Assume 4.5:1 unless the linter says otherwise.**
 
-Checked pairs, per brand, in both light and dark:
+Three checks, because none of them can see the whole question:
 
-- `ink` on `paper`, `ink` on `paper-2`
-- `muted` on `paper`, `soft` on `paper`
-- `accent` on `paper`, `accent` on `accent-tint`
-- every `cat-*` on `paper`
-- `link` on `paper`
-- `rule-solid` on `paper` at 3:1 (non-text contrast, WCAG 1.4.11)
+**The brand.** `brand-tokens.py` refuses a brand unless these pairs
+(`contrast_pairs` in `colorlib.py`) pass in both light and dark:
 
-Hairlines and borders are non-text: they need 3:1, not 4.5:1. The linter applies
-the right threshold per role rather than one blanket number.
+- `ink`, `ink-2`, `muted`, `soft`, `accent`, `link` on `paper`
+- `cat-1`, `cat-2`, `cat-3`, `cat-4`, `cat-5` on `paper`
+- `rule-solid` on `paper`
+- `ink`, `ink-2`, `muted`, `soft`, `accent`, `link` on `paper-2`
+- `accent` on `accent-tint`
+
+`rule-solid` is a border, not text, so it needs 3:1 (WCAG 1.4.11). The rest need
+4.5:1.
+
+**The source.** The linter proves that every colour is a brand token. It accepts
+`var(--token)`, `url(#id)`, `none`, `transparent`, `currentColor`, `inherit`, a
+`color-mix()` of tokens, or a literal from the palette. A named colour, `hsl()`, or
+any other form it cannot read is an error.
+
+**The page.** The browser check measures each visible text against the colours
+painted under it, with opacity applied. It takes a `<pattern>` as transparent and
+does not see filters, masks or blend modes, so look at those by eye. Text that is
+pure decoration takes `aria-hidden="true"` and is skipped.
 
 ## A3 — SVG semantics `[lint]`
 
@@ -61,7 +79,7 @@ Inherited from upstream and kept as-is, because it was already right:
    nothing.
 6. Decorative marks carry `aria-hidden="true"` instead.
 
-## A4 — Text alternative `[lint]`
+## A4 — Text alternative `[lint]` `[human]`
 
 Every generated diagram ships with a prose description block alongside the
 figure — not only inside `<desc>`. See
@@ -73,7 +91,7 @@ cannot load it, or is reading a printout. It also happens to be the only part of
 a diagram a search engine or an LLM can index — which is why it earns its place
 on a client site.
 
-## A5 — Minimum rendered font size `[lint]`
+## A5 — Minimum rendered font size `[lint]` `[browser]`
 
 **Floor: 12px rendered.** Not 12px in the `viewBox` — 12px on the reader's
 screen, after the SVG has been scaled to its container.
@@ -93,11 +111,15 @@ and fails anything under 12. Declare the render width with
 
 ## A6 — `prefers-reduced-motion` `[lint]`
 
-Any `<animate>`, `@keyframes`, or CSS `transition` must sit inside:
+Put any CSS `animation` or `transition` inside:
 
 ```css
 @media (prefers-reduced-motion: no-preference) { … }
 ```
+
+or turn it off in a `prefers-reduced-motion: reduce` block. CSS cannot pause SVG
+animation (`<animate>`, `<animateMotion>`, `<set>`), so hide those elements with
+`display: none` in the `reduce` block. A guard inside a comment does not count.
 
 Static diagrams pass trivially. This rule exists so that the first person to add
 a hover state doesn't quietly break it for someone with a vestibular disorder.
@@ -120,10 +142,14 @@ Every diagram ships a high-contrast variant block:
 Tokens are CSS custom properties precisely so this override is three lines
 rather than a re-render.
 
-## A8 — Focus order and visible focus ring `[human]`
+## A8 — Focus order and visible focus ring `[lint: partial]` `[human]`
 
-Only applies if a diagram becomes interactive (clickable nodes, tooltips,
-toggles). If it does:
+A diagram wider than the screen scrolls inside `.diagram-container`. A keyboard can
+only scroll what it can focus, so that element carries `tabindex="0"`,
+`role="region"`, an `aria-label`, and a `:focus-visible` outline. The linter checks
+the attributes.
+
+If a diagram becomes interactive (clickable nodes, tooltips, toggles):
 
 - Focusable elements follow the reading order defined in
   [`cognitive-load.md`](cognitive-load.md) rule C2.
@@ -132,11 +158,16 @@ toggles). If it does:
 - **Nothing is conveyed by hover alone** — see rule C8. Hover has no keyboard
   or touch equivalent.
 
+## A9 — Page basics `[lint]`
+
+`<html>` has a `lang`, the page has a real `<title>`, the viewport lets the reader
+zoom to 200%, and every `<img>` has an `alt` (empty when it is decoration).
+
 ---
 
-## Why a linter and not a checklist
+## What the scripts are for
 
-A checklist survives until the first deadline. Contrast ratios and rendered font
-sizes are arithmetic, and arithmetic should not be a judgement call made at
-11pm before a client review. The six mechanical rules are in
-`scripts/lint-a11y.py`; wire it into CI and stop thinking about them.
+Contrast ratios and rendered font sizes are arithmetic, and arithmetic should not
+be a judgement call made at 11pm before a client review. Run the scripts in CI so
+that a person's review time goes to the questions only a person can answer. They
+are a floor, not a conformance claim.

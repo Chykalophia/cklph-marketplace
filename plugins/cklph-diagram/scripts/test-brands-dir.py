@@ -23,6 +23,7 @@ result is the same in CI and on a machine that has real client brands.
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import re
 import shutil
@@ -77,6 +78,21 @@ def home(tmp: Path, name: str) -> Path:
     return h
 
 
+def test_pair_list() -> None:
+    """accessibility.md lists exactly the pairs brand-tokens.py checks."""
+    sys.path.insert(0, str(SKILL / "scripts"))
+    import colorlib
+    spec = importlib.util.spec_from_file_location("brand_tokens", TOKENS)
+    tokens = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tokens)
+    checked = colorlib.contrast_pairs(tokens.load("_default")["light"])
+    doc = (SKILL / "references/accessibility.md").read_text(encoding="utf-8")
+    listed = [(role, ground) for roles, ground in re.findall(r"^- (`[^\n]*`) on `([\w-]+)`$", doc, re.M)
+              for role in re.findall(r"`([\w-]+)`", roles)]
+    case("accessibility.md lists the contrast pairs the code checks", sorted(listed) == sorted(checked),
+         str(set(listed) ^ set(checked)))
+
+
 def run_all(tmp: Path) -> None:
     # 1. The default local dir under ~/.config, with no env var set.
     h = home(tmp, "h1")
@@ -107,9 +123,18 @@ def run_all(tmp: Path) -> None:
          r.returncode == 0 and r.stdout.split("\t")[0] == "acme", r.stdout + r.stderr)
 
     # 3. lint-a11y goes through the same lookup.
-    r = run(LINT, str(TEMPLATE_HTML), "--brand", "acme", env=env)
+    r = run(LINT, str(TEMPLATE_HTML), "--template", "--brand", "acme", env=env)
     case("lint-a11y lints against a local brand", r.returncode == 0 and "brand=acme" in r.stdout,
          r.stdout + r.stderr)
+
+    # Text also sits on paper-2, so a brand has to clear both grounds.
+    faint = client_brand("faint").replace("`#6b6660`", "`#716c66`")
+    (local / "faint.md").write_text(faint, encoding="utf-8")
+    r = run(TOKENS, "faint", "--check", env=env)
+    case("a soft that passes on paper and fails on paper-2 is refused",
+         r.returncode == 1 and "soft on paper-2" in r.stdout + r.stderr and "soft on paper (" not in r.stdout + r.stderr,
+         r.stdout + r.stderr)
+    (local / "faint.md").unlink()
 
     # 4. XDG_CONFIG_HOME moves the default dir.
     h = home(tmp, "h2")
@@ -158,7 +183,7 @@ def run_all(tmp: Path) -> None:
     case("--list refuses a duplicate instead of crashing",
          r.returncode == 2 and "defined twice" in r.stderr and "Traceback" not in r.stderr,
          r.stdout + r.stderr)
-    r = run(LINT, str(TEMPLATE_HTML), "--brand", "cklph", env=env)
+    r = run(LINT, str(TEMPLATE_HTML), "--template", "--brand", "cklph", env=env)
     case("lint-a11y refuses the duplicate cleanly",
          r.returncode != 0 and "defined twice" in r.stderr and "Traceback" not in r.stderr,
          r.stdout + r.stderr)
@@ -328,6 +353,7 @@ def test_uninstall(tmp: Path) -> None:
 
 def main() -> int:
     with tempfile.TemporaryDirectory() as d:
+        test_pair_list()
         run_all(Path(d))
         test_bundle(Path(d))
         test_uninstall(Path(d))

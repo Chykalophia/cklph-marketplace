@@ -64,16 +64,18 @@ under every floor this spec sets, and nothing on screen says so.
 
 A canvas that wide has to scroll somewhere. Put it in a wrapper that scrolls on
 its own, or the document scrolls sideways and the right-hand nodes are gone
-unless the reader thinks to look for them:
+unless the reader thinks to look for them. A keyboard can only scroll what it can
+focus, so the wrapper takes `tabindex="0"` and a name:
 
 ```html
-<div class="diagram-container">
+<div class="diagram-container" tabindex="0" role="region" aria-label="Order pipeline, scrollable diagram">
   <svg viewBox="0 0 960 600" …> … </svg>
 </div>
 ```
 
 ```css
 .diagram-container { width: 100%; overflow-x: auto; }
+.diagram-container:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 svg { width: 100%; min-width: 960px; display: block; }
 ```
 

@@ -19,7 +19,7 @@ measured against a broken earlier one only adds noise:
   safety    self_check.py: accessible-SVG contract, single-file safety, motion
   browser   browser_check.py: measured text size at 1440px and 375px, text
             spilling out of boxes, overlapping text, labels on nodes, clipping,
-            sideways page scroll
+            sideways page scroll, and AA contrast of all visible text
 
 Warnings never stop the run, but are listed. Output is capped at eight findings,
 one per code first, each with what was measured and a suggested fix.

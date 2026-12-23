@@ -120,6 +120,10 @@
         width: 100%;
         overflow-x: auto;
       }
+      .diagram-container:focus-visible {
+        outline: 2px solid var(--color-ink);
+        outline-offset: 2px;
+      }
 
       @media print {
         .diagram-container { overflow-x: visible; }
@@ -142,7 +146,7 @@
         <h1>[Diagram title]</h1>
 
         <!-- Replace [diagram-slug] with a unique slug for this diagram before export. -->
-        <div class="diagram-container">
+        <div class="diagram-container" tabindex="0" role="region" aria-label="[Diagram title], scrollable diagram">
           <svg viewBox="0 0 1000 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="[diagram-slug]-title [diagram-slug]-desc">
             <title id="[diagram-slug]-title">[Diagram title]</title>
             <desc id="[diagram-slug]-desc">[One sentence describing what the diagram shows]</desc>

@@ -26,7 +26,7 @@ not more elements.
 | `ink` | `#111010` | `#fafaf7` | `--color-neutral-950` |
 | `ink-2` | `#1f3658` | `#dff0f3` | `--color-primary-500` |
 | `muted` | `#444446` | `#a3a4a8` | `--color-neutral-700` / `-400` |
-| `soft` | `#717276` | `#d2d3d5` | `--color-neutral-500` / `-300` |
+| `soft` | `#6e6f73` | `#d2d3d5` | `--color-neutral-500` darkened to clear 4.5:1 on `paper-2` / `-300` |
 | `rule` | `rgba(17,16,16,0.14)` | `rgba(250,250,247,0.16)` | derived from `ink` |
 | `rule-solid` | `#82838a` | `#6b6c70` | `--color-neutral-300` |
 | `accent` | `#ab132a` | `#dd7e80` | `--color-coral-500` / `-300` |
