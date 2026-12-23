@@ -7,6 +7,8 @@ description: The BUILD phase of the cklph-os flow — execute a plan's task-grap
 
 **Input:** a wave task-graph from the `plan` phase, on a feature branch. *(Or a gap list from `verify` → run its `fix_task`s as a gaps-only wave.)*
 **Output:** committed code; hands off to `review` then `verify`.
+A lone mechanical chore with a runnable check and no plan (type errors, lint debt, a red suite)
+skips the waves: run `goal`.
 
 ## Before executing
 Confirm the stack (read `AGENTS.md` + `package.json`). A `next` dependency = **Next.js**, *not* pure

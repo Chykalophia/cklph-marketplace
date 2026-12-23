@@ -5,6 +5,25 @@ Format: [Keep a Changelog](https://keepachangelog.com); versioning follows [SemV
 Moved here from the repo root on 2026-10-27; marketplace and repo-level events (repo rename, sibling
 plugins, the marketplace manifest) live in the root CHANGELOG.
 
+## [0.21.0] - 2026-12-22
+
+### Added
+- `goal` skill and `/cklph-os:goal` command: run a chore in a Ralph loop with fixed defaults, so
+  nobody has to remember the flags. It pins a pass/fail check first (asking, with a recommendation
+  from `package.json` scripts, when the user gave none) and refuses to start without one, writes a
+  loop prompt that stands alone, and starts the loop with completion phrase `DONE` and a cap of 20
+  rounds (`--max-iterations N` overrides it).
+  - `scripts/goal-start.sh` finds `ralph-loop` through the plugin registry, so a Ralph update does not
+    break it. It refuses when Ralph is missing or disabled (its Stop hook would never run) and when
+    another session's loop owns the directory's state file, which it would otherwise overwrite.
+  - 13 tests in `test/goal.bats`. Each guard was checked by breaking it: the cap, the phrase, the
+    disabled check, the session guard both ways, cap validation and stale registry entries.
+  - Wired into `start-here`'s routing table and `build` (a lone chore with a check skips the waves).
+  - Proof in `docs/proof/goal/2026-12-22.md`: an end-to-end loop in a scratch repo (Ralph blocked an
+    early stop, fed the prompt back, and the check passed in round 2). The trigger test passes 3/5:
+    chore prompts often start the work instead of loading the skill, so the typed command is the
+    supported entry point.
+
 ## [0.20.0] - 2026-12-22
 
 ### Added

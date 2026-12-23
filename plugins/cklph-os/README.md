@@ -21,9 +21,9 @@ Claude Desktop through the marketplace too; STANDARD.md §3 tracks that as still
 | Phase loop | `challenge` → `refine` → `spec` → `plan` → `build` → `review` → `verify` → `ship`, chained by `flow` (`/cklph-os:flow <goal>`). `survey` fills scope gaps by hand between `refine` and `spec`. Every marker a phase or agent emits is listed in `skills/flow/markers.md`. |
 | Agents | `cklph-implementer` (one task per dispatch), `cklph-reviewer` (code review and plan-check), `red-team` (high-stakes review) |
 | Daily rhythm | `triage`, `decide`, `daily-frame`, `weekly-review`, `learn`, `stocktake` |
-| Engineering | `api-design`, `debugging`, `browser-debug`, `click-path-audit`, `design`, `frontend-ui`, `performance`, `security-hardening`, `simplify` |
+| Engineering | `goal` (`/cklph-os:goal <chore and its check>`: a Ralph loop until the check passes), `api-design`, `debugging`, `browser-debug`, `click-path-audit`, `design`, `frontend-ui`, `performance`, `security-hardening`, `simplify` |
 | Working style | `start-here` (read first: instruction priority and routing), `reply-shape`, `writing`, `handoff`, `harness-limits`, `authoring` |
-| Scripts | `scripts/marker.sh` (reference parser for the marker contract), `scripts/attack-tests.sh` (lock and check review attack tests) |
+| Scripts | `scripts/marker.sh` (reference parser for the marker contract), `scripts/attack-tests.sh` (lock and check review attack tests), `scripts/goal-start.sh` (starts `goal`'s Ralph loop) |
 | Hooks | `pre-commit-gate`, `nextjs-quality-check`, `security-check`, `destructive-command-gate`, `skill-usage-log`, `reply-shape-context`, `gateguard` (opt-in) |
 
 ## Challenge and cross-model review
